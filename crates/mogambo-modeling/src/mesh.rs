@@ -15,7 +15,7 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use mogambo_geometry::Surface;
+use mogambo_geometry::{Surface, TAU};
 use mogambo_math::{Point3, Tolerance, Vec3, scalar};
 use mogambo_topology::{Body, BodyKind, EdgeId, FaceId, Sense, VertexId};
 
@@ -90,30 +90,16 @@ impl Mesh {
 pub enum MeshError {
     /// Only solids are meshed.
     NotSolid,
-    /// The face lies on a surface that needs interior points, which are not
-    /// built yet. Carries the face's name.
-    UnsupportedSurface(String),
     /// The face's boundary could not be triangulated. Carries the face's
     /// name.
     Triangulation(String),
-    /// The face ends in a point, such as a cone's tip, which cannot be
-    /// meshed yet. Carries the face's name.
-    Pole(String),
 }
 
 impl fmt::Display for MeshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotSolid => f.write_str("only a solid can be meshed"),
-            Self::UnsupportedSurface(face) => write!(
-                f,
-                "face {face} lies on a sphere or torus, which cannot be meshed yet"
-            ),
             Self::Triangulation(face) => write!(f, "face {face} could not be triangulated"),
-            Self::Pole(face) => write!(
-                f,
-                "face {face} ends in a point, such as a cone's tip, which cannot be meshed yet"
-            ),
         }
     }
 }
@@ -158,7 +144,7 @@ pub fn tessellate(body: &Body, options: &MeshOptions) -> Result<Mesh, MeshError>
         edge_samples.insert(e, samples);
     }
     for f in body.face_ids() {
-        let triangles = face_triangles(body, f, &mesh.positions, &edge_samples)?;
+        let triangles = face_triangles(body, f, &mut mesh.positions, &edge_samples, options)?;
         mesh.triangles.extend(triangles);
     }
     Ok(mesh)
@@ -179,8 +165,9 @@ fn segments(sweep: f64, r: f64, o: &MeshOptions) -> usize {
 fn face_triangles(
     body: &Body,
     f: FaceId,
-    positions: &[Point3],
+    positions: &mut Vec<Point3>,
     edge_samples: &BTreeMap<EdgeId, Vec<u32>>,
+    options: &MeshOptions,
 ) -> Result<Vec<[u32; 3]>, MeshError> {
     let face = body.face(f);
     let surface = body.surface(face.surface());
@@ -205,20 +192,11 @@ fn face_triangles(
         })
         .collect();
 
-    // A point where the surface's `u` is undefined cannot be unrolled.
-    let res = body.tolerance().resolution();
-    for p in loops.iter().flatten() {
-        let (u, v) = surface.closest_parameters(positions[*p as usize]);
-        if surface.derivatives(u, v).du.norm() <= res {
-            return Err(MeshError::Pole(name()));
-        }
-    }
-
-    // Scale of the parameters, so that the plane they span is the surface
-    // unrolled.
-    let (su, sv) = match surface {
-        Surface::Plane(_) => (1.0, 1.0),
-        Surface::Cylinder(c) => (c.radius(), 1.0),
+    // Scale of the parameters, so that the plane they span is roughly the
+    // surface unrolled, and the radii that set how finely to sample it.
+    let (su, sv, radii) = match surface {
+        Surface::Plane(_) => (1.0, 1.0, None),
+        Surface::Cylinder(c) => (c.radius(), 1.0, None),
         Surface::Cone(c) => {
             // Unroll at the mean distance from the axis of the boundary.
             let mut sum = 0.0;
@@ -228,10 +206,12 @@ fn face_triangles(
                 sum += scalar::sqrt(a * a + b * b);
                 count += 1.0;
             }
-            ((sum / count).max(c.radius().abs()).max(1e-9), 1.0)
+            ((sum / count).max(c.radius().abs()).max(1e-9), 1.0, None)
         }
-        Surface::Sphere(_) | Surface::Torus(_) => {
-            return Err(MeshError::UnsupportedSurface(name()));
+        Surface::Sphere(sp) => (sp.radius(), sp.radius(), Some((sp.radius(), sp.radius()))),
+        Surface::Torus(t) => {
+            let outer = t.major_radius() + t.minor_radius();
+            (outer, t.minor_radius(), Some((outer, t.minor_radius())))
         }
     };
     // Mirror faces that point against their surface, so that every loop
@@ -240,33 +220,127 @@ fn face_triangles(
         Sense::Same => 1.0,
         Sense::Reversed => -1.0,
     };
-    let period = surface.u_period();
+    let (up, vp) = (surface.u_period(), surface.v_period());
+    let res = body.tolerance().resolution();
+    let is_pole = |p: Point3| {
+        let (u, v) = surface.closest_parameters(p);
+        surface.derivatives(u, v).du.norm() <= res
+    };
     let mut points: Vec<[f64; 2]> = Vec::new();
     let mut ids: Vec<u32> = Vec::new();
     let mut rings: Vec<Vec<usize>> = Vec::new();
-    let mut u_ref: Option<f64> = None;
+    let mut reference: Option<(f64, f64)> = None;
+    let push = |points: &mut Vec<[f64; 2]>,
+                ids: &mut Vec<u32>,
+                local: &mut Vec<usize>,
+                uv: (f64, f64),
+                id: u32| {
+        let q = [uv.0 * su, uv.1 * sv * flip];
+        // A pole met with no jump adds the same point twice.
+        if local
+            .last()
+            .is_some_and(|&k| points[k] == q && ids[k] == id)
+        {
+            return;
+        }
+        points.push(q);
+        ids.push(id);
+        local.push(points.len() - 1);
+    };
     for ring in &loops {
         let mut local = Vec::new();
-        let mut prev_u: Option<f64> = None;
-        let mut first_u = 0.0;
-        for &p in ring {
-            let (raw_u, v) = surface.closest_parameters(positions[p as usize]);
-            let reference = prev_u.or(u_ref).unwrap_or(raw_u);
-            let u = unwrap(raw_u, reference, period);
-            if prev_u.is_none() {
-                first_u = u;
+        let poles: Vec<usize> = (0..ring.len())
+            .filter(|&k| is_pole(positions[ring[k] as usize]))
+            .collect();
+        let uv_of = |p: u32, near: (f64, f64)| {
+            let (u, v) = surface.closest_parameters(positions[p as usize]);
+            (unwrap(u, near.0, up), unwrap(v, near.1, vp))
+        };
+        if poles.is_empty() {
+            let first = surface.closest_parameters(positions[ring[0] as usize]);
+            let start = uv_of(ring[0], reference.unwrap_or(first));
+            reference.get_or_insert(start);
+            let mut here = start;
+            for &p in ring {
+                here = uv_of(p, here);
+                push(&mut points, &mut ids, &mut local, here, p);
             }
-            prev_u = Some(u);
-            u_ref.get_or_insert(u);
-            points.push([u * su, v * sv * flip]);
-            ids.push(p);
-            local.push(points.len() - 1);
-        }
-        // The loop must close in the parameter plane.
-        if let (Some(last), Some(&p0)) = (prev_u, ring.first()) {
-            let (raw_u, _) = surface.closest_parameters(positions[p0 as usize]);
-            if (unwrap(raw_u, last, period) - first_u).abs() > 1e-9 * (1.0 + first_u.abs()) {
+            // The loop must close in the parameter plane.
+            let back = uv_of(ring[0], here);
+            let closes = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
+            if !(closes(back.0, start.0) && closes(back.1, start.1)) {
                 return Err(fail());
+            }
+        } else {
+            // At a pole `u` is undefined: the loop jumps along the pole's
+            // line, and each stretch between poles is placed as in mass
+            // properties: with two, the stretch running up `v` lies within a
+            // turn beyond the one running down, on the side the face's
+            // orientation puts its region.
+            if up.is_none() || poles.len() > 2 {
+                return Err(fail());
+            }
+            let n = ring.len();
+            let sections: Vec<Vec<u32>> = (0..poles.len())
+                .map(|i| {
+                    let next = poles.get(i + 1).copied().unwrap_or(poles[0] + n);
+                    (poles[i] + 1..next).map(|k| ring[k % n]).collect()
+                })
+                .collect();
+            if sections.iter().any(Vec::is_empty) {
+                return Err(fail());
+            }
+            let mut placed: Vec<Vec<(f64, f64)>> = Vec::new();
+            for (i, sec) in sections.iter().enumerate() {
+                let raw = surface.closest_parameters(positions[sec[0] as usize]);
+                let mut start = match (i, reference) {
+                    (0, Some(r)) => (unwrap(raw.0, r.0, up), raw.1),
+                    (0, None) => raw,
+                    _ => (unwrap(raw.0, placed[0][0].0, up), raw.1),
+                };
+                if i == 1 {
+                    let rise = |s: &[(f64, f64)]| s.last().map_or(0.0, |l| l.1 - s[0].1);
+                    let first_rise = rise(&placed[0]);
+                    let want = flip * if first_rise > 0.0 { -1.0 } else { 1.0 };
+                    let tau = up.expect("checked above");
+                    let base = placed[0][0].0;
+                    while (start.0 - base) * want <= 0.0 {
+                        start.0 += tau * want;
+                    }
+                    while (start.0 - base) * want > tau {
+                        start.0 -= tau * want;
+                    }
+                }
+                reference.get_or_insert(start);
+                let mut here = start;
+                let mut row = Vec::with_capacity(sec.len());
+                for &p in sec {
+                    here = uv_of(p, here);
+                    row.push(here);
+                }
+                placed.push(row);
+            }
+            for (i, sec) in sections.iter().enumerate() {
+                let pole = ring[poles[i]];
+                let (_, pv) = surface.closest_parameters(positions[pole as usize]);
+                let row = &placed[i];
+                push(&mut points, &mut ids, &mut local, (row[0].0, pv), pole);
+                for (k, &p) in sec.iter().enumerate() {
+                    push(&mut points, &mut ids, &mut local, row[k], p);
+                }
+                let next = ring[poles[(i + 1) % poles.len()]];
+                let (_, nv) = surface.closest_parameters(positions[next as usize]);
+                push(
+                    &mut points,
+                    &mut ids,
+                    &mut local,
+                    (row[row.len() - 1].0, nv),
+                    next,
+                );
+            }
+            // The ring closes on itself: drop a repeated last point.
+            if local.len() > 1 && points[local[0]] == points[local[local.len() - 1]] {
+                local.pop();
             }
         }
         rings.push(local);
@@ -281,14 +355,133 @@ fn face_triangles(
             .sum::<f64>()
             / 2.0
     };
+    let constrained = constrained_sides(rings.iter());
+    let all_sides: Vec<([f64; 2], [f64; 2])> = rings
+        .iter()
+        .flat_map(|r| (0..r.len()).map(|i| (points[r[i]], points[r[(i + 1) % r.len()]])))
+        .collect();
     let (outer, holes): (Vec<Vec<usize>>, Vec<Vec<usize>>) =
         rings.into_iter().partition(|r| area(r) > 0.0);
     let [outer] = <[Vec<usize>; 1]>::try_from(outer).map_err(|_| fail())?;
-    let constrained = constrained_sides(core::iter::once(&outer).chain(&holes));
     let ring = bridge(&points, outer, holes).ok_or_else(fail)?;
     let mut triangles = clip_ears(&points, ring).ok_or_else(fail)?;
+
+    // Surfaces curved in both directions need points inside the face, on a
+    // grid fine enough that every triangle stays within the chord
+    // tolerance of the surface.
+    if let Some((ru, rv)) = radii {
+        // A grid cell's diagonal sags twice as far as its sides, so the
+        // grid is spaced for half the chord tolerance.
+        let fine = MeshOptions {
+            chord: options.chord / 2.0,
+            ..*options
+        };
+        let step_u = TAU / segments(TAU, ru, &fine) as f64;
+        let step_v = TAU / segments(TAU, rv, &fine) as f64;
+        let (gx, gy) = (step_u * su, step_v * sv);
+        let margin = 0.3 * gx.min(gy);
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in &points {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let inside = |q: [f64; 2]| {
+            let mut crossings = 0;
+            for &(a, b) in &all_sides {
+                if (a[1] > q[1]) != (b[1] > q[1]) {
+                    let x = a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+                    if q[0] < x {
+                        crossings += 1;
+                    }
+                }
+            }
+            crossings % 2 == 1
+        };
+        let near_boundary = |q: [f64; 2]| {
+            all_sides.iter().any(|&(a, b)| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 == 0.0 {
+                    0.0
+                } else {
+                    (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
+                };
+                let (ex, ey) = (a[0] + t * dx - q[0], a[1] + t * dy - q[1]);
+                ex * ex + ey * ey < margin * margin
+            })
+        };
+        let cols = ((hi[0] - lo[0]) / gx).ceil() as usize;
+        let rows = ((hi[1] - lo[1]) / gy).ceil() as usize;
+        for j in 1..rows {
+            for i in 1..cols {
+                let q = [
+                    lo[0] + (hi[0] - lo[0]) * i as f64 / cols as f64,
+                    lo[1] + (hi[1] - lo[1]) * j as f64 / rows as f64,
+                ];
+                if !inside(q) || near_boundary(q) {
+                    continue;
+                }
+
+                let Some((t, on)) = triangles.iter().enumerate().find_map(|(t, tri)| {
+                    let (a, b, c) = (points[tri[0]], points[tri[1]], points[tri[2]]);
+                    let eps = scale(a, b, c);
+                    let o = [orient(a, b, q), orient(b, c, q), orient(c, a, q)];
+                    if o.iter().any(|&x| x < -eps) {
+                        return None;
+                    }
+                    // Which side, if any, the point lies on.
+                    let on: Vec<usize> = (0..3).filter(|&k| o[k] <= eps).collect();
+                    Some((t, on))
+                }) else {
+                    continue;
+                };
+                let (u, v) = (q[0] / su, q[1] / (sv * flip));
+                let k = points.len();
+                match on[..] {
+                    [] => {
+                        let [a, b, c] = triangles[t];
+                        triangles[t] = [a, b, k];
+                        triangles.push([b, c, k]);
+                        triangles.push([c, a, k]);
+                    }
+                    [side] => {
+                        // On a side shared with another triangle: split both.
+                        let tri = triangles[t];
+                        let (a, b, c) = (tri[side], tri[(side + 1) % 3], tri[(side + 2) % 3]);
+                        let Some(other) = triangles
+                            .iter()
+                            .position(|x| (0..3).any(|m| x[m] == b && x[(m + 1) % 3] == a))
+                        else {
+                            continue;
+                        };
+                        let ot = triangles[other];
+                        let m = (0..3).find(|&m| ot[m] == b).expect("found above");
+                        let d = ot[(m + 2) % 3];
+                        triangles[t] = [a, k, c];
+                        triangles.push([k, b, c]);
+                        triangles[other] = [b, k, d];
+                        triangles.push([k, a, d]);
+                    }
+                    // On a corner: already a point there.
+                    _ => continue,
+                }
+                positions.push(surface.point(u, v));
+                points.push(q);
+                ids.push((positions.len() - 1) as u32);
+            }
+        }
+    }
     make_delaunay(&points, &mut triangles, &constrained);
-    Ok(triangles.into_iter().map(|t| t.map(|i| ids[i])).collect())
+    // Triangles along a pole's line have two corners at the pole; their two
+    // real sides run along the same edge in opposite directions, so
+    // dropping them leaves the mesh closed.
+    Ok(triangles
+        .into_iter()
+        .map(|t| t.map(|i| ids[i]))
+        .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
+        .collect())
 }
 
 fn unwrap(raw: f64, previous: f64, period: Option<f64>) -> f64 {

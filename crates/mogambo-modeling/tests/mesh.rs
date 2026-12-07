@@ -141,3 +141,71 @@ fn random_plates_mesh_closed() {
         check(&plate(w, h, &holes), Frame3::WORLD, rng.uniform(0.5, 50.0));
     }
 }
+
+/// Revolved solids: spheres, tori, cone tips and poles, whole and in part.
+#[test]
+fn revolved_solids_mesh_closed() {
+    use mogambo_modeling::revolve;
+    let poly = |pts: &[[f64; 2]]| {
+        let mut sk = Sketch::new(Tolerance::default());
+        for (i, p) in pts.iter().enumerate() {
+            sk.add_point(&format!("p{i}"), p[0], p[1]).unwrap();
+        }
+        for i in 0..pts.len() {
+            let j = (i + 1) % pts.len();
+            sk.add_line(&format!("l{i}"), &format!("p{i}"), &format!("p{j}"))
+                .unwrap();
+        }
+        sk
+    };
+    let mut ring = Sketch::new(Tolerance::default());
+    ring.add_point("o", 10.0, 0.0).unwrap();
+    ring.add_circle("c", "o", 3.0).unwrap();
+    let mut ball = Sketch::new(Tolerance::default());
+    for (id, x, y) in [("o", 0.0, 0.0), ("s", 0.0, -5.0), ("n", 0.0, 5.0)] {
+        ball.add_point(id, x, y).unwrap();
+    }
+    ball.add_arc("half", "o", "s", "n").unwrap();
+    ball.add_line("axis", "n", "s").unwrap();
+    let mut pin = Sketch::new(Tolerance::default());
+    for (id, x, y) in [
+        ("o", 0.0, 0.0),
+        ("b", 0.0, -4.0),
+        ("r", 4.0, 0.0),
+        ("s", 4.0, 20.0),
+        ("n", 2.0, 24.0),
+        ("t", 0.0, 28.0),
+    ] {
+        pin.add_point(id, x, y).unwrap();
+    }
+    pin.add_arc("head", "o", "b", "r").unwrap();
+    pin.add_line("shank", "r", "s").unwrap();
+    pin.add_line("taper", "s", "n").unwrap();
+    pin.add_line("point", "n", "t").unwrap();
+    pin.add_line("core", "t", "b").unwrap();
+    let cone = poly(&[[0.0, 0.0], [6.0, 0.0], [0.0, 9.0]]);
+
+    let options = MeshOptions::for_tolerance(&Tolerance::default());
+    for (what, sk) in [
+        ("ring", &ring),
+        ("ball", &ball),
+        ("pin", &pin),
+        ("cone", &cone),
+    ] {
+        for degrees in [360.0, 150.0, -250.0] {
+            let body = revolve("r", "s", sk, Frame3::WORLD, [0.0, 0.0], [0.0, 1.0], degrees)
+                .unwrap_or_else(|e| panic!("{what} {degrees}: {e}"));
+            let mesh =
+                tessellate(&body, &options).unwrap_or_else(|e| panic!("{what} {degrees}: {e}"));
+            assert!(mesh.is_closed(), "{what} {degrees}: not closed");
+            let exact = mass_properties(&body).unwrap();
+            let diff = (mesh.volume() - exact.volume).abs();
+            assert!(
+                diff <= options.chord * exact.area,
+                "{what} {degrees}: mesh volume {} vs exact {}",
+                mesh.volume(),
+                exact.volume
+            );
+        }
+    }
+}

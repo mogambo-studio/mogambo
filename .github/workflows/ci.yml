@@ -47,15 +47,23 @@ jobs:
         run: cargo test --workspace --locked --release
       - name: Docs
         run: cargo doc --workspace --no-deps --locked
-      - name: Run the reference script
+      - name: Run the reference scripts
         shell: bash
         run: |
+          cargo build --locked --release --bin mogambo
           mkdir -p out
-          cargo run --locked --release --bin mogambo -- run crates/mogambo-cli/tests/golden/points.json --output out/points.json
+          for script in crates/mogambo-cli/tests/golden/*.json; do
+            case "$script" in *.expected.json) continue ;; esac
+            name=$(basename "$script")
+            # A script that fails still writes its report; only a missing
+            # report is an error here.
+            target/release/mogambo run "$script" --output "out/$name" || true
+            test -s "out/$name"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: report-${{ matrix.name }}
-          path: out/points.json
+          path: out/*.json
           if-no-files-found: error
 
   wasm:
@@ -78,8 +86,13 @@ jobs:
           path: reports
       - name: Compare reports byte for byte
         run: |
-          sha256sum reports/*/points.json
-          count=$(ls reports/*/points.json | wc -l)
-          unique=$(sha256sum reports/*/points.json | cut -d' ' -f1 | sort -u | wc -l)
-          test "$count" -eq 4
-          test "$unique" -eq 1
+          sha256sum reports/*/*.json
+          names=$(ls reports/*/ | grep '\.json$' | sort -u)
+          test -n "$names"
+          for name in $names; do
+            count=$(ls reports/*/"$name" | wc -l)
+            unique=$(sha256sum reports/*/"$name" | cut -d' ' -f1 | sort -u | wc -l)
+            echo "$name: $count reports, $unique distinct"
+            test "$count" -eq 4
+            test "$unique" -eq 1
+          done

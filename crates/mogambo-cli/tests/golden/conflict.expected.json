@@ -1,0 +1,74 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "s"
+    },
+    {
+      "sketch": "s",
+      "degrees_of_freedom": 2,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "ab",
+          "free": 2
+        },
+        {
+          "id": "b",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    }
+  ],
+  "error": {
+    "command": 2,
+    "code": "sketch_conflict",
+    "message": "these constraints over-determine the geometry and cannot all hold",
+    "hint": "remove one of the constraints involved, or change a dimension so that they agree",
+    "involved": [
+      "anchor",
+      "flat",
+      "length",
+      "other"
+    ]
+  },
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "s": {
+        "origin": [
+          0.0,
+          0.0,
+          5.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          0.7071067811865476,
+          0.7071067811865476,
+          0.0
+        ],
+        "points": {
+          "a": [
+            -0.9999999999999998,
+            0.5000000000000002
+          ],
+          "b": [
+            11.0,
+            0.5000000000000002
+          ]
+        },
+        "constraints": 2
+      }
+    }
+  }
+}

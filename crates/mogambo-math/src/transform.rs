@@ -33,6 +33,10 @@ impl Transform3 {
     /// `axis` must be a unit vector; use [`Vec3::normalized`] first. Multiples
     /// of 90 degrees about a coordinate axis are exact.
     pub fn rotation(about: Point3, axis: Vec3, angle_deg: f64) -> Self {
+        debug_assert!(
+            (axis.norm_squared() - 1.0).abs() < 1e-12,
+            "rotation axis must be a unit vector"
+        );
         let (s, c) = scalar::sin_cos_deg(angle_deg);
         let t = 1.0 - c;
         let Vec3 { x, y, z } = axis;

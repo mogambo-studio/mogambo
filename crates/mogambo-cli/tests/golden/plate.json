@@ -1,0 +1,48 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "base", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "base",
+     "entities": [
+       {"kind": "line", "id": "bottom", "from": "p1", "to": "p2"},
+       {"kind": "line", "id": "right", "from": "p2", "to": "p3"},
+       {"kind": "line", "id": "top", "from": "p3", "to": "p4"},
+       {"kind": "line", "id": "left", "from": "p4", "to": "p1"},
+       {"kind": "point", "id": "p1", "at": [0, 0]},
+       {"kind": "point", "id": "p2", "at": [55, 2]},
+       {"kind": "point", "id": "p3", "at": [57, 33]},
+       {"kind": "point", "id": "p4", "at": [-1, 28]}
+     ],
+     "constraints": [
+       {"kind": "fixed", "point": "p1", "at": [0, 0]},
+       {"kind": "horizontal", "line": "bottom"},
+       {"kind": "horizontal", "line": "top"},
+       {"kind": "vertical", "line": "left"},
+       {"kind": "vertical", "line": "right"},
+       {"id": "width", "kind": "distance", "a": "p1", "b": "p2", "value": 60},
+       {"id": "height", "kind": "distance", "a": "p2", "b": "p3", "value": 30}
+     ]},
+    {"op": "sketch.add", "sketch": "base",
+     "entities": [
+       {"kind": "point", "id": "o1", "at": [9, 14]},
+       {"kind": "point", "id": "o2", "at": [52, 16]},
+       {"kind": "circle", "id": "hole1", "center": "o1", "radius": 3},
+       {"kind": "circle", "id": "hole2", "center": "o2", "radius": 3}
+     ],
+     "constraints": [
+       {"id": "inset1", "kind": "point_line_distance", "point": "o1", "line": "left", "value": 10},
+       {"kind": "point_line_distance", "point": "o1", "line": "bottom", "value": 15},
+       {"id": "inset2", "kind": "point_line_distance", "point": "o2", "line": "right", "value": 10},
+       {"kind": "point_line_distance", "point": "o2", "line": "bottom", "value": 15},
+       {"id": "bore", "kind": "diameter", "curve": "hole1", "value": 6.5},
+       {"kind": "equal_radius", "a": "hole1", "b": "hole2"}
+     ]},
+    {"op": "feature.extrude", "id": "plate", "sketch": "base", "distance": 8},
+    {"op": "measure.mass", "body": "plate"},
+
+    {"op": "sketch.dimension", "sketch": "base", "constraint": "width", "value": 90},
+    {"op": "sketch.dimension", "sketch": "base", "constraint": "bore", "value": 8.5},
+    {"op": "measure.mass", "body": "plate"}
+  ]
+}

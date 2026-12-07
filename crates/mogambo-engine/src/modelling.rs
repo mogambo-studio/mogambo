@@ -1,0 +1,481 @@
+//! Sketches, features and measurements of bodies.
+
+use mogambo_math::{Frame3, Point3, Vec3};
+use mogambo_modeling::{ExtrudeError, MassError, extrude, mass_properties};
+use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
+
+use crate::command::{
+    Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedPlane, Outcome, PlaneSpec,
+};
+use crate::engine::{Engine, Feature, SketchState, finite};
+use crate::error::{CommandError, ErrorCode};
+
+impl Engine {
+    /// Runs one of the modelling commands. On failure the caller restores
+    /// the state.
+    pub(crate) fn execute_modelling(&mut self, command: &Command) -> Result<Outcome, CommandError> {
+        match command {
+            Command::SketchCreate { id, plane } => {
+                self.fresh_id(id)?;
+                let plane = self.plane(plane)?;
+                let sketch = Sketch::new(self.tolerance);
+                self.state
+                    .sketches
+                    .insert(id.clone(), SketchState { plane, sketch });
+                Ok(Outcome::SketchCreated { sketch: id.clone() })
+            }
+            Command::SketchAdd {
+                sketch,
+                entities,
+                constraints,
+            } => {
+                let s = self.sketch_mut(sketch)?;
+                // Points first, so that curves may be listed before the points
+                // they use.
+                let (points, curves): (Vec<_>, Vec<_>) = entities
+                    .iter()
+                    .partition(|e| matches!(e, EntitySpec::Point { .. }));
+                for e in points.into_iter().chain(curves) {
+                    add_entity(s, e)?;
+                }
+                for c in constraints {
+                    add_constraint(s, c)?;
+                }
+                self.solve_and_rebuild(sketch)
+            }
+            Command::SketchDimension {
+                sketch,
+                constraint,
+                value,
+            } => {
+                let value = finite(*value, "value")?;
+                let s = self.sketch_mut(sketch)?;
+                if s.constraint(constraint)
+                    .is_some_and(|c| c.value().is_none())
+                {
+                    return Err(CommandError::new(
+                        ErrorCode::WrongKind,
+                        format!("constraint \"{constraint}\" is not a dimension"),
+                    )
+                    .with_hint("only distance, point_line_distance, radius, diameter and angle constraints have values"));
+                }
+                s.set_dimension(constraint, value).map_err(sketch_error)?;
+                self.solve_and_rebuild(sketch)
+            }
+            Command::SketchRemove {
+                sketch,
+                constraints,
+            } => {
+                let s = self.sketch_mut(sketch)?;
+                for c in constraints {
+                    s.remove_constraint(c).map_err(sketch_error)?;
+                }
+                self.solve_and_rebuild(sketch)
+            }
+            Command::FeatureExtrude {
+                id,
+                sketch,
+                distance,
+            } => {
+                self.fresh_id(id)?;
+                self.sketch_state(sketch)?;
+                let distance = finite(*distance, "distance")?;
+                let feature = Feature::Extrude {
+                    id: id.clone(),
+                    sketch: sketch.clone(),
+                    distance,
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let body = &self.state.bodies[id];
+                Ok(Outcome::BodyCreated {
+                    body: id.clone(),
+                    faces: body.face_ids().len(),
+                    edges: body.edge_ids().len(),
+                    vertices: body.vertex_ids().len(),
+                })
+            }
+            Command::MeasureMass { body } => {
+                let b = self.state.bodies.get(body).ok_or_else(|| {
+                    unknown(body, "body", self.state.bodies.keys().map(String::as_str))
+                })?;
+                let m = mass_properties(b).map_err(|e| {
+                    let error = CommandError::new(ErrorCode::NotMeasurable, e.to_string());
+                    match e {
+                        MassError::NotSolid => error,
+                        MassError::OpenParameterLoop(_) => error.with_hint(
+                            "this is a limitation of the engine, not a fault in the input",
+                        ),
+                    }
+                })?;
+                Ok(Outcome::Mass {
+                    volume: m.volume,
+                    area: m.area,
+                    centroid: m.centroid.to_array(),
+                    inertia: m.inertia,
+                })
+            }
+            _ => unreachable!("not a modelling command"),
+        }
+    }
+
+    fn plane(&self, spec: &PlaneSpec) -> Result<Frame3, CommandError> {
+        let frame = match spec {
+            PlaneSpec::Named(NamedPlane::Xy) => Frame3::WORLD,
+            PlaneSpec::Named(NamedPlane::Yz) => Frame3::new(Point3::ORIGIN, Vec3::X, Vec3::Y)
+                .expect("coordinate axes are perpendicular"),
+            PlaneSpec::Named(NamedPlane::Zx) => Frame3::new(Point3::ORIGIN, Vec3::Y, Vec3::Z)
+                .expect("coordinate axes are perpendicular"),
+            PlaneSpec::Frame {
+                origin,
+                normal,
+                x_axis,
+            } => {
+                let origin = self.placeable(Point3::from_array(*origin), "origin")?;
+                let (normal, x_axis) = (Vec3::from_array(*normal), Vec3::from_array(*x_axis));
+                if !(normal.is_finite() && x_axis.is_finite()) {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`normal` and `x_axis` must be finite",
+                    ));
+                }
+                Frame3::new(origin, normal, x_axis).ok_or_else(|| {
+                    CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "the plane's `normal` and `x_axis` do not define a frame",
+                    )
+                    .with_hint("both must be non-zero and must not be parallel")
+                })?
+            }
+        };
+        Ok(frame)
+    }
+
+    fn sketch_state(&self, id: &str) -> Result<&SketchState, CommandError> {
+        self.state
+            .sketches
+            .get(id)
+            .ok_or_else(|| unknown(id, "sketch", self.state.sketches.keys().map(String::as_str)))
+    }
+
+    fn sketch_mut(&mut self, id: &str) -> Result<&mut Sketch, CommandError> {
+        self.sketch_state(id)?;
+        Ok(&mut self
+            .state
+            .sketches
+            .get_mut(id)
+            .expect("checked above")
+            .sketch)
+    }
+
+    /// Solves a sketch and rebuilds every feature that uses it.
+    fn solve_and_rebuild(&mut self, sketch: &str) -> Result<Outcome, CommandError> {
+        let report = self.sketch_mut(sketch)?.solve().map_err(solve_error)?;
+        let dependents: Vec<Feature> = self
+            .state
+            .features
+            .iter()
+            .filter(|f| f.uses_sketch(sketch))
+            .cloned()
+            .collect();
+        let mut rebuilt = Vec::new();
+        for f in &dependents {
+            self.build(f)?;
+            rebuilt.push(f.id().to_owned());
+        }
+        Ok(Outcome::SketchSolved {
+            sketch: sketch.to_owned(),
+            degrees_of_freedom: report.degrees_of_freedom,
+            under_defined: report
+                .entities
+                .into_iter()
+                .filter(|e| e.free > 0)
+                .map(|e| FreeEntity {
+                    id: e.id,
+                    free: e.free,
+                })
+                .collect(),
+            redundant: report.redundant,
+            rebuilt,
+        })
+    }
+
+    /// Builds a feature's body from its current inputs.
+    fn build(&mut self, feature: &Feature) -> Result<(), CommandError> {
+        match feature {
+            Feature::Extrude {
+                id,
+                sketch,
+                distance,
+            } => {
+                let s = self.sketch_state(sketch)?;
+                let body = extrude(id, sketch, &s.sketch, s.plane, *distance)
+                    .map_err(|e| extrude_error(id, e))?;
+                self.state.bodies.insert(id.clone(), body);
+                Ok(())
+            }
+        }
+    }
+}
+
+fn add_entity(s: &mut Sketch, e: &EntitySpec) -> Result<(), CommandError> {
+    match e {
+        EntitySpec::Point { id, at } => s.add_point(id, at[0], at[1]),
+        EntitySpec::Line { id, from, to } => s.add_line(id, from, to),
+        EntitySpec::Circle { id, center, radius } => s.add_circle(id, center, *radius),
+        EntitySpec::Arc {
+            id,
+            center,
+            from,
+            to,
+        } => s.add_arc(id, center, from, to),
+    }
+    .map_err(sketch_error)
+}
+
+fn add_constraint(s: &mut Sketch, spec: &ConstraintSpec) -> Result<(), CommandError> {
+    let id = match &spec.id {
+        Some(id) => id.clone(),
+        None => (1..)
+            .map(|n| format!("c-{n}"))
+            .find(|c| s.constraint(c).is_none() && s.entity(c).is_none())
+            .expect("an unused identifier exists"),
+    };
+    s.constrain(&id, constraint(&spec.kind))
+        .map_err(sketch_error)
+}
+
+fn constraint(k: &ConstraintKind) -> Constraint {
+    let s = String::clone;
+    match k {
+        ConstraintKind::Fixed { point, at } => Constraint::Fixed {
+            point: s(point),
+            at: *at,
+        },
+        ConstraintKind::Coincident { a, b } => Constraint::Coincident { a: s(a), b: s(b) },
+        ConstraintKind::Horizontal { line } => Constraint::Horizontal { line: s(line) },
+        ConstraintKind::Vertical { line } => Constraint::Vertical { line: s(line) },
+        ConstraintKind::Parallel { a, b } => Constraint::Parallel { a: s(a), b: s(b) },
+        ConstraintKind::Perpendicular { a, b } => Constraint::Perpendicular { a: s(a), b: s(b) },
+        ConstraintKind::EqualLength { a, b } => Constraint::EqualLength { a: s(a), b: s(b) },
+        ConstraintKind::EqualRadius { a, b } => Constraint::EqualRadius { a: s(a), b: s(b) },
+        ConstraintKind::PointOnLine { point, line } => Constraint::PointOnLine {
+            point: s(point),
+            line: s(line),
+        },
+        ConstraintKind::PointOnCircle { point, curve } => Constraint::PointOnCircle {
+            point: s(point),
+            curve: s(curve),
+        },
+        ConstraintKind::Midpoint { point, line } => Constraint::Midpoint {
+            point: s(point),
+            line: s(line),
+        },
+        ConstraintKind::Symmetric { a, b, about } => Constraint::Symmetric {
+            a: s(a),
+            b: s(b),
+            about: s(about),
+        },
+        ConstraintKind::Tangent { line, curve } => Constraint::Tangent {
+            line: s(line),
+            curve: s(curve),
+        },
+        ConstraintKind::Distance { a, b, value } => Constraint::Distance {
+            a: s(a),
+            b: s(b),
+            value: *value,
+        },
+        ConstraintKind::PointLineDistance { point, line, value } => Constraint::PointLineDistance {
+            point: s(point),
+            line: s(line),
+            value: *value,
+        },
+        ConstraintKind::Radius { curve, value } => Constraint::Radius {
+            curve: s(curve),
+            value: *value,
+        },
+        ConstraintKind::Diameter { curve, value } => Constraint::Diameter {
+            curve: s(curve),
+            value: *value,
+        },
+        ConstraintKind::Angle { a, b, degrees } => Constraint::Angle {
+            a: s(a),
+            b: s(b),
+            degrees: *degrees,
+        },
+    }
+}
+
+fn unknown<'a>(id: &str, what: &str, known: impl Iterator<Item = &'a str>) -> CommandError {
+    let known: Vec<&str> = known.collect();
+    let error = CommandError::new(
+        ErrorCode::UnknownEntity,
+        format!("no {what} named \"{id}\""),
+    );
+    if known.is_empty() {
+        error.with_hint(format!("the document has no {what} yet; create one first"))
+    } else {
+        error.with_hint(format!("known: {}", known.join(", ")))
+    }
+}
+
+fn sketch_error(e: SketchError) -> CommandError {
+    let message = e.to_string();
+    match e {
+        SketchError::InvalidId(_) => CommandError::new(ErrorCode::InvalidId, message)
+            .with_hint("use 1 to 128 characters from A-Z, a-z, 0-9, '_', '-' and '.'"),
+        SketchError::DuplicateId(id) => CommandError::new(ErrorCode::DuplicateId, message)
+            .with_hint("identifiers must be unique within a sketch")
+            .with_involved(vec![id]),
+        SketchError::Unknown(id) => CommandError::new(ErrorCode::UnknownEntity, message)
+            .with_hint("add the entity to the sketch first")
+            .with_involved(vec![id]),
+        SketchError::WrongKind { id, .. } => {
+            CommandError::new(ErrorCode::WrongKind, message).with_involved(vec![id])
+        }
+        SketchError::InvalidValue(_) => CommandError::new(ErrorCode::InvalidValue, message),
+    }
+}
+
+fn solve_error(f: SolveFailure) -> CommandError {
+    let (code, hint) = match f.kind {
+        FailureKind::Conflict => (
+            ErrorCode::SketchConflict,
+            "remove one of the constraints involved, or change a dimension so that they agree",
+        ),
+        FailureKind::Unreachable => (
+            ErrorCode::SketchUnreachable,
+            "move the geometry nearer the intended shape first, or change the dimension in smaller steps",
+        ),
+    };
+    CommandError::new(code, f.message)
+        .with_hint(hint)
+        .with_involved(f.constraints)
+}
+
+fn extrude_error(feature: &str, e: ExtrudeError) -> CommandError {
+    match e {
+        ExtrudeError::Profile(p) => CommandError::new(
+            ErrorCode::InvalidProfile,
+            format!("feature \"{feature}\": {p}"),
+        ),
+        ExtrudeError::BadDistance(_) => CommandError::new(
+            ErrorCode::InvalidValue,
+            format!("feature \"{feature}\": {e}"),
+        ),
+        other => CommandError::new(
+            ErrorCode::FeatureFailed,
+            format!("feature \"{feature}\": {other}"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{ErrorCode, run_script};
+
+    fn script(commands: &str) -> String {
+        format!(r#"{{"mogambo": 0, "commands": [{commands}]}}"#)
+    }
+
+    const PLATE: &str = r#"
+        {"op": "sketch.create", "id": "s"},
+        {"op": "sketch.add", "sketch": "s",
+         "entities": [
+           {"kind": "point", "id": "p1", "at": [0, 0]},
+           {"kind": "point", "id": "p2", "at": [20, 0]},
+           {"kind": "point", "id": "p3", "at": [20, 10]},
+           {"kind": "point", "id": "p4", "at": [0, 10]},
+           {"kind": "point", "id": "o", "at": [10, 5]},
+           {"kind": "line", "id": "l1", "from": "p1", "to": "p2"},
+           {"kind": "line", "id": "l2", "from": "p2", "to": "p3"},
+           {"kind": "line", "id": "l3", "from": "p3", "to": "p4"},
+           {"kind": "line", "id": "l4", "from": "p4", "to": "p1"},
+           {"kind": "circle", "id": "hole", "center": "o", "radius": 2}
+         ],
+         "constraints": [
+           {"kind": "fixed", "point": "p1", "at": [0, 0]},
+           {"kind": "fixed", "point": "o", "at": [10, 5]},
+           {"kind": "horizontal", "line": "l1"},
+           {"kind": "horizontal", "line": "l3"},
+           {"kind": "vertical", "line": "l2"},
+           {"kind": "vertical", "line": "l4"},
+           {"id": "w", "kind": "distance", "a": "p1", "b": "p2", "value": 20},
+           {"id": "h", "kind": "distance", "a": "p2", "b": "p3", "value": 10},
+           {"id": "r", "kind": "radius", "curve": "hole", "value": 2}
+         ]},
+        {"op": "feature.extrude", "id": "b", "sketch": "s", "distance": 5}"#;
+
+    #[test]
+    fn a_rebuild_that_fails_changes_nothing() {
+        let good = run_script(&script(PLATE));
+        assert!(good.is_ok(), "{:?}", good.error);
+        // A hole that cuts the plate's edge leaves no valid profile; the
+        // dimension change is undone along with the rebuild.
+        let bad = run_script(&script(&format!(
+            r#"{PLATE}, {{"op": "sketch.dimension", "sketch": "s", "constraint": "r", "value": 7}}"#
+        )));
+        let failure = bad.error.unwrap();
+        assert_eq!(failure.command, Some(3));
+        assert_eq!(failure.error.code, ErrorCode::InvalidProfile);
+        assert_eq!(bad.document, good.document);
+    }
+
+    #[test]
+    fn a_conflict_names_the_constraints_and_changes_nothing() {
+        let report = run_script(&script(&format!(
+            r#"{PLATE}, {{"op": "sketch.add", "sketch": "s", "constraints": [
+                {{"id": "too_wide", "kind": "distance", "a": "p1", "b": "p2", "value": 25}}]}}"#
+        )));
+        let failure = report.error.unwrap();
+        assert_eq!(failure.error.code, ErrorCode::SketchConflict);
+        assert!(failure.error.involved.contains(&"too_wide".to_owned()));
+        assert!(failure.error.involved.contains(&"w".to_owned()));
+        assert_eq!(report.document.sketches["s"].constraints, 9);
+    }
+
+    #[test]
+    fn misspelt_constraint_fields_are_rejected() {
+        let report = run_script(&script(
+            r#"{"op": "sketch.create", "id": "s"},
+               {"op": "sketch.add", "sketch": "s",
+                "entities": [{"kind": "point", "id": "a", "at": [0, 0]}],
+                "constraints": [{"kind": "fixed", "point": "a", "at": [0, 0], "pont": "a"}]}"#,
+        ));
+        let failure = report.error.unwrap();
+        assert_eq!(failure.command, Some(1));
+        assert_eq!(failure.error.code, ErrorCode::InvalidCommand);
+    }
+
+    #[test]
+    fn profiles_and_references_are_checked() {
+        let open = run_script(&script(
+            r#"{"op": "sketch.create", "id": "s"},
+               {"op": "sketch.add", "sketch": "s", "entities": [
+                 {"kind": "point", "id": "a", "at": [0, 0]},
+                 {"kind": "point", "id": "b", "at": [1, 0]},
+                 {"kind": "line", "id": "l", "from": "a", "to": "b"}]},
+               {"op": "feature.extrude", "id": "f", "sketch": "s", "distance": 1}"#,
+        ));
+        assert_eq!(open.error.unwrap().error.code, ErrorCode::InvalidProfile);
+        assert!(open.document.bodies.is_empty());
+
+        let missing = run_script(&script(r#"{"op": "measure.mass", "body": "nothing"}"#));
+        assert_eq!(missing.error.unwrap().error.code, ErrorCode::UnknownEntity);
+
+        let clash = run_script(&script(&format!(
+            r#"{PLATE}, {{"op": "point.create", "id": "s", "at": [0, 0, 0]}}"#
+        )));
+        assert_eq!(clash.error.unwrap().error.code, ErrorCode::DuplicateId);
+    }
+
+    #[test]
+    fn named_planes_are_right_handed() {
+        for (plane, normal) in [("yz", [1.0, 0.0, 0.0]), ("zx", [0.0, 1.0, 0.0])] {
+            let report = run_script(&script(&format!(
+                r#"{{"op": "sketch.create", "id": "s", "plane": "{plane}"}}"#
+            )));
+            assert_eq!(report.document.sketches["s"].normal, normal);
+        }
+    }
+}

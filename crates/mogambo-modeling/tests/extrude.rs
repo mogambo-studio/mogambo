@@ -332,3 +332,61 @@ fn random_plates_with_holes_are_valid() {
             .unwrap_or_else(|e| panic!("{w} x {h}, hole {r} at ({cx}, {cy}), depth {depth}: {e}"));
     }
 }
+
+#[test]
+fn crossing_and_touching_curves_are_found() {
+    let crossing = |hole: (f64, f64, f64)| {
+        let mut sk = plate_profile(20.0, 10.0, None);
+        sk.add_point("c", hole.0, hole.1).unwrap();
+        sk.add_circle("h", "c", hole.2).unwrap();
+        extrude("f", "k", &sk, Frame3::WORLD, 1.0)
+    };
+    // Cuts the right edge.
+    assert!(matches!(
+        crossing((18.0, 5.0, 3.0)).unwrap_err(),
+        ExtrudeError::Profile(ProfileError::Crossing(..))
+    ));
+    // Touches the top edge.
+    assert!(matches!(
+        crossing((10.0, 7.0, 3.0)).unwrap_err(),
+        ExtrudeError::Profile(ProfileError::Crossing(..))
+    ));
+    // Clear of every edge.
+    crossing((10.0, 5.0, 2.9)).unwrap();
+    // Encloses the whole plate: a disc with a rectangular hole.
+    crossing((10.0, 5.0, 12.0)).unwrap();
+
+    // A bow tie crosses itself.
+    let mut bow = Sketch::new(Tolerance::default());
+    for (id, x, y) in [
+        ("a", 0.0, 0.0),
+        ("b", 4.0, 4.0),
+        ("c", 4.0, 0.0),
+        ("d", 0.0, 4.0),
+    ] {
+        bow.add_point(id, x, y).unwrap();
+    }
+    for (id, p, q) in [
+        ("ab", "a", "b"),
+        ("bc", "b", "c"),
+        ("cd", "c", "d"),
+        ("da", "d", "a"),
+    ] {
+        bow.add_line(id, p, q).unwrap();
+    }
+    assert_eq!(
+        extrude("f", "k", &bow, Frame3::WORLD, 1.0).unwrap_err(),
+        ExtrudeError::Profile(ProfileError::Crossing(s("ab"), s("cd")))
+    );
+
+    // Two holes that overlap each other.
+    let mut two = plate_profile(20.0, 10.0, None);
+    for (id, c, x) in [("h1", "c1", 8.0), ("h2", "c2", 11.0)] {
+        two.add_point(c, x, 5.0).unwrap();
+        two.add_circle(id, c, 2.0).unwrap();
+    }
+    assert!(matches!(
+        extrude("f", "k", &two, Frame3::WORLD, 1.0).unwrap_err(),
+        ExtrudeError::Profile(ProfileError::Crossing(..))
+    ));
+}

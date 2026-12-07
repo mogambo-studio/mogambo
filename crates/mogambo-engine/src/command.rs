@@ -39,6 +39,80 @@ pub enum Command {
         to: String,
     },
 
+    /// Creates an empty sketch on a plane.
+    #[serde(rename = "sketch.create")]
+    SketchCreate {
+        /// Identifier for the new sketch.
+        id: String,
+        /// The plane the sketch lies on. Defaults to `"xy"`.
+        #[serde(default)]
+        plane: PlaneSpec,
+    },
+
+    /// Adds entities and constraints to a sketch, then solves it and
+    /// rebuilds every feature made from it. Either all of it happens or
+    /// none of it does: a conflict leaves the sketch as it was.
+    ///
+    /// Points are added before the lines, circles and arcs that use them,
+    /// whatever order they are listed in.
+    #[serde(rename = "sketch.add")]
+    SketchAdd {
+        /// The sketch.
+        sketch: String,
+        /// Entities to add.
+        #[serde(default)]
+        entities: Vec<EntitySpec>,
+        /// Constraints and dimensions to add.
+        #[serde(default)]
+        constraints: Vec<ConstraintSpec>,
+    },
+
+    /// Changes the value of a dimension, then solves the sketch and
+    /// rebuilds every feature made from it.
+    #[serde(rename = "sketch.dimension")]
+    SketchDimension {
+        /// The sketch.
+        sketch: String,
+        /// The dimension's identifier.
+        constraint: String,
+        /// The new value: a length in document units, or degrees for an
+        /// angle.
+        value: f64,
+    },
+
+    /// Removes constraints from a sketch, then solves it and rebuilds every
+    /// feature made from it.
+    #[serde(rename = "sketch.remove")]
+    SketchRemove {
+        /// The sketch.
+        sketch: String,
+        /// Identifiers of the constraints to remove.
+        constraints: Vec<String>,
+    },
+
+    /// Extrudes the profile of a sketch into a new solid body.
+    ///
+    /// The body keeps its link to the sketch: changing the sketch rebuilds
+    /// it.
+    #[serde(rename = "feature.extrude")]
+    FeatureExtrude {
+        /// Identifier for the feature and the body it makes.
+        id: String,
+        /// The sketch whose profile is extruded.
+        sketch: String,
+        /// How far, along the sketch plane's normal. Negative goes the
+        /// other way.
+        distance: f64,
+    },
+
+    /// Measures the volume, area, centroid and inertia of a solid body,
+    /// taking its density as one. Does not change the document.
+    #[serde(rename = "measure.mass")]
+    MeasureMass {
+        /// The body.
+        body: String,
+    },
+
     /// Opens a transaction. Transactions nest.
     #[serde(rename = "tx.begin")]
     TxBegin {},
@@ -73,6 +147,235 @@ pub enum TransformSpec {
     },
 }
 
+/// A plane, as written in a command: a name, or a frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PlaneSpec {
+    /// One of the three coordinate planes.
+    Named(NamedPlane),
+    /// A plane through `origin` with the given `normal`. The sketch's X
+    /// axis points along `x_axis`, made perpendicular to the normal.
+    Frame {
+        /// A point on the plane, the sketch's origin.
+        origin: [f64; 3],
+        /// The plane's normal, the sketch's Z axis. Any non-zero length.
+        normal: [f64; 3],
+        /// The sketch's X direction.
+        x_axis: [f64; 3],
+    },
+}
+
+impl Default for PlaneSpec {
+    fn default() -> Self {
+        Self::Named(NamedPlane::Xy)
+    }
+}
+
+/// The coordinate planes. Each is right-handed: `xy` has normal +Z, `yz`
+/// has normal +X with sketch X along +Y, and `zx` has normal +Y with sketch
+/// X along +Z.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NamedPlane {
+    /// The XY plane.
+    Xy,
+    /// The YZ plane.
+    Yz,
+    /// The ZX plane.
+    Zx,
+}
+
+/// A sketch entity, as written in a command. Coordinates and lengths are in
+/// document units, in the sketch plane.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EntitySpec {
+    /// A point.
+    Point {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// Position as `[x, y]`.
+        at: [f64; 2],
+    },
+    /// A line segment between two points.
+    Line {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// The start point.
+        from: String,
+        /// The end point.
+        to: String,
+    },
+    /// A full circle.
+    Circle {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// The centre point.
+        center: String,
+        /// The radius.
+        radius: f64,
+    },
+    /// An arc running anticlockwise from `from` to `to` about `center`.
+    Arc {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// The centre point.
+        center: String,
+        /// The start point.
+        from: String,
+        /// The end point.
+        to: String,
+    },
+}
+
+/// A constraint or dimension, as written in a command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConstraintSpec {
+    /// Identifier, unique within the sketch. If omitted, the engine assigns
+    /// the next free `c-N`. Give one to any dimension you mean to change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The constraint.
+    #[serde(flatten)]
+    pub kind: ConstraintKind,
+}
+
+/// The kinds of constraint. Dimensions carry their value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ConstraintKind {
+    /// The point stays at `at`.
+    Fixed {
+        /// The point.
+        point: String,
+        /// Where it stays, as `[x, y]`.
+        at: [f64; 2],
+    },
+    /// Two points are the same point.
+    Coincident {
+        /// One point.
+        a: String,
+        /// The other point.
+        b: String,
+    },
+    /// The line is parallel to the sketch's X axis.
+    Horizontal {
+        /// The line.
+        line: String,
+    },
+    /// The line is parallel to the sketch's Y axis.
+    Vertical {
+        /// The line.
+        line: String,
+    },
+    /// Two lines are parallel.
+    Parallel {
+        /// One line.
+        a: String,
+        /// The other line.
+        b: String,
+    },
+    /// Two lines are perpendicular.
+    Perpendicular {
+        /// One line.
+        a: String,
+        /// The other line.
+        b: String,
+    },
+    /// Two lines have the same length.
+    EqualLength {
+        /// One line.
+        a: String,
+        /// The other line.
+        b: String,
+    },
+    /// Two circles or arcs have the same radius.
+    EqualRadius {
+        /// One circle or arc.
+        a: String,
+        /// The other circle or arc.
+        b: String,
+    },
+    /// The point lies on the line, extended if necessary.
+    PointOnLine {
+        /// The point.
+        point: String,
+        /// The line.
+        line: String,
+    },
+    /// The point lies on the circle or arc, extended to a full circle.
+    PointOnCircle {
+        /// The point.
+        point: String,
+        /// The circle or arc.
+        curve: String,
+    },
+    /// The point is the midpoint of the line.
+    Midpoint {
+        /// The point.
+        point: String,
+        /// The line.
+        line: String,
+    },
+    /// Two points are mirror images in a line.
+    Symmetric {
+        /// One point.
+        a: String,
+        /// The other point.
+        b: String,
+        /// The mirror line.
+        about: String,
+    },
+    /// The line touches the circle or arc.
+    Tangent {
+        /// The line.
+        line: String,
+        /// The circle or arc.
+        curve: String,
+    },
+    /// The distance between two points.
+    Distance {
+        /// One point.
+        a: String,
+        /// The other point.
+        b: String,
+        /// The distance.
+        value: f64,
+    },
+    /// The distance from a point to a line.
+    PointLineDistance {
+        /// The point.
+        point: String,
+        /// The line.
+        line: String,
+        /// The distance.
+        value: f64,
+    },
+    /// The radius of a circle or arc.
+    Radius {
+        /// The circle or arc.
+        curve: String,
+        /// The radius.
+        value: f64,
+    },
+    /// The diameter of a circle or arc.
+    Diameter {
+        /// The circle or arc.
+        curve: String,
+        /// The diameter.
+        value: f64,
+    },
+    /// The angle from line `a` to line `b`, anticlockwise, in degrees.
+    Angle {
+        /// The first line.
+        a: String,
+        /// The second line.
+        b: String,
+        /// The angle in degrees.
+        degrees: f64,
+    },
+}
+
 /// What a successful command produced.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -92,6 +395,57 @@ pub enum Outcome {
         /// The distance.
         distance: f64,
     },
+    /// A sketch was created.
+    SketchCreated {
+        /// Identifier of the new sketch.
+        sketch: String,
+    },
+    /// A sketch was changed and solved.
+    SketchSolved {
+        /// The sketch.
+        sketch: String,
+        /// Degrees of freedom left. Zero means fully defined.
+        degrees_of_freedom: usize,
+        /// Entities that can still move, with how many ways each can.
+        under_defined: Vec<FreeEntity>,
+        /// Constraints that hold but add nothing; removing one of them would
+        /// change nothing.
+        redundant: Vec<String>,
+        /// Features rebuilt because the sketch changed, in build order.
+        rebuilt: Vec<String>,
+    },
+    /// A feature made a body.
+    BodyCreated {
+        /// Identifier of the body (and the feature).
+        body: String,
+        /// Number of faces.
+        faces: usize,
+        /// Number of edges.
+        edges: usize,
+        /// Number of vertices.
+        vertices: usize,
+    },
+    /// Mass properties were measured.
+    Mass {
+        /// Volume, in cubic document units.
+        volume: f64,
+        /// Surface area, in square document units.
+        area: f64,
+        /// Centre of volume, as `[x, y, z]`.
+        centroid: [f64; 3],
+        /// Inertia tensor about the centroid along the world axes, for unit
+        /// density, as three rows.
+        inertia: [[f64; 3]; 3],
+    },
     /// The command succeeded and has nothing to report.
     Done {},
+}
+
+/// An entity that is not fully defined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FreeEntity {
+    /// The entity.
+    pub id: String,
+    /// Independent ways it can still move.
+    pub free: usize,
 }

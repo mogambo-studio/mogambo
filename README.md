@@ -17,8 +17,9 @@ The project is at the beginning. What exists today:
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
 - modelling operations, starting with extrusion of sketch profiles into
-  valid, named solids (`crates/mogambo-modeling`),
-- the engine and command API skeleton (`crates/mogambo-engine`),
+  valid, named solids, and exact mass properties (`crates/mogambo-modeling`),
+- the engine and its command API: sketches, constraints, extrusion that
+  rebuilds when a dimension changes, and measurement (`crates/mogambo-engine`),
 - the `mogambo` command line (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),
 - continuous integration that proves identical output on Linux, macOS and
@@ -31,8 +32,11 @@ The name is provisional.
 You need [Rust](https://rustup.rs). The repository pins the exact toolchain.
 
 ```sh
-cargo run --bin mogambo -- run crates/mogambo-cli/tests/golden/points.json
+cargo run --bin mogambo -- run crates/mogambo-cli/tests/golden/plate.json
 ```
+
+That script sketches a plate with two holes, constrains it fully, extrudes it,
+measures it, then changes two dimensions and measures the rebuilt solid.
 
 A script is a list of commands. The report says what each command produced and
 what the document holds afterwards:

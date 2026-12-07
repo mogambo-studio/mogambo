@@ -1,0 +1,314 @@
+//! Mass properties of solids, by the divergence theorem.
+//!
+//! Every volume integral is turned into a flux through the faces, and every
+//! face integral into a line integral round the face's loops in its
+//! parameter plane (Green's theorem). Only the boundary is ever sampled, so
+//! the result is exact up to quadrature error, which for the analytic
+//! surfaces is far below the document resolution: there is no mesh.
+//!
+//! On a face with parameters `(u, v)` and `N = ∂S/∂u × ∂S/∂v`, the flux of a
+//! field `F` through the face is
+//!
+//! ```text
+//! ∬ F·N du dv = ∮ M(u, v) dv,   where M(u, v) = ∫ from u₀ to u of F·N du
+//! ```
+//!
+//! taken round the loops in the order the face lists them. Because the loops
+//! run anticlockwise when seen from the side the face points to, the sign of
+//! the face's sense is already in the direction of travel. Periodic
+//! parameters are unwrapped along each loop, so a cylinder's face, bounded
+//! by two circles and the seam used once in each direction, becomes a
+//! rectangle.
+
+use core::fmt;
+
+use mogambo_geometry::Surface;
+use mogambo_math::{Point3, Vec3, scalar};
+use mogambo_topology::{Body, BodyKind, CoedgeId, FaceId, Sense};
+
+/// The volume, area and moments of a solid of unit density.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MassProperties {
+    /// Enclosed volume, in cubic document units.
+    pub volume: f64,
+    /// Total area of the faces, in square document units.
+    pub area: f64,
+    /// Centre of volume.
+    pub centroid: Point3,
+    /// Inertia tensor about the centroid, along the world axes, for unit
+    /// density: `inertia[i][j]`, symmetric, with products of inertia
+    /// carrying the conventional minus sign.
+    pub inertia: [[f64; 3]; 3],
+}
+
+/// Why mass properties could not be computed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MassError {
+    /// The body encloses no volume: it is a sheet or a wire.
+    NotSolid,
+    /// A face's boundary does not close in its parameter plane, for example a
+    /// cylinder face bounded by two circles with no seam edge. Carries the
+    /// face's name.
+    OpenParameterLoop(String),
+}
+
+impl fmt::Display for MassError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotSolid => f.write_str("only a solid has mass properties"),
+            Self::OpenParameterLoop(face) => write!(
+                f,
+                "the boundary of face {face} does not close in its parameter plane"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MassError {}
+
+/// Computes the mass properties of a solid of unit density.
+pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
+    if body.kind() != BodyKind::Solid {
+        return Err(MassError::NotSolid);
+    }
+    // Integrate about a point on the body, not the world origin, so that a
+    // small part far from the origin loses no precision to cancellation.
+    let origin = body
+        .vertex_ids()
+        .next()
+        .map_or(Point3::ORIGIN, |v| body.vertex(v).point());
+    let mut total = Moments::default();
+    for face in body.face_ids() {
+        total.add(&face_moments(body, face, origin)?);
+    }
+    let [volume, area, mx, my, mz, xx, yy, zz, xy, yz, zx] = total.0;
+    let c = if volume == 0.0 {
+        Vec3::ZERO
+    } else {
+        Vec3::new(mx / volume, my / volume, mz / volume)
+    };
+    // Second moments about the centroid, by the parallel axis theorem.
+    let (sxx, syy, szz) = (
+        xx - volume * c.x * c.x,
+        yy - volume * c.y * c.y,
+        zz - volume * c.z * c.z,
+    );
+    let (sxy, syz, szx) = (
+        xy - volume * c.x * c.y,
+        yz - volume * c.y * c.z,
+        zx - volume * c.z * c.x,
+    );
+    Ok(MassProperties {
+        volume,
+        area,
+        centroid: origin + c,
+        inertia: [
+            [syy + szz, -sxy, -szx],
+            [-sxy, sxx + szz, -syz],
+            [-szx, -syz, sxx + syy],
+        ],
+    })
+}
+
+/// Volume, area, first moments (x, y, z) and second moments (xx, yy, zz,
+/// xy, yz, zx), in that order.
+#[derive(Debug, Clone, Copy, Default)]
+struct Moments([f64; 11]);
+
+impl Moments {
+    fn add(&mut self, other: &Self) {
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            *a += b;
+        }
+    }
+
+    fn add_scaled(&mut self, other: &Self, k: f64) {
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            *a += b * k;
+        }
+    }
+
+    /// The integrands at a point `p` (relative to the reference point) with
+    /// area vector `n`. The area integrand is `|n|`, signed by the sense.
+    fn at(p: Vec3, n: Vec3, sense: f64) -> Self {
+        let (x, y, z) = (p.x, p.y, p.z);
+        Self([
+            p.dot(n) / 3.0,
+            n.norm() * sense,
+            x * x * n.x / 2.0,
+            y * y * n.y / 2.0,
+            z * z * n.z / 2.0,
+            x * x * x * n.x / 3.0,
+            y * y * y * n.y / 3.0,
+            z * z * z * n.z / 3.0,
+            x * x * y * n.x / 2.0,
+            y * y * z * n.y / 2.0,
+            z * z * x * n.z / 2.0,
+        ])
+    }
+}
+
+/// Eight-point Gauss–Legendre nodes on `[-1, 1]` and their weights.
+const GAUSS: [(f64, f64); 8] = [
+    (-0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
+    (-0.796_666_477_413_626_7, 0.222_381_034_453_374_47),
+    (-0.525_532_409_916_329, 0.313_706_645_877_887_3),
+    (-0.183_434_642_495_649_8, 0.362_683_783_378_362),
+    (0.183_434_642_495_649_8, 0.362_683_783_378_362),
+    (0.525_532_409_916_329, 0.313_706_645_877_887_3),
+    (0.796_666_477_413_626_7, 0.222_381_034_453_374_47),
+    (0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
+];
+
+/// The longest parameter span one Gauss rule covers on a periodic parameter.
+const MAX_ANGLE: f64 = scalar::PI / 8.0;
+
+/// Splits `[a, b]` into equal pieces no longer than `max` (one piece if
+/// `max` is `None`) and returns the Gauss nodes over it in order from `a`
+/// to `b`, with weights that are negative when `b < a`.
+fn nodes(a: f64, b: f64, max: Option<f64>) -> impl Iterator<Item = (f64, f64)> {
+    let span = b - a;
+    let pieces = match max {
+        Some(max) => ((span.abs() / max).ceil() as usize).max(1),
+        None => 1,
+    };
+    let h = span / pieces as f64;
+    (0..pieces).flat_map(move |k| {
+        let mid = a + h * (k as f64 + 0.5);
+        GAUSS
+            .iter()
+            .map(move |&(x, w)| (mid + x * h / 2.0, w * h / 2.0))
+    })
+}
+
+/// Moves `raw` by whole periods to lie nearest `previous`.
+fn unwrap(raw: f64, previous: f64, period: Option<f64>) -> f64 {
+    match period {
+        Some(p) => raw + p * ((previous - raw) / p).round(),
+        None => raw,
+    }
+}
+
+struct FaceIntegrator<'a> {
+    surface: &'a Surface,
+    origin: Point3,
+    sense: f64,
+    u_period: Option<f64>,
+    v_period: Option<f64>,
+    /// The fixed lower limit of every inner integral over `u`.
+    u0: f64,
+}
+
+impl FaceIntegrator<'_> {
+    /// Parameters of `p`, unwrapped to lie nearest `previous`.
+    fn uv(&self, p: Point3, previous: (f64, f64)) -> (f64, f64) {
+        let (u, v) = self.surface.closest_parameters(p);
+        (
+            unwrap(u, previous.0, self.u_period),
+            unwrap(v, previous.1, self.v_period),
+        )
+    }
+
+    /// `M(u, v)`: the integrands integrated over `u` from `u0`.
+    fn inner(&self, u: f64, v: f64) -> Moments {
+        let mut m = Moments::default();
+        let max = self.u_period.map(|_| MAX_ANGLE);
+        for (s, w) in nodes(self.u0, u, max) {
+            let d = self.surface.derivatives(s, v);
+            let n = d.du.cross(d.dv);
+            m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);
+        }
+        m
+    }
+
+    /// `dv/dt` where a curve with tangent `t` crosses the surface at `(u, v)`:
+    /// the least-squares solution of `t = Su du/dt + Sv dv/dt`.
+    fn dv_dt(&self, u: f64, v: f64, tangent: Vec3) -> f64 {
+        let d = self.surface.derivatives(u, v);
+        let (a, b, c) = (d.du.dot(d.du), d.du.dot(d.dv), d.dv.dot(d.dv));
+        let (p, q) = (d.du.dot(tangent), d.dv.dot(tangent));
+        let det = a * c - b * b;
+        if det == 0.0 {
+            0.0
+        } else {
+            (a * q - b * p) / det
+        }
+    }
+}
+
+fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, MassError> {
+    let f = body.face(face);
+    let surface = body.surface(f.surface());
+    let open = || MassError::OpenParameterLoop(body.names().text(f.name()).to_owned());
+    let first_vertex = f
+        .loops()
+        .first()
+        .and_then(|&l| body.loop_(l).coedges().first())
+        .map(|&c| body.vertex(body.coedge_start(c)).point());
+    let Some(first_vertex) = first_vertex else {
+        return Ok(Moments::default());
+    };
+    let (u0, _) = surface.closest_parameters(first_vertex);
+    let it = FaceIntegrator {
+        surface,
+        origin,
+        sense: match f.sense() {
+            Sense::Same => 1.0,
+            Sense::Reversed => -1.0,
+        },
+        u_period: surface.u_period(),
+        v_period: surface.v_period(),
+        u0,
+    };
+    let mut total = Moments::default();
+    for &l in f.loops() {
+        let coedges = body.loop_(l).coedges();
+        let Some(&first) = coedges.first() else {
+            continue;
+        };
+        let start = body.vertex(body.coedge_start(first)).point();
+        let raw = surface.closest_parameters(start);
+        // Every loop starts near u0 so that all loops of a face share one
+        // unwrapping.
+        let begin = it.uv(start, (u0, raw.1));
+        let mut here = begin;
+        for &c in coedges {
+            here = coedge_moments(body, c, &it, here, &mut total);
+        }
+        let closes = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
+        if !(closes(here.0, begin.0) && closes(here.1, begin.1)) {
+            return Err(open());
+        }
+    }
+    Ok(total)
+}
+
+/// Adds the line integral along one coedge and returns the unwrapped
+/// parameters of its end.
+fn coedge_moments(
+    body: &Body,
+    c: CoedgeId,
+    it: &FaceIntegrator<'_>,
+    start: (f64, f64),
+    total: &mut Moments,
+) -> (f64, f64) {
+    let coedge = body.coedge(c);
+    let edge = body.edge(coedge.edge());
+    let curve = body.curve(edge.curve());
+    let [t0, t1] = edge.interval();
+    let (from, to) = match coedge.sense() {
+        Sense::Same => (t0, t1),
+        Sense::Reversed => (t1, t0),
+    };
+    let max = curve.period().map(|_| MAX_ANGLE);
+    let mut here = start;
+    for (t, w) in nodes(from, to, max) {
+        let d = curve.derivatives(t);
+        here = it.uv(d.point, here);
+        let dv = it.dv_dt(here.0, here.1, d.first);
+        if dv != 0.0 {
+            total.add_scaled(&it.inner(here.0, here.1), w * dv);
+        }
+    }
+    it.uv(body.vertex(body.coedge_end(c)).point(), here)
+}

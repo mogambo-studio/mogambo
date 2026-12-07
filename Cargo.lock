@@ -32,6 +32,9 @@ name = "mogambo-engine"
 version = "0.0.0"
 dependencies = [
  "mogambo-math",
+ "mogambo-modeling",
+ "mogambo-sketch",
+ "mogambo-topology",
  "serde",
  "serde_json",
 ]

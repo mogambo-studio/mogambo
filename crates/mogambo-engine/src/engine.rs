@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use mogambo_math::{LengthUnit, Point3, Tolerance, Transform3, Vec3};
+use mogambo_math::{Frame3, LengthUnit, Point3, Tolerance, Transform3, Vec3};
+use mogambo_sketch::{Entity, Sketch};
+use mogambo_topology::Body;
 use serde::Serialize;
 
 use crate::command::{Command, Outcome, TransformSpec};
@@ -8,10 +10,46 @@ use crate::error::{CommandError, ErrorCode};
 
 /// Everything a transaction must be able to restore.
 #[derive(Debug, Clone, Default)]
-struct State {
+pub(crate) struct State {
     // Ordered maps only: iteration order must never depend on a hash seed.
-    points: BTreeMap<String, Point3>,
-    next_point: u64,
+    pub(crate) points: BTreeMap<String, Point3>,
+    pub(crate) next_point: u64,
+    pub(crate) sketches: BTreeMap<String, SketchState>,
+    /// Features in build order.
+    pub(crate) features: Vec<Feature>,
+    /// The body each feature made, by feature identifier.
+    pub(crate) bodies: BTreeMap<String, Body>,
+}
+
+/// A sketch and the plane it lies on.
+#[derive(Debug, Clone)]
+pub(crate) struct SketchState {
+    pub(crate) plane: Frame3,
+    pub(crate) sketch: Sketch,
+}
+
+/// A recipe for a body, rebuilt whenever its inputs change.
+#[derive(Debug, Clone)]
+pub(crate) enum Feature {
+    Extrude {
+        id: String,
+        sketch: String,
+        distance: f64,
+    },
+}
+
+impl Feature {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Extrude { id, .. } => id,
+        }
+    }
+
+    pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
+        match self {
+            Self::Extrude { sketch, .. } => sketch == sketch_id,
+        }
+    }
 }
 
 /// A document and the means to change it.
@@ -20,8 +58,8 @@ struct State {
 /// the document exactly as it was.
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
-    tolerance: Tolerance,
-    state: State,
+    pub(crate) tolerance: Tolerance,
+    pub(crate) state: State,
     /// One saved state per open transaction, outermost first.
     saved: Vec<State>,
 }
@@ -59,6 +97,21 @@ impl Engine {
                     distance: finite(distance, "distance")?,
                 })
             }
+            Command::SketchCreate { .. }
+            | Command::SketchAdd { .. }
+            | Command::SketchDimension { .. }
+            | Command::SketchRemove { .. }
+            | Command::FeatureExtrude { .. }
+            | Command::MeasureMass { .. } => {
+                // These commands change several things in turn; undo them all
+                // if any step fails.
+                let before = self.state.clone();
+                let result = self.execute_modelling(command);
+                if result.is_err() {
+                    self.state = before;
+                }
+                result
+            }
             Command::TxBegin {} => {
                 self.saved.push(self.state.clone());
                 Ok(Outcome::Done {})
@@ -89,7 +142,39 @@ impl Engine {
                 .iter()
                 .map(|(id, p)| (id.clone(), p.to_array()))
                 .collect(),
+            sketches: self
+                .state
+                .sketches
+                .iter()
+                .map(|(id, s)| (id.clone(), SketchSnapshot::of(s)))
+                .collect(),
+            bodies: self
+                .state
+                .bodies
+                .iter()
+                .map(|(id, b)| (id.clone(), BodySnapshot::of(b)))
+                .collect(),
         }
+    }
+
+    /// True if a point, sketch or body already has the identifier.
+    pub(crate) fn id_in_use(&self, id: &str) -> bool {
+        self.state.points.contains_key(id)
+            || self.state.sketches.contains_key(id)
+            || self.state.bodies.contains_key(id)
+    }
+
+    /// Accepts a new document-level identifier.
+    pub(crate) fn fresh_id(&self, id: &str) -> Result<(), CommandError> {
+        validate_id(id)?;
+        if self.id_in_use(id) {
+            return Err(CommandError::new(
+                ErrorCode::DuplicateId,
+                format!("\"{id}\" is already in use"),
+            )
+            .with_hint("choose another id"));
+        }
+        Ok(())
     }
 
     fn point_create(&mut self, id: Option<&str>, at: [f64; 3]) -> Result<Outcome, CommandError> {
@@ -97,10 +182,10 @@ impl Engine {
         let (id, next_point) = match id {
             Some(id) => {
                 validate_id(id)?;
-                if self.state.points.contains_key(id) {
+                if self.id_in_use(id) {
                     return Err(CommandError::new(
                         ErrorCode::DuplicateId,
-                        format!("a point named \"{id}\" already exists"),
+                        format!("\"{id}\" is already in use"),
                     )
                     .with_hint("choose another id, or omit `id` to have one assigned"));
                 }
@@ -111,7 +196,7 @@ impl Engine {
                 loop {
                     n += 1;
                     let candidate = format!("point-{n}");
-                    if !self.state.points.contains_key(&candidate) {
+                    if !self.id_in_use(&candidate) {
                         break (candidate, n);
                     }
                 }
@@ -144,7 +229,7 @@ impl Engine {
     }
 
     /// Accepts a position only if it is finite and inside the model space.
-    fn placeable(&self, p: Point3, what: &str) -> Result<Point3, CommandError> {
+    pub(crate) fn placeable(&self, p: Point3, what: &str) -> Result<Point3, CommandError> {
         let p = finite_point(p, what)?;
         if self.tolerance.contains(p) {
             return Ok(p);
@@ -186,6 +271,77 @@ pub struct DocumentSnapshot {
     pub units: &'static str,
     /// Every point, by identifier, as `[x, y, z]`.
     pub points: BTreeMap<String, [f64; 3]>,
+    /// Every sketch, by identifier.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sketches: BTreeMap<String, SketchSnapshot>,
+    /// Every body, by identifier.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub bodies: BTreeMap<String, BodySnapshot>,
+}
+
+/// A sketch, in wire form.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SketchSnapshot {
+    /// The sketch's origin in the world.
+    pub origin: [f64; 3],
+    /// The sketch plane's normal.
+    pub normal: [f64; 3],
+    /// The sketch's X direction.
+    pub x_axis: [f64; 3],
+    /// Every point, by identifier, as `[x, y]` in the sketch plane.
+    pub points: BTreeMap<String, [f64; 2]>,
+    /// The radius of every circle, by identifier.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub radii: BTreeMap<String, f64>,
+    /// Number of constraints.
+    pub constraints: usize,
+}
+
+impl SketchSnapshot {
+    fn of(s: &SketchState) -> Self {
+        let mut points = BTreeMap::new();
+        let mut radii = BTreeMap::new();
+        for (id, entity) in s.sketch.entities() {
+            match entity {
+                Entity::Point { x, y } => {
+                    points.insert(id.to_owned(), [*x, *y]);
+                }
+                Entity::Circle { radius, .. } => {
+                    radii.insert(id.to_owned(), *radius);
+                }
+                Entity::Line { .. } | Entity::Arc { .. } => {}
+            }
+        }
+        Self {
+            origin: s.plane.origin().to_array(),
+            normal: s.plane.z().to_array(),
+            x_axis: s.plane.x().to_array(),
+            points,
+            radii,
+            constraints: s.sketch.constraints().count(),
+        }
+    }
+}
+
+/// A body, in wire form.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BodySnapshot {
+    /// Number of faces.
+    pub faces: usize,
+    /// Number of edges.
+    pub edges: usize,
+    /// Number of vertices.
+    pub vertices: usize,
+}
+
+impl BodySnapshot {
+    fn of(b: &Body) -> Self {
+        Self {
+            faces: b.face_ids().len(),
+            edges: b.edge_ids().len(),
+            vertices: b.vertex_ids().len(),
+        }
+    }
 }
 
 fn build_transform(spec: &TransformSpec) -> Result<Transform3, CommandError> {
@@ -213,7 +369,7 @@ fn build_transform(spec: &TransformSpec) -> Result<Transform3, CommandError> {
     }
 }
 
-fn validate_id(id: &str) -> Result<(), CommandError> {
+pub(crate) fn validate_id(id: &str) -> Result<(), CommandError> {
     let valid = !id.is_empty()
         && id.len() <= 128
         && id
@@ -230,7 +386,7 @@ fn validate_id(id: &str) -> Result<(), CommandError> {
     }
 }
 
-fn finite(value: f64, what: &str) -> Result<f64, CommandError> {
+pub(crate) fn finite(value: f64, what: &str) -> Result<f64, CommandError> {
     if value.is_finite() {
         Ok(value)
     } else {

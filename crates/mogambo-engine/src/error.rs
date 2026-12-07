@@ -16,6 +16,11 @@ pub struct CommandError {
     /// What would fix it, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Identifiers of the entities or constraints involved, when the
+    /// failure is about particular ones, such as the constraints in a
+    /// conflict.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub involved: Vec<String>,
 }
 
 impl CommandError {
@@ -25,7 +30,14 @@ impl CommandError {
             code,
             message: message.into(),
             hint: None,
+            involved: Vec::new(),
         }
+    }
+
+    /// Names the entities or constraints involved.
+    pub fn with_involved(mut self, involved: Vec<String>) -> Self {
+        self.involved = involved;
+        self
     }
 
     /// Adds a hint describing how to fix the problem.
@@ -74,4 +86,21 @@ pub enum ErrorCode {
     NoTransaction,
     /// The script ended with a transaction still open.
     OpenTransaction,
+    /// An entity exists but is not of the kind the command needs, such as a
+    /// line where a point is required.
+    WrongKind,
+    /// The sketch's constraints cannot all hold at once. `involved` lists
+    /// the constraints in conflict.
+    SketchConflict,
+    /// The constraints may be satisfiable, but not by moving the sketch
+    /// continuously from its current shape. `involved` lists the
+    /// constraints concerned.
+    SketchUnreachable,
+    /// The sketch does not form a closed profile a feature can use.
+    InvalidProfile,
+    /// A feature could not be built from valid inputs.
+    FeatureFailed,
+    /// The body has no mass properties, for example because it is not a
+    /// solid.
+    NotMeasurable,
 }

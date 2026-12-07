@@ -1,0 +1,21 @@
+{
+  "mogambo": 0,
+  "commands": [
+    {"op": "sketch.create", "id": "s", "plane": {"origin": [0, 0, 5], "normal": [0, 0, 1], "x_axis": [1, 1, 0]}},
+    {"op": "sketch.add", "sketch": "s",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [0, 0]},
+       {"kind": "point", "id": "b", "at": [10, 1]},
+       {"kind": "line", "id": "ab", "from": "a", "to": "b"}
+     ],
+     "constraints": [
+       {"id": "flat", "kind": "horizontal", "line": "ab"},
+       {"id": "length", "kind": "distance", "a": "a", "b": "b", "value": 12}
+     ]},
+    {"op": "sketch.add", "sketch": "s",
+     "constraints": [
+       {"id": "anchor", "kind": "fixed", "point": "a", "at": [0, 0]},
+       {"id": "other", "kind": "fixed", "point": "b", "at": [20, 0]}
+     ]}
+  ]
+}

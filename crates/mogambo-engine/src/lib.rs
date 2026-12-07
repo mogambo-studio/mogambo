@@ -25,9 +25,13 @@
 mod command;
 mod engine;
 mod error;
+mod modelling;
 mod script;
 
-pub use command::{Command, Outcome, TransformSpec};
-pub use engine::{DocumentSnapshot, Engine};
+pub use command::{
+    Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedPlane, Outcome,
+    PlaneSpec, TransformSpec,
+};
+pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};
 pub use error::{CommandError, ErrorCode};
 pub use script::{Failure, PROTOCOL_VERSION, Report, run_script};

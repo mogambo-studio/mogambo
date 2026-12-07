@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use mogambo_math::scalar;
 use mogambo_sketch::{Entity, Sketch};
 
+use crate::crossing::first_crossing;
+
 const TAU: f64 = 2.0 * scalar::PI;
 
 /// One curve of a profile loop, oriented in the direction the loop runs.
@@ -314,6 +316,9 @@ pub enum ProfileError {
     SeparateRegions(usize),
     /// A loop lies inside a hole.
     Island(String),
+    /// Two curves cross, touch or overlap other than at a point they share
+    /// as ends.
+    Crossing(String, String),
 }
 
 impl fmt::Display for ProfileError {
@@ -335,6 +340,10 @@ impl fmt::Display for ProfileError {
             Self::Island(id) => write!(
                 f,
                 "the loop through {id} lies inside a hole; islands are not supported yet"
+            ),
+            Self::Crossing(a, b) => write!(
+                f,
+                "{a} and {b} cross or touch; curves of a profile may meet only at shared end points"
             ),
         }
     }
@@ -453,6 +462,11 @@ pub fn profile(sketch: &Sketch) -> Result<Profile, ProfileError> {
             current = next;
         }
         loops.push(ProfileLoop { segments });
+    }
+
+    let all: Vec<&Segment> = loops.iter().flat_map(|l| &l.segments).collect();
+    if let Some((a, b)) = first_crossing(&all, sketch.tolerance().resolution()) {
+        return Err(ProfileError::Crossing(a.to_owned(), b.to_owned()));
     }
 
     // The loop of largest area is the outer boundary; the rest must be holes

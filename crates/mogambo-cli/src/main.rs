@@ -1,0 +1,89 @@
+//! The `mogambo` command line.
+//!
+//! A thin client of the engine: it reads a script, hands it to
+//! [`mogambo_engine::run_script`] and writes the report.
+
+use std::io::{Read, Write};
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+Usage:
+  mogambo run <script.json | -> [--output <file>]
+  mogambo --version
+  mogambo --help
+
+`run` executes a command script and writes a JSON report to standard output,
+or to <file> with --output. Use `-` to read the script from standard input.
+
+Exit status: 0 if every command succeeded, 1 if a command failed (the report
+is still written and says why), 2 if the tool could not run at all.
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("mogambo: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(args: &[String]) -> Result<ExitCode, String> {
+    match args.first().map(String::as_str) {
+        Some("--version" | "-V") => {
+            println!("mogambo {}", env!("CARGO_PKG_VERSION"));
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("--help" | "-h") => {
+            print!("{USAGE}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("run") => run_script(&args[1..]),
+        Some(other) => Err(format!("unknown command `{other}`\n\n{USAGE}")),
+        None => Err(format!("no command given\n\n{USAGE}")),
+    }
+}
+
+fn run_script(args: &[String]) -> Result<ExitCode, String> {
+    let mut input = None;
+    let mut output = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--output" | "-o" => {
+                output = Some(rest.next().ok_or("`--output` needs a file name")?);
+            }
+            _ if input.is_none() => input = Some(arg),
+            other => return Err(format!("unexpected argument `{other}`")),
+        }
+    }
+    let input = input.ok_or("`run` needs a script file, or `-` for standard input")?;
+
+    let source = if input == "-" {
+        let mut text = String::new();
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| format!("cannot read standard input: {e}"))?;
+        text
+    } else {
+        std::fs::read_to_string(input).map_err(|e| format!("cannot read `{input}`: {e}"))?
+    };
+
+    let report = mogambo_engine::run_script(&source);
+    let json = report.to_json();
+    match output {
+        Some(path) => {
+            std::fs::write(path, &json).map_err(|e| format!("cannot write `{path}`: {e}"))?;
+        }
+        None => std::io::stdout()
+            .write_all(json.as_bytes())
+            .map_err(|e| format!("cannot write to standard output: {e}"))?,
+    }
+    Ok(if report.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}

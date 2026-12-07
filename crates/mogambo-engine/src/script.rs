@@ -1,0 +1,173 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::command::{Command, Outcome};
+use crate::engine::{DocumentSnapshot, Engine};
+use crate::error::{CommandError, ErrorCode};
+
+/// The version of the command protocol this engine speaks.
+///
+/// Version 0 is unstable and may change without notice.
+pub const PROTOCOL_VERSION: u32 = 0;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    mogambo: u32,
+    // Kept as raw values so that a malformed command is reported with its
+    // position instead of failing the whole file.
+    commands: Vec<Value>,
+}
+
+/// The result of running a script.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Report {
+    /// Protocol version of this report.
+    pub mogambo: u32,
+    /// One outcome per command that succeeded, in order.
+    pub results: Vec<Outcome>,
+    /// The failure that stopped the script, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Failure>,
+    /// The document as it stood when the script stopped.
+    pub document: DocumentSnapshot,
+}
+
+impl Report {
+    /// True if every command succeeded.
+    pub fn is_ok(&self) -> bool {
+        self.error.is_none()
+    }
+
+    /// Serialises the report as indented JSON ending in a single newline.
+    ///
+    /// The output is canonical: the same report always gives the same bytes.
+    pub fn to_json(&self) -> String {
+        let mut text =
+            serde_json::to_string_pretty(self).expect("a report contains only finite numbers");
+        text.push('\n');
+        text
+    }
+}
+
+/// A failure and where in the script it happened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    /// Zero-based index of the failing command, or absent if the failure is
+    /// not tied to one command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<usize>,
+    /// The error itself.
+    #[serde(flatten)]
+    pub error: CommandError,
+}
+
+/// Runs a script: a JSON object of the form
+/// `{"mogambo": 0, "commands": [...]}`.
+///
+/// Commands run in order against a new, empty document. The first failure
+/// stops the script; the report then holds the outcomes of the commands
+/// before it, the error, and the document as it stood. A script that ends
+/// with a transaction still open is a failure.
+pub fn run_script(source: &str) -> Report {
+    let mut engine = Engine::new();
+    let mut results = Vec::new();
+    let error = run(source, &mut engine, &mut results).err();
+    Report {
+        mogambo: PROTOCOL_VERSION,
+        results,
+        error,
+        document: engine.snapshot(),
+    }
+}
+
+fn run(source: &str, engine: &mut Engine, results: &mut Vec<Outcome>) -> Result<(), Failure> {
+    let script: Script = serde_json::from_str(source).map_err(|e| Failure {
+        command: None,
+        error: CommandError::new(ErrorCode::InvalidScript, e.to_string())
+            .with_hint("a script is {\"mogambo\": 0, \"commands\": [...]}"),
+    })?;
+    if script.mogambo != PROTOCOL_VERSION {
+        return Err(Failure {
+            command: None,
+            error: CommandError::new(
+                ErrorCode::UnsupportedVersion,
+                format!(
+                    "script uses protocol version {}, this engine speaks version {PROTOCOL_VERSION}",
+                    script.mogambo
+                ),
+            ),
+        });
+    }
+    for (index, raw) in script.commands.into_iter().enumerate() {
+        let command: Command = serde_json::from_value(raw).map_err(|e| Failure {
+            command: Some(index),
+            error: CommandError::new(ErrorCode::InvalidCommand, e.to_string()),
+        })?;
+        let outcome = engine.execute(&command).map_err(|error| Failure {
+            command: Some(index),
+            error,
+        })?;
+        results.push(outcome);
+    }
+    if engine.open_transactions() > 0 {
+        return Err(Failure {
+            command: None,
+            error: CommandError::new(
+                ErrorCode::OpenTransaction,
+                format!(
+                    "the script ended with {} transaction(s) still open",
+                    engine.open_transactions()
+                ),
+            )
+            .with_hint("end each `tx.begin` with `tx.commit` or `tx.rollback`"),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_the_index_of_a_malformed_command() {
+        let report = run_script(
+            r#"{"mogambo": 0, "commands": [
+                {"op": "point.create", "id": "a", "at": [0, 0, 0]},
+                {"op": "point.create", "id": "b", "att": [0, 0, 0]}
+            ]}"#,
+        );
+        let failure = report.error.unwrap();
+        assert_eq!(failure.command, Some(1));
+        assert_eq!(failure.error.code, ErrorCode::InvalidCommand);
+        assert_eq!(report.results.len(), 1);
+        assert_eq!(report.document.points.len(), 1);
+    }
+
+    #[test]
+    fn rejects_unknown_operations_and_versions() {
+        let unknown = run_script(r#"{"mogambo": 0, "commands": [{"op": "nope"}]}"#);
+        assert_eq!(unknown.error.unwrap().error.code, ErrorCode::InvalidCommand);
+        let version = run_script(r#"{"mogambo": 99, "commands": []}"#);
+        assert_eq!(
+            version.error.unwrap().error.code,
+            ErrorCode::UnsupportedVersion
+        );
+        let garbage = run_script("not json");
+        assert_eq!(garbage.error.unwrap().error.code, ErrorCode::InvalidScript);
+    }
+
+    #[test]
+    fn an_unclosed_transaction_is_a_failure() {
+        let report = run_script(r#"{"mogambo": 0, "commands": [{"op": "tx.begin"}]}"#);
+        assert_eq!(report.error.unwrap().error.code, ErrorCode::OpenTransaction);
+    }
+
+    #[test]
+    fn commands_survive_a_round_trip_through_json() {
+        let text = r#"{"op":"entity.transform","targets":["a"],"transform":{"kind":"rotate","axis":[0.0,0.0,1.0],"angle_deg":90.0,"about":[0.0,0.0,0.0]}}"#;
+        let command: Command = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&command).unwrap(), text);
+    }
+}

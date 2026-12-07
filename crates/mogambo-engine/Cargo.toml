@@ -1,0 +1,16 @@
+[package]
+name = "mogambo-engine"
+description = "The headless Mogambo engine and its command API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mogambo-math.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

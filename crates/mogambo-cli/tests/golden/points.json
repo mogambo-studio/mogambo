@@ -1,0 +1,34 @@
+{
+  "mogambo": 0,
+  "commands": [
+    {"op": "point.create", "id": "origin", "at": [0, 0, 0]},
+    {"op": "point.create", "id": "a", "at": [1, 0, 0]},
+    {"op": "point.create", "id": "b", "at": [12.5, -3.25, 40]},
+    {"op": "point.create", "at": [0.1, 0.2, 0.3]},
+
+    {"op": "entity.transform", "targets": ["a"],
+     "transform": {"kind": "rotate", "axis": [0, 0, 1], "angle_deg": 90}},
+
+    {"op": "entity.transform", "targets": ["b", "point-1"],
+     "transform": {"kind": "rotate", "axis": [1, 2, 2], "angle_deg": 37.5, "about": [3, -1, 0.5]}},
+
+    {"op": "entity.transform", "targets": ["b"],
+     "transform": {"kind": "translate", "by": [0.001, 1e-9, -250]}},
+
+    {"op": "tx.begin"},
+    {"op": "point.create", "id": "scratch", "at": [9, 9, 9]},
+    {"op": "entity.transform", "targets": ["a", "scratch"],
+     "transform": {"kind": "rotate", "axis": [0.3, -0.7, 0.2], "angle_deg": -211.125}},
+    {"op": "measure.distance", "from": "a", "to": "scratch"},
+    {"op": "tx.rollback"},
+
+    {"op": "tx.begin"},
+    {"op": "entity.transform", "targets": ["point-1"],
+     "transform": {"kind": "rotate", "axis": [-5, 0.01, 3], "angle_deg": 1e-3, "about": [1000, 2000, -3000]}},
+    {"op": "tx.commit"},
+
+    {"op": "measure.distance", "from": "origin", "to": "a"},
+    {"op": "measure.distance", "from": "a", "to": "b"},
+    {"op": "measure.distance", "from": "b", "to": "point-1"}
+  ]
+}

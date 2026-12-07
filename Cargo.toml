@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/mogambo-studio/mogambo"
+publish = false
+
+[workspace.dependencies]
+mogambo-math = { path = "crates/mogambo-math" }
+mogambo-engine = { path = "crates/mogambo-engine" }
+libm = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+# Platform maths functions are not reproducible across systems.
+# See docs/decisions/0004-determinism-and-numerics.md.
+disallowed_methods = "deny"
+
+[profile.release]
+# One codegen unit and no fast-math style flags: results must not depend on
+# how the compiler happened to split the build.
+codegen-units = 1

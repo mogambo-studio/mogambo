@@ -1,0 +1,4 @@
+# Every text file is stored and checked out with LF line endings on every
+# platform. Golden test files are compared byte for byte, so a checkout that
+# rewrites line endings would break determinism tests on Windows.
+* text=auto eol=lf

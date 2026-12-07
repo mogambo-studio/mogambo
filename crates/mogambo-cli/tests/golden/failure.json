@@ -1,0 +1,10 @@
+{
+  "mogambo": 0,
+  "commands": [
+    {"op": "point.create", "id": "a", "at": [1, 2, 3]},
+    {"op": "point.create", "id": "b", "at": [4, 6, 3]},
+    {"op": "measure.distance", "from": "a", "to": "b"},
+    {"op": "measure.distance", "from": "a", "to": "c"},
+    {"op": "point.create", "id": "never", "at": [0, 0, 0]}
+  ]
+}

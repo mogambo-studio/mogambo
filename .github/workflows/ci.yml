@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+          - name: macos-aarch64
+            os: macos-latest
+          - name: windows-x86_64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Test (debug)
+        run: cargo test --workspace --locked
+      - name: Test (release)
+        run: cargo test --workspace --locked --release
+      - name: Docs
+        run: cargo doc --workspace --no-deps --locked
+      - name: Run the reference script
+        shell: bash
+        run: |
+          mkdir -p out
+          cargo run --locked --release --bin mogambo -- run crates/mogambo-cli/tests/golden/points.json --output out/points.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.name }}
+          path: out/points.json
+          if-no-files-found: error
+
+  wasm:
+    name: Build (wasm32)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Build the engine for WebAssembly
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-engine
+
+  determinism:
+    name: Identical output on every platform
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: reports
+      - name: Compare reports byte for byte
+        run: |
+          sha256sum reports/*/points.json
+          count=$(ls reports/*/points.json | wc -l)
+          unique=$(sha256sum reports/*/points.json | cut -d' ' -f1 | sort -u | wc -l)
+          test "$count" -eq 4
+          test "$unique" -eq 1

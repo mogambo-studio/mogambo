@@ -1,0 +1,18 @@
+[package]
+name = "mogambo-cli"
+description = "The Mogambo command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mogambo"
+path = "src/main.rs"
+
+[dependencies]
+mogambo-engine.workspace = true
+
+[lints]
+workspace = true

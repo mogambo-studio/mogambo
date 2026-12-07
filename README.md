@@ -1,0 +1,81 @@
+# Mogambo
+
+Mogambo is an open-source 3D CAD system for macOS, Windows and Linux, written
+from scratch in Rust.
+
+It is built headless first. The modelling engine is a library with one command
+API, and everything else is a client of that API: the desktop application, the
+command line, Python and remote callers such as AI agents. Anything a person
+can do with the mouse, a program can do with the same command.
+
+The project is at the very beginning. There is no geometry kernel yet. What
+exists today is the foundation the kernel will be built on:
+
+- deterministic maths primitives (`crates/mogambo-math`),
+- the engine and command API skeleton (`crates/mogambo-engine`),
+- the `mogambo` command line (`crates/mogambo-cli`),
+- continuous integration that proves identical output on Linux, macOS and
+  Windows, on both x86-64 and ARM.
+
+The name is provisional.
+
+## Try it
+
+You need [Rust](https://rustup.rs). The repository pins the exact toolchain.
+
+```sh
+cargo run --bin mogambo -- run crates/mogambo-cli/tests/golden/points.json
+```
+
+A script is a list of commands. The report says what each command produced and
+what the document holds afterwards:
+
+```json
+{
+  "mogambo": 0,
+  "commands": [
+    {"op": "point.create", "id": "a", "at": [1, 0, 0]},
+    {"op": "point.create", "id": "b", "at": [0, 0, 0]},
+    {"op": "entity.transform", "targets": ["a"],
+     "transform": {"kind": "rotate", "axis": [0, 0, 1], "angle_deg": 90}},
+    {"op": "measure.distance", "from": "a", "to": "b"}
+  ]
+}
+```
+
+The same script produces the same report, byte for byte, on every supported
+platform. When a command fails, the report says which one, why, and what would
+fix it.
+
+## Where this is going
+
+| Stage | Scope |
+|---|---|
+| 0. Foundations | Repository, CI, decision records, maths primitives, command API, CLI |
+| 1. Headless kernel | B-rep, sketch solver, extrude, revolve, booleans, persistent naming, meshing, STL/3MF/STEP export, Python |
+| 2. The application | Viewport, sketcher, feature tree, fillets, shell, patterns, sweep, loft, STEP import |
+| 3. Assemblies and robotics | Mates, joints, mass properties, collision geometry, URDF/MJCF/SDF/USD |
+| 4. Printing and datasets | Printability checks, fit presets, slicer handoff, parametric variation |
+| 5. Professional | Drawings, sheet metal, surfacing, configurations, branch and merge |
+
+## How decisions are made
+
+Structural choices are written down, with the alternatives and the reasoning,
+in [`docs/decisions`](docs/decisions/README.md). Read those to understand why
+the code is the way it is.
+
+## Development
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+Golden tests compare the output of the real binary with committed files. After
+an intended change, regenerate them with `MOGAMBO_BLESS=1 cargo test` and
+review the diff.
+
+## Licence
+
+Apache-2.0. See [LICENSE](LICENSE).

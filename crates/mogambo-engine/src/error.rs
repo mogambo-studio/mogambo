@@ -100,6 +100,10 @@ pub enum ErrorCode {
     InvalidProfile,
     /// A feature could not be built from valid inputs.
     FeatureFailed,
+    /// The inputs are valid but call for geometry the engine does not
+    /// handle yet, such as a boolean between two cylinders at an angle.
+    /// `involved` names the entities concerned.
+    Unsupported,
     /// The body has no mass properties, for example because it is not a
     /// solid.
     NotMeasurable,

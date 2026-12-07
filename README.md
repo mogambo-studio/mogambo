@@ -16,10 +16,12 @@ The project is at the beginning. What exists today:
   validity check on every body (`crates/mogambo-topology`),
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
-- modelling operations, starting with extrusion of sketch profiles into
-  valid, named solids, and exact mass properties (`crates/mogambo-modeling`),
-- the engine and its command API: sketches, constraints, extrusion that
-  rebuilds when a dimension changes, and measurement (`crates/mogambo-engine`),
+- modelling operations: extrusion of sketch profiles into valid, named
+  solids; union, subtraction and intersection of solids bounded by planes
+  and cylinders; and exact mass properties (`crates/mogambo-modeling`),
+- the engine and its command API: sketches, constraints, extrusions that
+  make, join, cut or intersect bodies and rebuild when a dimension changes,
+  and measurement (`crates/mogambo-engine`),
 - meshing and binary STL export, closed meshes for 3D printing, and STEP
   export with exact geometry and persistent face names, checked in CI by
   reading it back with OpenCASCADE (`crates/mogambo-modeling`,
@@ -36,13 +38,14 @@ The name is provisional.
 You need [Rust](https://rustup.rs). The repository pins the exact toolchain.
 
 ```sh
-cargo run --bin mogambo -- run crates/mogambo-cli/tests/golden/plate.json
+cargo run --release --bin mogambo -- run crates/mogambo-cli/tests/golden/bracket.json
 ```
 
-That script sketches a plate with two holes, constrains it fully, extrudes it,
-measures it and exports it as STL, then changes two dimensions, measures the
-rebuilt solid and exports it as STL and STEP. Exported files go to the current directory, or
-to the one given with `--files`.
+That script builds an L-shaped bracket: it sketches and extrudes a base,
+joins an upright to it, drills two holes through each leg, measures it,
+widens two of the holes, and exports the rebuilt part as STL and STEP. The
+whole script runs in under 10 ms. Exported files go to the current
+directory, or to the one given with `--files`.
 
 A script is a list of commands. The report says what each command produced and
 what the document holds afterwards:

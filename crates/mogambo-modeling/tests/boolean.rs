@@ -348,3 +348,29 @@ fn tilted_boxes_obey_the_volume_laws() {
     box_laws(frame, 4, 150, None);
     box_laws(frame, 5, 150, Some(1.0));
 }
+
+/// Faces that end up on one surface become one face, and edges that
+/// continue one another become one edge, so the result is as simple as the
+/// shape.
+#[test]
+fn coplanar_pieces_are_joined() {
+    let a = cuboid("a", [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
+    let b = cuboid("b", [10.0, 0.0, 0.0], [20.0, 10.0, 10.0]);
+    let u = run(&a, &b, BooleanOp::Union).unwrap();
+    assert_eq!(
+        (u.face_ids().len(), u.edge_ids().len(), u.vertex_ids().len()),
+        (6, 12, 8)
+    );
+    assert!(u.face_named("merge(a:cap.end; b:cap.end)").is_some());
+
+    // An L: a base with an upright standing on its front edge.
+    let base = cuboid("base", [0.0, 0.0, 0.0], [60.0, 40.0, 6.0]);
+    let upright = cuboid("up", [0.0, 0.0, 0.0], [60.0, 6.0, 50.0]);
+    let l = run(&base, &upright, BooleanOp::Union).unwrap();
+    assert_eq!(
+        (l.face_ids().len(), l.edge_ids().len(), l.vertex_ids().len()),
+        (8, 18, 12)
+    );
+    let v = volume(&Some(l));
+    assert!(close(v, 60.0 * 40.0 * 6.0 + 60.0 * 6.0 * 44.0), "{v}");
+}

@@ -96,13 +96,21 @@ pub enum Command {
     /// it.
     #[serde(rename = "feature.extrude")]
     FeatureExtrude {
-        /// Identifier for the feature and the body it makes.
+        /// Identifier for the feature, and for the body it makes when
+        /// `operation` is `new`. The faces it makes are named after it.
         id: String,
         /// The sketch whose profile is extruded.
         sketch: String,
         /// How far, along the sketch plane's normal. Negative goes the
         /// other way.
         distance: f64,
+        /// What to do with the extruded solid. Defaults to `new`.
+        #[serde(default, skip_serializing_if = "ExtrudeOperation::is_new")]
+        operation: ExtrudeOperation,
+        /// The body to join to, cut from or intersect with. Required unless
+        /// `operation` is `new`; the body keeps its identifier.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
     },
 
     /// Measures the volume, area, centroid and inertia of a solid body,
@@ -177,6 +185,27 @@ pub enum TransformSpec {
         #[serde(default)]
         about: [f64; 3],
     },
+}
+
+/// What an extrusion does with the solid it sweeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExtrudeOperation {
+    /// Makes a new body.
+    #[default]
+    New,
+    /// Adds the solid to an existing body.
+    Join,
+    /// Removes the solid from an existing body.
+    Cut,
+    /// Keeps only what an existing body and the solid share.
+    Intersect,
+}
+
+impl ExtrudeOperation {
+    fn is_new(&self) -> bool {
+        *self == Self::New
+    }
 }
 
 /// A plane, as written in a command: a name, or a frame.

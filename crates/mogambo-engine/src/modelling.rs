@@ -3,12 +3,14 @@
 use mogambo_exchange::{checksum, step, stl};
 use mogambo_math::{Frame3, Point3, Vec3};
 use mogambo_modeling::{
-    ExtrudeError, MassError, MeshOptions, extrude, mass_properties, tessellate,
+    BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, boolean, extrude,
+    mass_properties, tessellate,
 };
 use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
 
 use crate::command::{
-    Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedPlane, Outcome, PlaneSpec,
+    Command, ConstraintKind, ConstraintSpec, EntitySpec, ExtrudeOperation, FreeEntity, NamedPlane,
+    Outcome, PlaneSpec,
 };
 use crate::engine::{Engine, Feature, SketchState, finite};
 use crate::error::{CommandError, ErrorCode};
@@ -79,20 +81,45 @@ impl Engine {
                 id,
                 sketch,
                 distance,
+                operation,
+                body,
             } => {
                 self.fresh_id(id)?;
                 self.sketch_state(sketch)?;
                 let distance = finite(*distance, "distance")?;
+                let target = match (operation, body) {
+                    (ExtrudeOperation::New, None) => id.clone(),
+                    (ExtrudeOperation::New, Some(_)) => {
+                        return Err(CommandError::new(
+                            ErrorCode::InvalidValue,
+                            "`body` is only used with a join, cut or intersect",
+                        )
+                        .with_hint("remove `body`, or set `operation`"));
+                    }
+                    (_, None) => {
+                        return Err(CommandError::new(
+                            ErrorCode::InvalidValue,
+                            "a join, cut or intersect needs the `body` it acts on",
+                        )
+                        .with_hint("add `body` with the identifier of an existing body"));
+                    }
+                    (_, Some(b)) => {
+                        self.body(b)?;
+                        b.clone()
+                    }
+                };
                 let feature = Feature::Extrude {
                     id: id.clone(),
                     sketch: sketch.clone(),
                     distance,
+                    operation: *operation,
+                    body: body.clone(),
                 };
                 self.build(&feature)?;
                 self.state.features.push(feature);
-                let body = &self.state.bodies[id];
+                let body = &self.state.bodies[&target];
                 Ok(Outcome::BodyCreated {
-                    body: id.clone(),
+                    body: target.clone(),
                     faces: body.face_ids().len(),
                     edges: body.edge_ids().len(),
                     vertices: body.vertex_ids().len(),
@@ -256,20 +283,25 @@ impl Engine {
             .sketch)
     }
 
-    /// Solves a sketch and rebuilds every feature that uses it.
+    /// Solves a sketch and rebuilds the features from the first one that
+    /// uses it onwards, since each may change the bodies later ones use.
     fn solve_and_rebuild(&mut self, sketch: &str) -> Result<Outcome, CommandError> {
         let report = self.sketch_mut(sketch)?.solve().map_err(solve_error)?;
-        let dependents: Vec<Feature> = self
+        let mut rebuilt = Vec::new();
+        if let Some(first) = self
             .state
             .features
             .iter()
-            .filter(|f| f.uses_sketch(sketch))
-            .cloned()
-            .collect();
-        let mut rebuilt = Vec::new();
-        for f in &dependents {
-            self.build(f)?;
-            rebuilt.push(f.id().to_owned());
+            .position(|f| f.uses_sketch(sketch))
+        {
+            let features = self.state.features.clone();
+            self.state.bodies.clear();
+            for (k, f) in features.iter().enumerate() {
+                self.build(f)?;
+                if k >= first {
+                    rebuilt.push(f.id().to_owned());
+                }
+            }
         }
         Ok(Outcome::SketchSolved {
             sketch: sketch.to_owned(),
@@ -295,12 +327,35 @@ impl Engine {
                 id,
                 sketch,
                 distance,
+                operation,
+                body,
             } => {
                 let s = self.sketch_state(sketch)?;
-                let body = extrude(id, sketch, &s.sketch, s.plane, *distance)
+                let tool = extrude(id, sketch, &s.sketch, s.plane, *distance)
                     .map_err(|e| extrude_error(id, e))?;
-                self.state.bodies.insert(id.clone(), body);
-                Ok(())
+                let op = match operation {
+                    ExtrudeOperation::New => {
+                        self.state.bodies.insert(id.clone(), tool);
+                        return Ok(());
+                    }
+                    ExtrudeOperation::Join => BooleanOp::Union,
+                    ExtrudeOperation::Cut => BooleanOp::Subtract,
+                    ExtrudeOperation::Intersect => BooleanOp::Intersect,
+                };
+                let target = body.as_deref().expect("checked when the feature was made");
+                let result =
+                    boolean(self.body(target)?, &tool, op).map_err(|e| boolean_error(id, e))?;
+                match result {
+                    Some(b) => {
+                        self.state.bodies.insert(target.to_owned(), b);
+                        Ok(())
+                    }
+                    None => Err(CommandError::new(
+                        ErrorCode::FeatureFailed,
+                        format!("feature \"{id}\" would leave nothing of body \"{target}\""),
+                    )
+                    .with_hint("a body cannot be empty; delete it instead, or change the feature")),
+                }
             }
         }
     }
@@ -460,6 +515,19 @@ fn solve_error(f: SolveFailure) -> CommandError {
     CommandError::new(code, f.message)
         .with_hint(hint)
         .with_involved(f.constraints)
+}
+
+fn boolean_error(feature: &str, e: BooleanError) -> CommandError {
+    let message = format!("feature \"{feature}\": {e}");
+    match e {
+        BooleanError::Unsupported { a, b, .. } => CommandError::new(ErrorCode::Unsupported, message)
+            .with_hint("change the design so that these faces meet differently, for example square to each other")
+            .with_involved(vec![a, b]),
+        BooleanError::NonManifold(at) => CommandError::new(ErrorCode::FeatureFailed, message)
+            .with_hint("move the feature so that the bodies overlap or stay apart, rather than touch")
+            .with_involved(vec![at]),
+        _ => CommandError::new(ErrorCode::FeatureFailed, message),
+    }
 }
 
 fn extrude_error(feature: &str, e: ExtrudeError) -> CommandError {

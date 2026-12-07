@@ -5,7 +5,7 @@ use mogambo_sketch::{Entity, Sketch};
 use mogambo_topology::Body;
 use serde::Serialize;
 
-use crate::command::{Command, Outcome, TransformSpec};
+use crate::command::{Command, ExtrudeOperation, Outcome, TransformSpec};
 use crate::error::{CommandError, ErrorCode};
 
 /// Everything a transaction must be able to restore.
@@ -37,6 +37,8 @@ pub(crate) enum Feature {
         id: String,
         sketch: String,
         distance: f64,
+        operation: ExtrudeOperation,
+        body: Option<String>,
     },
 }
 
@@ -166,11 +168,12 @@ impl Engine {
         &self.state.files
     }
 
-    /// True if a point, sketch or body already has the identifier.
+    /// True if a point, sketch, feature or body already has the identifier.
     pub(crate) fn id_in_use(&self, id: &str) -> bool {
         self.state.points.contains_key(id)
             || self.state.sketches.contains_key(id)
             || self.state.bodies.contains_key(id)
+            || self.state.features.iter().any(|f| f.id() == id)
     }
 
     /// Accepts a new document-level identifier.

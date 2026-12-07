@@ -8,6 +8,7 @@
 //! |---|---|
 //! | Face at the sketch plane | `f:cap.start` |
 //! | Face at the far end | `f:cap.end` |
+//! | Caps, when the profile has several regions | `f:cap.start(k:c)`, `f:cap.end(k:c)`, where `c` is the first, by identifier, of the curves around the region |
 //! | Face swept from sketch curve `c` | `f:side(k:c)` |
 //! | Edge where a side meets a cap | `edge(f:cap.start; f:side(k:c))` |
 //! | Edge between two sides | `edge(f:side(k:a); f:side(k:b))` |
@@ -15,8 +16,9 @@
 //! | Vertex at a corner | `vertex(f:cap.start; f:side(k:a); f:side(k:b))` |
 //! | Vertex on a full circle | `vertex(f:cap.start; f:side(k:c))` |
 //!
-//! No name depends on any dimension, so changing the distance or any sketch
-//! dimension leaves every name unchanged.
+//! Each region of the profile becomes a lump of its own. No name depends on
+//! any dimension, so changing the distance or any sketch dimension leaves
+//! every name unchanged.
 
 use core::fmt;
 
@@ -27,7 +29,7 @@ use mogambo_topology::{
     Body, BodyBuilder, BodyKind, EdgeId, FaceId, NameError, NameId, Problem, Sense, VertexId,
 };
 
-use crate::profile::{Profile, ProfileError, Segment, profile};
+use crate::profile::{Profile, ProfileError, Segment, profiles};
 
 const TAU: f64 = 2.0 * scalar::PI;
 
@@ -98,17 +100,17 @@ pub fn extrude(
     if !distance.is_finite() || tol.is_zero_length(distance) {
         return Err(ExtrudeError::BadDistance(distance));
     }
-    let found = profile(sketch).map_err(ExtrudeError::Profile)?;
+    let found = profiles(sketch).map_err(ExtrudeError::Profile)?;
     // Sweeping towards negative Z is sweeping towards positive Z in the frame
     // turned over about its X axis, with the profile reflected to match.
-    let (frame, profile) = if distance > 0.0 {
+    let (frame, regions) = if distance > 0.0 {
         (plane, found)
     } else {
         let flipped = Frame3::new(plane.origin(), -plane.z(), plane.x())
             .expect("a frame's axes are perpendicular");
-        (flipped, found.mirrored())
+        (flipped, found.iter().map(Profile::mirrored).collect())
     };
-    Builder::new(feature, sketch_id, frame, distance.abs(), tol)?.build(&profile)
+    Builder::new(feature, sketch_id, frame, distance.abs(), tol)?.build(&regions)
 }
 
 struct Builder<'a> {
@@ -168,7 +170,34 @@ impl<'a> Builder<'a> {
         Ok(self.b.names().generated(self.feature, "side", &[source])?)
     }
 
-    fn build(mut self, profile: &Profile) -> Result<Body, ExtrudeError> {
+    fn build(mut self, regions: &[Profile]) -> Result<Body, ExtrudeError> {
+        for region in regions {
+            if regions.len() > 1 {
+                // Each region has caps of its own, told apart by the first
+                // sketch curve of its outer boundary.
+                let key = region
+                    .outer
+                    .segments
+                    .iter()
+                    .map(Segment::id)
+                    .min()
+                    .expect("a loop has segments");
+                let source = self.b.names().generated(self.sketch, key, &[])?;
+                self.cap_start = self
+                    .b
+                    .names()
+                    .generated(self.feature, "cap.start", &[source])?;
+                self.cap_end = self
+                    .b
+                    .names()
+                    .generated(self.feature, "cap.end", &[source])?;
+            }
+            self.region(region)?;
+        }
+        self.b.finish().map_err(ExtrudeError::Invalid)
+    }
+
+    fn region(&mut self, profile: &Profile) -> Result<(), ExtrudeError> {
         let mut faces = Vec::new();
         let mut rim_loops = Vec::new();
         for lp in profile.loops() {
@@ -205,7 +234,7 @@ impl<'a> Builder<'a> {
         faces.push(bottom);
         let shell = self.b.add_shell(&faces);
         self.b.add_lump(&[shell]);
-        self.b.finish().map_err(ExtrudeError::Invalid)
+        Ok(())
     }
 
     /// Makes the side faces of one loop. Returns them and the rims, in loop

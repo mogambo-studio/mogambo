@@ -1,0 +1,79 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "base_outline", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "base_outline",
+     "entities": [
+       {"kind": "point", "id": "p1", "at": [0, 0]},
+       {"kind": "point", "id": "p2", "at": [58, 1]},
+       {"kind": "point", "id": "p3", "at": [61, 38]},
+       {"kind": "point", "id": "p4", "at": [1, 41]},
+       {"kind": "line", "id": "front", "from": "p1", "to": "p2"},
+       {"kind": "line", "id": "right", "from": "p2", "to": "p3"},
+       {"kind": "line", "id": "back", "from": "p3", "to": "p4"},
+       {"kind": "line", "id": "left", "from": "p4", "to": "p1"}
+     ],
+     "constraints": [
+       {"kind": "fixed", "point": "p1", "at": [0, 0]},
+       {"kind": "horizontal", "line": "front"},
+       {"kind": "horizontal", "line": "back"},
+       {"kind": "vertical", "line": "left"},
+       {"kind": "vertical", "line": "right"},
+       {"id": "width", "kind": "distance", "a": "p1", "b": "p2", "value": 60},
+       {"id": "depth", "kind": "distance", "a": "p2", "b": "p3", "value": 40}
+     ]},
+    {"op": "feature.extrude", "id": "base", "sketch": "base_outline", "distance": 6},
+
+    {"op": "sketch.create", "id": "upright_outline", "plane": "zx"},
+    {"op": "sketch.add", "sketch": "upright_outline",
+     "entities": [
+       {"kind": "point", "id": "q1", "at": [0, 0]},
+       {"kind": "point", "id": "q2", "at": [50, 0]},
+       {"kind": "point", "id": "q3", "at": [50, 60]},
+       {"kind": "point", "id": "q4", "at": [0, 60]},
+       {"kind": "line", "id": "foot", "from": "q1", "to": "q2"},
+       {"kind": "line", "id": "edge", "from": "q2", "to": "q3"},
+       {"kind": "line", "id": "top", "from": "q3", "to": "q4"},
+       {"kind": "line", "id": "side", "from": "q4", "to": "q1"}
+     ]},
+    {"op": "feature.extrude", "id": "upright", "sketch": "upright_outline", "distance": 6,
+     "operation": "join", "body": "base"},
+
+    {"op": "sketch.create", "id": "base_holes",
+     "plane": {"origin": [0, 0, -1], "normal": [0, 0, 1], "x_axis": [1, 0, 0]}},
+    {"op": "sketch.add", "sketch": "base_holes",
+     "entities": [
+       {"kind": "point", "id": "c1", "at": [15, 25]},
+       {"kind": "point", "id": "c2", "at": [45, 25]},
+       {"kind": "circle", "id": "h1", "center": "c1", "radius": 3},
+       {"kind": "circle", "id": "h2", "center": "c2", "radius": 3}
+     ],
+     "constraints": [
+       {"kind": "fixed", "point": "c1", "at": [15, 25]},
+       {"kind": "fixed", "point": "c2", "at": [45, 25]},
+       {"id": "bore", "kind": "diameter", "curve": "h1", "value": 6.5},
+       {"kind": "equal_radius", "a": "h1", "b": "h2"}
+     ]},
+    {"op": "feature.extrude", "id": "base_drill", "sketch": "base_holes", "distance": 8,
+     "operation": "cut", "body": "base"},
+
+    {"op": "sketch.create", "id": "upright_holes",
+     "plane": {"origin": [0, -1, 0], "normal": [0, 1, 0], "x_axis": [1, 0, 0]}},
+    {"op": "sketch.add", "sketch": "upright_holes",
+     "entities": [
+       {"kind": "point", "id": "c1", "at": [15, -35]},
+       {"kind": "point", "id": "c2", "at": [45, -35]},
+       {"kind": "circle", "id": "h1", "center": "c1", "radius": 3.25},
+       {"kind": "circle", "id": "h2", "center": "c2", "radius": 3.25}
+     ]},
+    {"op": "feature.extrude", "id": "upright_drill", "sketch": "upright_holes", "distance": 8,
+     "operation": "cut", "body": "base"},
+    {"op": "measure.mass", "body": "base"},
+
+    {"op": "sketch.dimension", "sketch": "base_holes", "constraint": "bore", "value": 8.5},
+    {"op": "measure.mass", "body": "base"},
+    {"op": "export.stl", "bodies": ["base"], "file": "bracket.stl"},
+    {"op": "export.step", "bodies": ["base"], "file": "bracket.step"}
+  ]
+}

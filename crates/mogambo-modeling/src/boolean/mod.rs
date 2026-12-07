@@ -750,120 +750,8 @@ impl Work {
                 halves.push((e, Sense::Same));
                 halves.push((e, Sense::Reversed));
             }
-            let mut outgoing: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
-            for (i, &h) in halves.iter().enumerate() {
-                let v = self.start_vertex(h);
-                let p = self.verts[v];
-                let n = self.normal(f, p);
-                let x = any_perpendicular(n);
-                let y = n.cross(x);
-                let d = self.leaving(h);
-                outgoing
-                    .entry(v)
-                    .or_default()
-                    .push((scalar::atan2(d.dot(y), d.dot(x)), i));
-            }
-            for list in outgoing.values_mut() {
-                list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            }
-            let mut used = vec![false; halves.len()];
-            let mut loops: Vec<Vec<(usize, Sense)>> = Vec::new();
-            for start in 0..halves.len() {
-                if used[start] {
-                    continue;
-                }
-                let mut lp = Vec::new();
-                let mut h = start;
-                loop {
-                    if used[h] {
-                        if h == start {
-                            break;
-                        }
-                        return Err(BooleanError::Internal(format!(
-                            "trace the boundary of face {}",
-                            self.faces[f].name
-                        )));
-                    }
-                    used[h] = true;
-                    lp.push(halves[h]);
-                    let v = self.end_vertex(halves[h]);
-                    // The direction back along the half-edge just walked.
-                    let back = {
-                        let (e, s) = halves[h];
-                        self.leaving((e, s.flipped()))
-                    };
-                    let p = self.verts[v];
-                    let n = self.normal(f, p);
-                    let x = any_perpendicular(n);
-                    let y = n.cross(x);
-                    let back_angle = scalar::atan2(back.dot(y), back.dot(x));
-                    let list = outgoing.get(&v).ok_or_else(|| {
-                        BooleanError::Internal(format!(
-                            "close a loop on face {}",
-                            self.faces[f].name
-                        ))
-                    })?;
-                    // The next edge turning clockwise from the way back.
-                    let twin = (halves[h].0, halves[h].1.flipped());
-                    let candidates: Vec<&(f64, usize)> = list
-                        .iter()
-                        .filter(|&&(_, i)| halves[i] != twin || list.len() == 1)
-                        .collect();
-                    let next = candidates
-                        .iter()
-                        .filter(|&&&(a, _)| a < back_angle)
-                        .max_by(|a, b| a.0.total_cmp(&b.0))
-                        .or_else(|| candidates.iter().max_by(|a, b| a.0.total_cmp(&b.0)))
-                        .map(|&&(_, i)| i)
-                        .ok_or_else(|| {
-                            BooleanError::Internal(format!(
-                                "close a loop on face {}",
-                                self.faces[f].name
-                            ))
-                        })?;
-                    h = next;
-                    if h == start {
-                        break;
-                    }
-                }
-                loops.push(lp);
-            }
-            // Outer loops enclose positive area seen from outside; holes
-            // negative. Each hole belongs to the smallest outer loop around it.
-            let d = self.domain_of(f, &loops)?;
-            let sign = if self.faces[f].sense == Sense::Same {
-                1.0
-            } else {
-                -1.0
-            };
-            let areas: Vec<f64> = (0..loops.len()).map(|i| d.area(i) * sign).collect();
-            let outers: Vec<usize> = (0..loops.len()).filter(|&i| areas[i] > 0.0).collect();
-            let mut groups: BTreeMap<usize, Vec<usize>> =
-                outers.iter().map(|&o| (o, vec![o])).collect();
-            for i in (0..loops.len()).filter(|&i| areas[i] <= 0.0) {
-                // A loop running along the hole's own edges the other way
-                // is the region on the hole's far side, never around it.
-                let shares = |o: usize| {
-                    loops[i]
-                        .iter()
-                        .any(|&(e, _)| loops[o].iter().any(|&(x, _)| x == e))
-                };
-                let owner = outers
-                    .iter()
-                    .copied()
-                    .filter(|&o| !shares(o) && d.loop_inside(i, o))
-                    .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
-                    .ok_or_else(|| {
-                        BooleanError::Internal(format!(
-                            "place a hole in face {}",
-                            self.faces[f].name
-                        ))
-                    })?;
-                groups.get_mut(&owner).expect("an outer loop").push(i);
-            }
-            for members in groups.into_values() {
-                let fl: Vec<Vec<(usize, Sense)>> =
-                    members.iter().map(|&i| loops[i].clone()).collect();
+            let loops = self.trace(f, false, &halves)?;
+            for fl in self.group(f, false, loops)? {
                 let class = self.classify(f, &fl)?;
                 out.push(Fragment {
                     face: f,
@@ -873,6 +761,116 @@ impl Work {
             }
         }
         Ok(out)
+    }
+
+    /// Links half-edges on face `f` into loops that each keep the region
+    /// on their left, seen from outside (from inside if `flip`): at every
+    /// vertex the walk takes the next edge clockwise from the way it came.
+    fn trace(
+        &self,
+        f: usize,
+        flip: bool,
+        halves: &[(usize, Sense)],
+    ) -> Result<Vec<Vec<(usize, Sense)>>, BooleanError> {
+        let fail =
+            |what: &str| BooleanError::Internal(format!("{what} on face {}", self.faces[f].name));
+        let basis = |v: usize| {
+            let n = self.normal(f, self.verts[v]);
+            let n = if flip { -n } else { n };
+            let x = any_perpendicular(n);
+            (x, n.cross(x))
+        };
+        let mut outgoing: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
+        for (i, &h) in halves.iter().enumerate() {
+            let v = self.start_vertex(h);
+            let (x, y) = basis(v);
+            let d = self.leaving(h);
+            outgoing
+                .entry(v)
+                .or_default()
+                .push((scalar::atan2(d.dot(y), d.dot(x)), i));
+        }
+        for list in outgoing.values_mut() {
+            list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        }
+        let mut used = vec![false; halves.len()];
+        let mut loops = Vec::new();
+        for start in 0..halves.len() {
+            if used[start] {
+                continue;
+            }
+            let mut lp = Vec::new();
+            let mut h = start;
+            loop {
+                if used[h] {
+                    return Err(fail("trace a boundary"));
+                }
+                used[h] = true;
+                lp.push(halves[h]);
+                let v = self.end_vertex(halves[h]);
+                let (x, y) = basis(v);
+                let back = self.leaving((halves[h].0, halves[h].1.flipped()));
+                let back_angle = scalar::atan2(back.dot(y), back.dot(x));
+                let list = outgoing.get(&v).ok_or_else(|| fail("close a loop"))?;
+                let twin = (halves[h].0, halves[h].1.flipped());
+                let candidates: Vec<&(f64, usize)> = list
+                    .iter()
+                    .filter(|&&(_, i)| halves[i] != twin || list.len() == 1)
+                    .collect();
+                h = candidates
+                    .iter()
+                    .filter(|&&&(a, _)| a < back_angle)
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .or_else(|| candidates.iter().max_by(|a, b| a.0.total_cmp(&b.0)))
+                    .map(|&&(_, i)| i)
+                    .ok_or_else(|| fail("close a loop"))?;
+                if h == start {
+                    break;
+                }
+            }
+            loops.push(lp);
+        }
+        Ok(loops)
+    }
+
+    /// Groups loops into faces: outer loops enclose positive area seen from
+    /// outside, holes negative, and each hole belongs to the smallest outer
+    /// loop around it.
+    fn group(
+        &self,
+        f: usize,
+        flip: bool,
+        loops: Vec<Vec<(usize, Sense)>>,
+    ) -> Result<Vec<Loops>, BooleanError> {
+        let d = self.domain_of(f, &loops)?;
+        let same = (self.faces[f].sense == Sense::Same) != flip;
+        let sign = if same { 1.0 } else { -1.0 };
+        let areas: Vec<f64> = (0..loops.len()).map(|i| d.area(i) * sign).collect();
+        let outers: Vec<usize> = (0..loops.len()).filter(|&i| areas[i] > 0.0).collect();
+        let mut groups: BTreeMap<usize, Vec<usize>> =
+            outers.iter().map(|&o| (o, vec![o])).collect();
+        for i in (0..loops.len()).filter(|&i| areas[i] <= 0.0) {
+            // A loop running along the hole's own edges the other way is
+            // the region on the hole's far side, never around it.
+            let shares = |o: usize| {
+                loops[i]
+                    .iter()
+                    .any(|&(e, _)| loops[o].iter().any(|&(x, _)| x == e))
+            };
+            let owner = outers
+                .iter()
+                .copied()
+                .filter(|&o| !shares(o) && d.loop_inside(i, o))
+                .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
+                .ok_or_else(|| {
+                    BooleanError::Internal(format!("place a hole in face {}", self.faces[f].name))
+                })?;
+            groups.get_mut(&owner).expect("an outer loop").push(i);
+        }
+        Ok(groups
+            .into_values()
+            .map(|members| members.iter().map(|&i| loops[i].clone()).collect())
+            .collect())
     }
 
     /// Step 5: where a fragment lies relative to the other solid.
@@ -1013,53 +1011,46 @@ impl Work {
         Ok(kept)
     }
 
-    /// Step 6b: sew the kept fragments into a body.
+    /// Step 6b: sew the kept fragments into a body. Fragments on the same
+    /// surface that meet along an edge become one face, and edges that
+    /// continue one another through a vertex become one edge.
     fn assemble(&self, fragments: &[Fragment], kept: &[Kept]) -> Result<Body, BooleanError> {
-        // Every loop, oriented as it will be in the result.
-        let face_loops: Vec<Vec<Vec<(usize, Sense)>>> = kept
+        let faces: Vec<RFace> = kept
             .iter()
-            .map(|k| {
-                let fr = &fragments[k.fragment];
-                if k.reversed {
+            .enumerate()
+            .map(|(k, kp)| {
+                let fr = &fragments[kp.fragment];
+                let loops = if kp.reversed {
                     fr.loops
                         .iter()
                         .map(|l| l.iter().rev().map(|&(e, s)| (e, s.flipped())).collect())
                         .collect()
                 } else {
                     fr.loops.clone()
+                };
+                RFace {
+                    face: fr.face,
+                    reversed: kp.reversed,
+                    loops,
+                    members: vec![k],
                 }
             })
             .collect();
-
-        // Each used edge, with the kept faces on either side.
-        let mut users: BTreeMap<usize, Vec<(usize, Sense)>> = BTreeMap::new();
-        for (k, loops) in face_loops.iter().enumerate() {
-            for &(e, s) in loops.iter().flatten() {
-                users.entry(e).or_default().push((k, s));
-            }
-        }
-        for (&e, u) in &users {
-            let balanced = u.len() == 2 && u[0].1 != u[1].1;
-            if !balanced {
-                let at = self.edge_label(e);
-                return Err(if u.len() > 2 {
-                    BooleanError::NonManifold(at)
-                } else {
-                    BooleanError::Internal(format!("close the result along {at}"))
-                });
-            }
-        }
+        self.check_closed(&faces, &self.edges)?;
+        let mut faces = self.merge_faces(faces)?;
+        let mut edges = self.edges.clone();
+        merge_edges(&mut faces, &mut edges, self.res());
+        self.check_closed(&faces, &edges)?;
+        let users = users(&faces);
 
         // Names: faces first, then edges and vertices from the faces.
         let mut b = BodyBuilder::new(BodyKind::Solid, self.tol);
-        let face_names = self.face_names(&mut b, fragments, kept)?;
+        let face_names = self.face_names(&mut b, fragments, kept, &faces, &edges)?;
         let mut edge_names = BTreeMap::new();
         for (&e, u) in &users {
             let (fa, fb) = (face_names[u[0].0], face_names[u[1].0]);
             let name = if fa == fb {
-                b.names()
-                    .parse(&self.edges[e].name)
-                    .map_err(|_| BooleanError::Internal(String::from("read an edge's name")))?
+                parse(&mut b, &edges[e].name)?
             } else {
                 b.names().edge(fa, fb)?
             };
@@ -1067,7 +1058,7 @@ impl Work {
         }
         let mut vertex_faces: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
         for (&e, u) in &users {
-            for v in [self.edges[e].v0, self.edges[e].v1] {
+            for v in [edges[e].v0, edges[e].v1] {
                 vertex_faces
                     .entry(v)
                     .or_default()
@@ -1088,53 +1079,38 @@ impl Work {
         }
         let mut eids = BTreeMap::new();
         for (&e, &name) in &edge_names {
-            let edge = &self.edges[e];
+            let edge = &edges[e];
             let c = b.add_curve(edge.curve);
             eids.insert(
                 e,
                 b.add_edge(c, [edge.t0, edge.t1], vids[&edge.v0], vids[&edge.v1], name),
             );
         }
-        let mut fids = Vec::with_capacity(kept.len());
-        for (k, kp) in kept.iter().enumerate() {
-            let fr = &fragments[kp.fragment];
-            let face = &self.faces[fr.face];
+        let mut fids = Vec::with_capacity(faces.len());
+        for (k, rf) in faces.iter().enumerate() {
+            let face = &self.faces[rf.face];
             let s = b.add_surface(face.surface);
-            let sense = if kp.reversed {
+            let sense = if rf.reversed {
                 face.sense.flipped()
             } else {
                 face.sense
             };
             let id = b.add_face(s, sense, face_names[k]);
-            for l in &face_loops[k] {
+            for l in &rf.loops {
                 let uses: Vec<_> = l.iter().map(|&(e, s)| (eids[&e], s)).collect();
                 b.add_loop(id, &uses);
             }
             fids.push(id);
         }
         // Shells: faces connected through shared edges.
-        let mut parent: Vec<usize> = (0..kept.len()).collect();
-        fn root(p: &mut [usize], mut i: usize) -> usize {
-            while p[i] != i {
-                p[i] = p[p[i]];
-                i = p[i];
-            }
-            i
-        }
+        let mut sets = UnionFind::new(faces.len());
         for u in users.values() {
-            let (x, y) = (root(&mut parent, u[0].0), root(&mut parent, u[1].0));
-            if x != y {
-                parent[x.max(y)] = x.min(y);
-            }
+            sets.join(u[0].0, u[1].0);
         }
-        let mut shells: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for k in 0..kept.len() {
-            let r = root(&mut parent, k);
-            shells.entry(r).or_default().push(k);
-        }
-        for members in shells.values() {
-            let faces: Vec<_> = members.iter().map(|&k| fids[k]).collect();
-            let shell = b.add_shell(&faces);
+        let shells = sets.groups();
+        for members in &shells {
+            let fs: Vec<_> = members.iter().map(|&k| fids[k]).collect();
+            let shell = b.add_shell(&fs);
             b.add_lump(&[shell]);
         }
         let body = b.finish().map_err(BooleanError::Invalid)?;
@@ -1152,89 +1128,319 @@ impl Work {
         Ok(body)
     }
 
-    fn edge_label(&self, e: usize) -> String {
-        let edge = &self.edges[e];
-        if edge.name.is_empty() {
-            match edge.between {
-                Some((a, b)) => format!(
-                    "the edge between {} and {}",
-                    self.faces[a].name, self.faces[b].name
-                ),
-                None => String::from("a new edge"),
+    /// Every edge must be used twice, once each way.
+    fn check_closed(&self, faces: &[RFace], edges: &[WEdge]) -> Result<(), BooleanError> {
+        for (&e, u) in &users(faces) {
+            if !(u.len() == 2 && u[0].1 != u[1].1) {
+                let at = edge_label(&edges[e], &self.faces);
+                return Err(if u.len() > 2 {
+                    BooleanError::NonManifold(at)
+                } else {
+                    BooleanError::Internal(format!("close the result along {at}"))
+                });
             }
-        } else {
-            edge.name.clone()
         }
+        Ok(())
     }
 
-    /// Names of the kept faces, in `kept` order, unique.
+    /// The outward normal of a result face at `p`.
+    fn outward(&self, rf: &RFace, p: Point3) -> Vec3 {
+        let n = self.normal(rf.face, p);
+        if rf.reversed { -n } else { n }
+    }
+
+    /// Joins faces that lie on one surface, facing the same way, across
+    /// the edges between them.
+    fn merge_faces(&self, faces: Vec<RFace>) -> Result<Vec<RFace>, BooleanError> {
+        let mut sets = UnionFind::new(faces.len());
+        let mut removed = BTreeSet::new();
+        for (&e, u) in &users(&faces) {
+            let (k1, k2) = (u[0].0, u[1].0);
+            if k1 == k2 {
+                continue;
+            }
+            let (a, b) = (&faces[k1], &faces[k2]);
+            let edge = &self.edges[e];
+            let mid = edge.curve.point((edge.t0 + edge.t1) / 2.0);
+            let same_surface = a.face == b.face
+                || geom::surface_surface(
+                    &self.tol,
+                    &self.faces[a.face].surface,
+                    &self.faces[b.face].surface,
+                ) == SurfaceSurface::Coincident;
+            if same_surface && self.outward(a, mid).dot(self.outward(b, mid)) > 0.0 {
+                sets.join(k1, k2);
+                removed.insert(e);
+            }
+        }
+        if removed.is_empty() {
+            return Ok(faces);
+        }
+        let mut out = Vec::new();
+        for group in sets.groups() {
+            if group.len() == 1 {
+                out.push(faces[group[0]].clone());
+                continue;
+            }
+            let rep = &faces[group[0]];
+            let halves: Vec<(usize, Sense)> = group
+                .iter()
+                .flat_map(|&k| faces[k].loops.iter().flatten().copied())
+                .filter(|(e, _)| !removed.contains(e))
+                .collect();
+            let members: Vec<usize> = group
+                .iter()
+                .flat_map(|&k| faces[k].members.iter().copied())
+                .collect();
+            let loops = self.trace(rep.face, rep.reversed, &halves)?;
+            for g in self.group(rep.face, rep.reversed, loops)? {
+                out.push(RFace {
+                    face: rep.face,
+                    reversed: rep.reversed,
+                    loops: g,
+                    members: members.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Names of the result faces, unique.
     fn face_names(
         &self,
         b: &mut BodyBuilder,
         fragments: &[Fragment],
         kept: &[Kept],
+        faces: &[RFace],
+        edges: &[WEdge],
     ) -> Result<Vec<mogambo_topology::NameId>, BooleanError> {
-        let mut per_parent: BTreeMap<usize, usize> = BTreeMap::new();
-        for k in kept {
-            *per_parent.entry(fragments[k.fragment].face).or_default() += 1;
+        // Where each result face came from: the faces it is made of, and
+        // any coincident face of the other solid it stands for too.
+        let origins: Vec<BTreeSet<usize>> = faces
+            .iter()
+            .map(|rf| {
+                let mut set = BTreeSet::new();
+                for &k in &rf.members {
+                    let fr = &fragments[kept[k].fragment];
+                    set.insert(fr.face);
+                    if let Class::On { same: true, face } = fr.class {
+                        set.insert(face);
+                    }
+                }
+                set
+            })
+            .collect();
+        let mut pieces: BTreeMap<usize, usize> = BTreeMap::new();
+        for o in &origins {
+            for &f in o {
+                *pieces.entry(f).or_default() += 1;
+            }
         }
         let mut names = BTreeMap::new();
-        for (i, k) in kept.iter().enumerate() {
-            let fr = &fragments[k.fragment];
-            let face = &self.faces[fr.face];
-            let parent = b
-                .names()
-                .parse(&face.name)
-                .map_err(|_| BooleanError::Internal(String::from("read a face's name")))?;
-            let name =
-                if let Class::On {
-                    same: true,
-                    face: g,
-                } = fr.class
-                {
-                    let other = b
-                        .names()
-                        .parse(&self.faces[g].name)
-                        .map_err(|_| BooleanError::Internal(String::from("read a face's name")))?;
-                    if other == parent {
-                        parent
-                    } else {
-                        b.names().merger(&[parent, other])?
-                    }
-                } else if per_parent[&fr.face] == 1 {
-                    parent
-                } else {
-                    // The faces of the other solid that bound this piece.
-                    let mut by = BTreeSet::new();
-                    for &(e, _) in fr.loops.iter().flatten() {
-                        if let Some((x, y)) = self.edges[e].between {
-                            let other = if x == fr.face { y } else { x };
-                            by.insert(self.faces[other].name.clone());
-                        } else if self.edges[e].solid != face.solid {
-                            for (g, f) in self.faces.iter().enumerate() {
-                                if f.solid != face.solid
-                                    && f.loops.iter().flatten().any(|&(x, _)| x == e)
-                                {
-                                    by.insert(self.faces[g].name.clone());
-                                }
+        for (i, rf) in faces.iter().enumerate() {
+            let mut ids = Vec::new();
+            for &f in &origins[i] {
+                ids.push(parse(b, &self.faces[f].name)?);
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let name = if ids.len() > 1 {
+                b.names().merger(&ids)?
+            } else if pieces[origins[i].first().expect("a face has an origin")] == 1 {
+                ids[0]
+            } else {
+                // A piece of a face that was divided: named by the faces of
+                // the other solid that bound it.
+                let parent = *origins[i].first().expect("a face has an origin");
+                let mut by = BTreeSet::new();
+                for &(e, _) in rf.loops.iter().flatten() {
+                    if let Some((x, y)) = edges[e].between {
+                        by.insert(if x == parent { y } else { x });
+                    } else if edges[e].solid != self.faces[parent].solid {
+                        for (g, f) in self.faces.iter().enumerate() {
+                            if f.solid != self.faces[parent].solid
+                                && f.loops.iter().flatten().any(|&(x, _)| x == e)
+                            {
+                                by.insert(g);
                             }
                         }
                     }
-                    let mut ids = Vec::new();
-                    for t in by {
-                        ids.push(b.names().parse(&t).map_err(|_| {
-                            BooleanError::Internal(String::from("read a face's name"))
-                        })?);
-                    }
-                    if ids.is_empty() {
-                        parent
-                    } else {
-                        b.names().fragment(parent, &ids)?
-                    }
-                };
+                }
+                let mut by_ids = Vec::new();
+                for g in by {
+                    by_ids.push(parse(b, &self.faces[g].name)?);
+                }
+                if by_ids.is_empty() {
+                    ids[0]
+                } else {
+                    b.names().fragment(ids[0], &by_ids)?
+                }
+            };
             names.insert(i, name);
         }
         Ok(unique(b, names)?.into_values().collect())
+    }
+}
+
+/// A loop: half-edges in order.
+type Loop = Vec<(usize, Sense)>;
+
+/// The loops of one face, the outer one first.
+type Loops = Vec<Loop>;
+
+/// A face of the result: kept fragments joined on one surface.
+#[derive(Debug, Clone)]
+struct RFace {
+    /// The working face whose surface it lies on.
+    face: usize,
+    /// True if it faces the other way from that face.
+    reversed: bool,
+    loops: Vec<Vec<(usize, Sense)>>,
+    /// Indices into the kept fragments.
+    members: Vec<usize>,
+}
+
+/// Each edge used by the faces, with the faces using it and how.
+fn users(faces: &[RFace]) -> BTreeMap<usize, Vec<(usize, Sense)>> {
+    let mut users: BTreeMap<usize, Vec<(usize, Sense)>> = BTreeMap::new();
+    for (k, rf) in faces.iter().enumerate() {
+        for &(e, s) in rf.loops.iter().flatten() {
+            users.entry(e).or_default().push((k, s));
+        }
+    }
+    users
+}
+
+fn parse(b: &mut BodyBuilder, text: &str) -> Result<mogambo_topology::NameId, BooleanError> {
+    b.names()
+        .parse(text)
+        .map_err(|_| BooleanError::Internal(format!("read the name {text}")))
+}
+
+fn edge_label(edge: &WEdge, faces: &[WFace]) -> String {
+    if !edge.name.is_empty() {
+        return edge.name.clone();
+    }
+    match edge.between {
+        Some((a, b)) => format!("the edge between {} and {}", faces[a].name, faces[b].name),
+        None => String::from("a new edge"),
+    }
+}
+
+/// True if two curves are the same point set.
+fn same_curve(a: &Curve, b: &Curve, res: f64) -> bool {
+    match (a, b) {
+        (Curve::Line(l), Curve::Line(m)) => {
+            l.direction().cross(m.direction()).norm() <= 1e-9
+                && (m.origin() - l.origin()).cross(l.direction()).norm() <= 10.0 * res
+        }
+        (Curve::Circle(c), Curve::Circle(d)) => {
+            c.frame().origin().distance(d.frame().origin()) <= 10.0 * res
+                && (c.radius() - d.radius()).abs() <= 10.0 * res
+                && c.frame().z().cross(d.frame().z()).norm() <= 1e-9
+        }
+        _ => false,
+    }
+}
+
+/// Joins pairs of edges that meet at a vertex used by nothing else, lie on
+/// one curve and have the same faces on either side.
+fn merge_edges(faces: &mut [RFace], edges: &mut Vec<WEdge>, res: f64) {
+    loop {
+        let users = users(faces);
+        let mut valence: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &e in users.keys() {
+            valence.entry(edges[e].v0).or_default().push(e);
+            valence.entry(edges[e].v1).or_default().push(e);
+        }
+        let side_faces = |e: usize| -> BTreeSet<usize> { users[&e].iter().map(|u| u.0).collect() };
+        let found = valence.iter().find_map(|(&v, list)| {
+            let [e1, e2] = list[..] else {
+                return None;
+            };
+            let (a, b) = (&edges[e1], &edges[e2]);
+            let open = a.v0 != a.v1 && b.v0 != b.v1;
+            (e1 != e2
+                && open
+                && side_faces(e1) == side_faces(e2)
+                && same_curve(&a.curve, &b.curve, res))
+            .then_some((v, e1, e2))
+        });
+        let Some((v, e1, e2)) = found else {
+            return;
+        };
+        let (a, b) = (edges[e1].clone(), edges[e2].clone());
+        let far = if b.v0 == v { b.v1 } else { b.v0 };
+        let span = b.t1 - b.t0;
+        let joined = if a.v1 == v {
+            WEdge {
+                t1: a.t1 + span,
+                v1: far,
+                ..a.clone()
+            }
+        } else {
+            WEdge {
+                t0: a.t0 - span,
+                v0: far,
+                ..a.clone()
+            }
+        };
+        let n = edges.len();
+        edges.push(joined);
+        for rf in faces.iter_mut() {
+            for l in &mut rf.loops {
+                let Some(&(_, s1)) = l.iter().find(|u| u.0 == e1) else {
+                    continue;
+                };
+                let mut out = Vec::with_capacity(l.len());
+                let mut placed = false;
+                for &(x, s) in l.iter() {
+                    if x == e1 || x == e2 {
+                        if !placed {
+                            out.push((n, s1));
+                            placed = true;
+                        }
+                    } else {
+                        out.push((x, s));
+                    }
+                }
+                *l = out;
+            }
+        }
+    }
+}
+
+/// Disjoint sets over `0..n`, joined to the smallest member.
+struct UnionFind(Vec<usize>);
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        Self((0..n).collect())
+    }
+
+    fn root(&mut self, mut i: usize) -> usize {
+        while self.0[i] != i {
+            self.0[i] = self.0[self.0[i]];
+            i = self.0[i];
+        }
+        i
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (x, y) = (self.root(a), self.root(b));
+        if x != y {
+            self.0[x.max(y)] = x.min(y);
+        }
+    }
+
+    /// The sets, each in increasing order, ordered by their smallest member.
+    fn groups(&mut self) -> Vec<Vec<usize>> {
+        let mut map: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for i in 0..self.0.len() {
+            let r = self.root(i);
+            map.entry(r).or_default().push(i);
+        }
+        map.into_values().collect()
     }
 }
 

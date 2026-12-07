@@ -1,0 +1,341 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "base_outline"
+    },
+    {
+      "sketch": "base_outline",
+      "degrees_of_freedom": 0,
+      "under_defined": [],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "base",
+      "faces": 6,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "sketch": "upright_outline"
+    },
+    {
+      "sketch": "upright_outline",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "edge",
+          "free": 4
+        },
+        {
+          "id": "foot",
+          "free": 4
+        },
+        {
+          "id": "q1",
+          "free": 2
+        },
+        {
+          "id": "q2",
+          "free": 2
+        },
+        {
+          "id": "q3",
+          "free": 2
+        },
+        {
+          "id": "q4",
+          "free": 2
+        },
+        {
+          "id": "side",
+          "free": 4
+        },
+        {
+          "id": "top",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "base",
+      "faces": 8,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "sketch": "base_holes"
+    },
+    {
+      "sketch": "base_holes",
+      "degrees_of_freedom": 0,
+      "under_defined": [],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "base",
+      "faces": 10,
+      "edges": 24,
+      "vertices": 16
+    },
+    {
+      "sketch": "upright_holes"
+    },
+    {
+      "sketch": "upright_holes",
+      "degrees_of_freedom": 6,
+      "under_defined": [
+        {
+          "id": "c1",
+          "free": 2
+        },
+        {
+          "id": "c2",
+          "free": 2
+        },
+        {
+          "id": "h1",
+          "free": 3
+        },
+        {
+          "id": "h2",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "base",
+      "faces": 12,
+      "edges": 30,
+      "vertices": 20
+    },
+    {
+      "volume": 29443.606262314974,
+      "area": 12032.623874731671,
+      "centroid": [
+        29.999999999999993,
+        11.016669791824217,
+        16.01666979182416
+      ],
+      "inertia": [
+        [
+          11141875.9514939,
+          -8.195638656616211e-8,
+          -3.725290298461914e-9
+        ],
+        [
+          -8.195638656616211e-8,
+          15990689.83026049,
+          3072450.427653618
+        ],
+        [
+          -3.725290298461914e-9,
+          3072450.427653618,
+          12932602.984848097
+        ]
+      ]
+    },
+    {
+      "sketch": "base_holes",
+      "degrees_of_freedom": 0,
+      "under_defined": [],
+      "redundant": [],
+      "rebuilt": [
+        "base_drill",
+        "upright_drill"
+      ]
+    },
+    {
+      "volume": 29160.862923491888,
+      "area": 12013.77431881013,
+      "centroid": [
+        29.999999999999986,
+        10.881087608220856,
+        16.142879248895238
+      ],
+      "inertia": [
+        [
+          11034811.74145886,
+          -7.82310962677002e-8,
+          -7.450580596923828e-9
+        ],
+        [
+          -7.82310962677002e-8,
+          15875830.220730186,
+          3020487.5117780995
+        ],
+        [
+          -7.450580596923828e-9,
+          3020487.5117780995,
+          12809117.117836047
+        ]
+      ]
+    },
+    {
+      "file": "bracket.stl",
+      "triangles": 732,
+      "bytes": 36684,
+      "checksum": "f96b5ebd95fb52f4"
+    },
+    {
+      "file": "bracket.step",
+      "bytes": 17786,
+      "checksum": "083e39a08598e09c"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "base_holes": {
+        "origin": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "c1": [
+            15.0,
+            25.0
+          ],
+          "c2": [
+            45.0,
+            25.0
+          ]
+        },
+        "radii": {
+          "h1": 4.25,
+          "h2": 4.25
+        },
+        "constraints": 4
+      },
+      "base_outline": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "p1": [
+            0.0,
+            0.0
+          ],
+          "p2": [
+            60.0,
+            6.439629341500164e-26
+          ],
+          "p3": [
+            60.0,
+            40.0
+          ],
+          "p4": [
+            1.135959703518257e-28,
+            40.0
+          ]
+        },
+        "constraints": 7
+      },
+      "upright_holes": {
+        "origin": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "c1": [
+            15.0,
+            -35.0
+          ],
+          "c2": [
+            45.0,
+            -35.0
+          ]
+        },
+        "radii": {
+          "h1": 3.25,
+          "h2": 3.25
+        },
+        "constraints": 0
+      },
+      "upright_outline": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "x_axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "points": {
+          "q1": [
+            0.0,
+            0.0
+          ],
+          "q2": [
+            50.0,
+            0.0
+          ],
+          "q3": [
+            50.0,
+            60.0
+          ],
+          "q4": [
+            0.0,
+            60.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "base": {
+        "faces": 12,
+        "edges": 30,
+        "vertices": 20
+      }
+    }
+  }
+}

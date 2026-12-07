@@ -255,27 +255,6 @@ fn bad_profiles_are_explained() {
         ExtrudeError::Profile(ProfileError::Open(s("a")))
     );
 
-    let mut two = Sketch::new(tol);
-    for (i, ox) in [0.0, 20.0].iter().enumerate() {
-        let o = format!("o{i}");
-        two.add_point(&o, *ox, 0.0).unwrap();
-        two.add_circle(&format!("c{i}"), &o, 3.0).unwrap();
-    }
-    assert_eq!(
-        extrude("f", "k", &two, Frame3::WORLD, 1.0).unwrap_err(),
-        ExtrudeError::Profile(ProfileError::SeparateRegions(2))
-    );
-
-    let mut island = Sketch::new(tol);
-    island.add_point("o", 0.0, 0.0).unwrap();
-    for (id, r) in [("outer", 10.0), ("hole", 5.0), ("island", 2.0)] {
-        island.add_circle(id, "o", r).unwrap();
-    }
-    assert!(matches!(
-        extrude("f", "k", &island, Frame3::WORLD, 1.0).unwrap_err(),
-        ExtrudeError::Profile(ProfileError::Island(_))
-    ));
-
     let empty = Sketch::new(tol);
     assert_eq!(
         extrude("f", "k", &empty, Frame3::WORLD, 1.0).unwrap_err(),
@@ -389,4 +368,31 @@ fn crossing_and_touching_curves_are_found() {
         extrude("f", "k", &two, Frame3::WORLD, 1.0).unwrap_err(),
         ExtrudeError::Profile(ProfileError::Crossing(..))
     ));
+}
+
+/// Separate regions, and islands inside holes, each become a lump.
+#[test]
+fn several_regions_make_several_lumps() {
+    let tol = Tolerance::default();
+    let mut two = Sketch::new(tol);
+    for (i, ox) in [0.0, 20.0].iter().enumerate() {
+        let o = format!("o{i}");
+        two.add_point(&o, *ox, 0.0).unwrap();
+        two.add_circle(&format!("c{i}"), &o, 3.0).unwrap();
+    }
+    let body = extrude("f", "k", &two, Frame3::WORLD, 1.0).unwrap();
+    assert_eq!(body.lump_ids().len(), 2);
+    assert!(body.face_named("f:cap.end(k:c0)").is_some());
+    assert!(body.face_named("f:cap.start(k:c1)").is_some());
+
+    let mut island = Sketch::new(tol);
+    island.add_point("o", 0.0, 0.0).unwrap();
+    for (id, r) in [("outer", 10.0), ("hole", 5.0), ("island", 2.0)] {
+        island.add_circle(id, "o", r).unwrap();
+    }
+    let body = extrude("f", "k", &island, Frame3::WORLD, 1.0).unwrap();
+    assert_eq!(body.lump_ids().len(), 2);
+    let v = mogambo_modeling::mass_properties(&body).unwrap().volume;
+    let expected = mogambo_math::scalar::PI * (100.0 - 25.0 + 4.0);
+    assert!((v - expected).abs() < 1e-9 * expected, "{v} vs {expected}");
 }

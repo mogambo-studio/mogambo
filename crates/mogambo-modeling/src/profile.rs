@@ -312,10 +312,6 @@ pub enum ProfileError {
     Open(String),
     /// More than two curves meet at a point.
     Branching(String),
-    /// The loops do not form a single region with holes.
-    SeparateRegions(usize),
-    /// A loop lies inside a hole.
-    Island(String),
     /// Two curves cross, touch or overlap other than at a point they share
     /// as ends.
     Crossing(String, String),
@@ -332,14 +328,6 @@ impl fmt::Display for ProfileError {
             Self::Branching(p) => write!(
                 f,
                 "more than two curves meet at point {p}; a profile's outline must not branch"
-            ),
-            Self::SeparateRegions(n) => write!(
-                f,
-                "the sketch forms {n} separate regions; one region with holes is supported"
-            ),
-            Self::Island(id) => write!(
-                f,
-                "the loop through {id} lies inside a hole; islands are not supported yet"
             ),
             Self::Crossing(a, b) => write!(
                 f,
@@ -366,8 +354,10 @@ fn inside(point: [f64; 2], polygon: &[[f64; 2]]) -> bool {
     inside
 }
 
-/// Finds the profile formed by every line, arc and circle of a solved sketch.
-pub fn profile(sketch: &Sketch) -> Result<Profile, ProfileError> {
+/// Finds the regions formed by every line, arc and circle of a solved
+/// sketch: each an outer loop with the holes directly inside it. A loop
+/// inside a hole starts a region of its own (an island).
+pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
     let point = |id: &str| sketch.point(id).expect("sketch references are checked");
 
     // Forward-oriented open segments, and full circles.
@@ -469,43 +459,46 @@ pub fn profile(sketch: &Sketch) -> Result<Profile, ProfileError> {
         return Err(ProfileError::Crossing(a.to_owned(), b.to_owned()));
     }
 
-    // The loop of largest area is the outer boundary; the rest must be holes
-    // directly inside it.
-    let outer_index = loops.iter().enumerate().fold(0, |best, (i, l)| {
-        if l.area().abs() > loops[best].area().abs() {
-            i
-        } else {
-            best
-        }
-    });
-    let outer = loops.remove(outer_index);
-    let outer_polygon = outer.polygon();
+    // Loops nest: a loop inside an even number of others bounds material
+    // on its inside and starts a region; one inside an odd number is a hole
+    // in the region of the loop directly around it.
     let polygons: Vec<Vec<[f64; 2]>> = loops.iter().map(ProfileLoop::polygon).collect();
-    let mut separate = 1;
-    for (i, l) in loops.iter().enumerate() {
-        let probe = polygons[i][0];
-        if !inside(probe, &outer_polygon) {
-            separate += 1;
-            continue;
-        }
-        for (j, other) in polygons.iter().enumerate() {
-            if i != j && inside(probe, other) {
-                return Err(ProfileError::Island(l.segments[0].id().to_owned()));
-            }
-        }
-    }
-    if separate > 1 {
-        return Err(ProfileError::SeparateRegions(separate));
-    }
-
-    let outer = if outer.area() < 0.0 {
-        outer.reversed()
-    } else {
-        outer
-    };
-    let holes = loops
-        .into_iter()
-        .map(|l| if l.area() > 0.0 { l.reversed() } else { l })
+    let around: Vec<Vec<usize>> = (0..loops.len())
+        .map(|i| {
+            (0..loops.len())
+                .filter(|&j| j != i && inside(polygons[i][0], &polygons[j]))
+                .collect()
+        })
         .collect();
-    Ok(Profile { outer, holes })
+    let depth = |i: usize| around[i].len();
+    let mut regions: Vec<(usize, Vec<usize>)> = (0..loops.len())
+        .filter(|&i| depth(i) % 2 == 0)
+        .map(|i| (i, Vec::new()))
+        .collect();
+    for i in (0..loops.len()).filter(|&i| depth(i) % 2 == 1) {
+        // The loop directly around a hole is the one around it that is
+        // itself inside all the others.
+        let parent = around[i]
+            .iter()
+            .copied()
+            .find(|&j| depth(j) + 1 == depth(i))
+            .expect("a hole lies inside a loop one level up");
+        if let Some(region) = regions.iter_mut().find(|r| r.0 == parent) {
+            region.1.push(i);
+        }
+    }
+    let orient = |l: &ProfileLoop, ccw: bool| {
+        if (l.area() > 0.0) == ccw {
+            l.clone()
+        } else {
+            l.reversed()
+        }
+    };
+    Ok(regions
+        .into_iter()
+        .map(|(outer, holes)| Profile {
+            outer: orient(&loops[outer], true),
+            holes: holes.iter().map(|&h| orient(&loops[h], false)).collect(),
+        })
+        .collect())
 }

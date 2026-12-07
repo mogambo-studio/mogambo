@@ -1,0 +1,23 @@
+[project]
+name = "mogambo"
+version = "0.0.0"
+description = "Python package for Mogambo, an open-source 3D CAD system. Early development; no functionality yet."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+keywords = ["cad", "geometry", "b-rep", "3d", "modeling"]
+classifiers = [
+  "Development Status :: 1 - Planning",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Manufacturing",
+  "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/mogambo-studio/mogambo"
+Repository = "https://github.com/mogambo-studio/mogambo"
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"

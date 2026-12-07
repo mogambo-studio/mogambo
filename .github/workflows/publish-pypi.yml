@@ -1,0 +1,23 @@
+name: Publish to PyPI
+
+# Run by hand from the Actions tab. PyPI trusts this workflow through OpenID
+# Connect, so no token is stored anywhere.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10
+      - name: Build
+        run: uv build --directory python --out-dir ../dist
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1

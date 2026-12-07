@@ -78,6 +78,31 @@ Done in steps, each complete and tested, not as one rewrite:
 4. CI: third-party actions pinned to commit hashes; `setup-uv` replaced by
    plain shell where it can be.
 
+## How a replacement is accepted
+
+A replacement must be at least as robust as what it replaces. Each is
+scoped to what Mogambo needs, then, before the switch:
+
+- it is compared with the library it replaces, used as an oracle outside
+  the repository, on millions of random and adversarial inputs;
+- it passes the published conformance suite for its format, where one
+  exists;
+- parsers are fuzzed, and their fuzz corpus is kept for good;
+- maths is checked against values computed to hundreds of digits, with
+  the error bound documented per function.
+
+After the switch, the old library is gone from tests too.
+
+For the first replacements this found and fixed four faults before they
+could matter: the JSON reader read `-0` as the integer 0 and accepted a
+signed hex escape such as `\u+008`; `atan` overflowed to NaN for the
+largest finite inputs; and `atan2` lost bits on subnormal results. The
+JSON reader then agreed with serde_json on three million generated and
+three million mutated documents, and passes JSONTestSuite except for
+duplicate keys, which it rejects on purpose. The maths functions are within
+one unit in the last place of the true value on every reference value and
+on thirty million random inputs each.
+
 ## Consequences
 
 After migration, the product has no third-party dependencies at all, and

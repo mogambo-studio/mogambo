@@ -319,7 +319,9 @@ pub(crate) fn atan(x: f64) -> f64 {
     if x.abs() < 7.4e-9 {
         return x;
     }
-    if x.is_infinite() {
+    // Beyond 2^66, π/2 - 1/x rounds to π/2; above that, forming 1/x to
+    // double-double would overflow.
+    if x.abs() > 7.4e19 {
         return PIO2_HI.copysign(x);
     }
     let (h, l) = atan_ratio(x.abs(), 0.0, 1.0, 0.0);
@@ -354,6 +356,19 @@ fn atan2_dd(y: f64, yl: f64, x: f64, xl: f64) -> f64 {
             _ => PIO2_HI,
         };
         return a.copysign(y);
+    }
+    // A tiny ratio is its own arctangent to the last bit, and IEEE division
+    // rounds it correctly even among subnormals, which double-double
+    // arithmetic would not.
+    if y.abs() <= x.abs() * 7.4e-9 {
+        let q = (y / x).abs();
+        let r = if negative_x {
+            let (s, e) = two_sum(PI_HI, -q);
+            s + (e + PI_LO)
+        } else {
+            q
+        };
+        return r.copysign(y);
     }
     let (ay, ayl) = if y < 0.0 { (-y, -yl) } else { (y, yl) };
     let (ax, axl) = if x < 0.0 { (-x, -xl) } else { (x, xl) };
@@ -442,6 +457,8 @@ mod tests {
         assert_eq!(atan2(1.0, 0.0), PIO2_HI);
         assert_eq!(atan2(f64::INFINITY, -f64::INFINITY), 3.0 * PIO4_HI);
         assert_eq!(atan(1.0), PIO4_HI);
+        assert_eq!(atan(-1e300), -PIO2_HI);
+        assert_eq!(atan(f64::MAX), PIO2_HI);
         assert_eq!(asin(1.0), PIO2_HI);
         assert_eq!(acos(-1.0), PI_HI);
         assert!(asin(1.5).is_nan() && acos(f64::NAN).is_nan());

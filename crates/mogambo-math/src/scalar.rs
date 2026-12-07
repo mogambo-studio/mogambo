@@ -10,6 +10,19 @@
 //! Only the functions the kernel uses exist. Others, such as `exp` or `ln`,
 //! are added here, with reference tests, when something needs them.
 //!
+//! # Accuracy
+//!
+//! | Function | Bound | Checked against |
+//! |---|---|---|
+//! | `sin`, `cos`, `sin_cos` | 1 ulp, any finite input | 1302 values computed to 800 digits; 30 million random inputs |
+//! | `atan`, `atan2` | 1 ulp, any input, IEEE 754 rules for zeros and infinities | 318 + 1 reference values; 30 million random inputs, subnormals included |
+//! | `asin`, `acos` | 1 ulp on `[-1, 1]`, NaN outside | 602 reference values, many beside ±1; 30 million random inputs |
+//! | `sqrt` | correctly rounded | IEEE 754 itself |
+//! | `sin_cos_deg` | exact at multiples of 90°, else as `sin_cos` | |
+//!
+//! Of the reference values, 99.1% come out correctly rounded; the rest are
+//! one unit in the last place away.
+//!
 //! All kernel code must use these functions. The workspace lint configuration
 //! rejects the `f64` methods they replace.
 

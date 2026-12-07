@@ -119,10 +119,12 @@ jobs:
           cargo build --locked --release --bin mogambo
           target/release/mogambo run crates/mogambo-cli/tests/golden/plate.json --output out/plate.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/bracket.json --output out/bracket.json --files out
+          target/release/mogambo run crates/mogambo-cli/tests/golden/bushing.json --output out/bushing.json --files out
       - name: Read them back with another kernel
         run: |
           uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/plate-90.step out/plate.json
           uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/bracket.step out/bracket.json
+          uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/bushing.step out/bushing.json
 
   determinism:
     name: Identical output on every platform

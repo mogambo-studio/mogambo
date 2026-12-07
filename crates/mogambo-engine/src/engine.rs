@@ -5,7 +5,7 @@ use mogambo_sketch::{Entity, Sketch};
 use mogambo_topology::Body;
 use serde::Serialize;
 
-use crate::command::{Command, ExtrudeOperation, Outcome, TransformSpec};
+use crate::command::{Command, Operation, Outcome, TransformSpec};
 use crate::error::{CommandError, ErrorCode};
 
 /// Everything a transaction must be able to restore.
@@ -32,27 +32,35 @@ pub(crate) struct SketchState {
 
 /// A recipe for a body, rebuilt whenever its inputs change.
 #[derive(Debug, Clone)]
-pub(crate) enum Feature {
+pub(crate) struct Feature {
+    pub(crate) id: String,
+    pub(crate) sketch: String,
+    pub(crate) shape: Shape,
+    pub(crate) operation: Operation,
+    /// The body acted on, unless the operation is `new`.
+    pub(crate) body: Option<String>,
+}
+
+/// How a feature sweeps its sketch's profile.
+#[derive(Debug, Clone)]
+pub(crate) enum Shape {
     Extrude {
-        id: String,
-        sketch: String,
         distance: f64,
-        operation: ExtrudeOperation,
-        body: Option<String>,
+    },
+    Revolve {
+        origin: [f64; 2],
+        direction: [f64; 2],
+        angle: f64,
     },
 }
 
 impl Feature {
     pub(crate) fn id(&self) -> &str {
-        match self {
-            Self::Extrude { id, .. } => id,
-        }
+        &self.id
     }
 
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
-        match self {
-            Self::Extrude { sketch, .. } => sketch == sketch_id,
-        }
+        self.sketch == sketch_id
     }
 }
 
@@ -106,6 +114,7 @@ impl Engine {
             | Command::SketchDimension { .. }
             | Command::SketchRemove { .. }
             | Command::FeatureExtrude { .. }
+            | Command::FeatureRevolve { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
             | Command::ExportStep { .. } => {

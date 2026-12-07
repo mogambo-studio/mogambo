@@ -29,8 +29,8 @@ mod modelling;
 mod script;
 
 pub use command::{
-    Command, ConstraintKind, ConstraintSpec, EntitySpec, ExtrudeOperation, FreeEntity, NamedPlane,
-    Outcome, PlaneSpec, TransformSpec,
+    AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
+    NamedPlane, Operation, Outcome, PlaneSpec, TransformSpec,
 };
 pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};
 pub use error::{CommandError, ErrorCode};

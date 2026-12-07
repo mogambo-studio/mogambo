@@ -3,16 +3,16 @@
 use mogambo_exchange::{checksum, step, stl};
 use mogambo_math::{Frame3, Point3, Vec3};
 use mogambo_modeling::{
-    BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, boolean, extrude,
-    mass_properties, tessellate,
+    BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean, extrude,
+    mass_properties, revolve, tessellate,
 };
 use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
 
 use crate::command::{
-    Command, ConstraintKind, ConstraintSpec, EntitySpec, ExtrudeOperation, FreeEntity, NamedPlane,
-    Outcome, PlaneSpec,
+    AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
+    NamedPlane, Operation, Outcome, PlaneSpec,
 };
-use crate::engine::{Engine, Feature, SketchState, finite};
+use crate::engine::{Engine, Feature, Shape, SketchState, finite};
 use crate::error::{CommandError, ErrorCode};
 
 impl Engine {
@@ -84,46 +84,34 @@ impl Engine {
                 operation,
                 body,
             } => {
-                self.fresh_id(id)?;
-                self.sketch_state(sketch)?;
-                let distance = finite(*distance, "distance")?;
-                let target = match (operation, body) {
-                    (ExtrudeOperation::New, None) => id.clone(),
-                    (ExtrudeOperation::New, Some(_)) => {
-                        return Err(CommandError::new(
-                            ErrorCode::InvalidValue,
-                            "`body` is only used with a join, cut or intersect",
-                        )
-                        .with_hint("remove `body`, or set `operation`"));
-                    }
-                    (_, None) => {
-                        return Err(CommandError::new(
-                            ErrorCode::InvalidValue,
-                            "a join, cut or intersect needs the `body` it acts on",
-                        )
-                        .with_hint("add `body` with the identifier of an existing body"));
-                    }
-                    (_, Some(b)) => {
-                        self.body(b)?;
-                        b.clone()
-                    }
+                let shape = Shape::Extrude {
+                    distance: finite(*distance, "distance")?,
                 };
-                let feature = Feature::Extrude {
-                    id: id.clone(),
-                    sketch: sketch.clone(),
-                    distance,
-                    operation: *operation,
-                    body: body.clone(),
+                self.add_feature(id, sketch, shape, *operation, body.as_deref())
+            }
+            Command::FeatureRevolve {
+                id,
+                sketch,
+                axis,
+                angle,
+                operation,
+                body,
+            } => {
+                let (origin, direction) = match axis {
+                    AxisSpec::Named(NamedAxis::X) => ([0.0, 0.0], [1.0, 0.0]),
+                    AxisSpec::Named(NamedAxis::Y) => ([0.0, 0.0], [0.0, 1.0]),
+                    AxisSpec::Line { origin, direction } => (*origin, *direction),
                 };
-                self.build(&feature)?;
-                self.state.features.push(feature);
-                let body = &self.state.bodies[&target];
-                Ok(Outcome::BodyCreated {
-                    body: target.clone(),
-                    faces: body.face_ids().len(),
-                    edges: body.edge_ids().len(),
-                    vertices: body.vertex_ids().len(),
-                })
+                for (v, what) in [(origin, "axis origin"), (direction, "axis direction")] {
+                    finite(v[0], what)?;
+                    finite(v[1], what)?;
+                }
+                let shape = Shape::Revolve {
+                    origin,
+                    direction,
+                    angle: finite(*angle, "angle")?,
+                };
+                self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
             Command::MeasureMass { body } => {
                 let b = self.state.bodies.get(body).ok_or_else(|| {
@@ -320,44 +308,120 @@ impl Engine {
         })
     }
 
+    /// Records a feature, builds it and reports the body it made or
+    /// changed.
+    fn add_feature(
+        &mut self,
+        id: &str,
+        sketch: &str,
+        shape: Shape,
+        operation: Operation,
+        body: Option<&str>,
+    ) -> Result<Outcome, CommandError> {
+        self.fresh_id(id)?;
+        self.sketch_state(sketch)?;
+        let target = match (operation, body) {
+            (Operation::New, None) => id.to_owned(),
+            (Operation::New, Some(_)) => {
+                return Err(CommandError::new(
+                    ErrorCode::InvalidValue,
+                    "`body` is only used with a join, cut or intersect",
+                )
+                .with_hint("remove `body`, or set `operation`"));
+            }
+            (_, None) => {
+                return Err(CommandError::new(
+                    ErrorCode::InvalidValue,
+                    "a join, cut or intersect needs the `body` it acts on",
+                )
+                .with_hint("add `body` with the identifier of an existing body"));
+            }
+            (_, Some(b)) => {
+                self.body(b)?;
+                b.to_owned()
+            }
+        };
+        let feature = Feature {
+            id: id.to_owned(),
+            sketch: sketch.to_owned(),
+            shape,
+            operation,
+            body: body.map(str::to_owned),
+        };
+        self.build(&feature)?;
+        self.state.features.push(feature);
+        let body = &self.state.bodies[&target];
+        Ok(Outcome::BodyCreated {
+            body: target,
+            faces: body.face_ids().len(),
+            edges: body.edge_ids().len(),
+            vertices: body.vertex_ids().len(),
+        })
+    }
+
     /// Builds a feature's body from its current inputs.
     fn build(&mut self, feature: &Feature) -> Result<(), CommandError> {
-        match feature {
-            Feature::Extrude {
-                id,
-                sketch,
-                distance,
-                operation,
-                body,
-            } => {
-                let s = self.sketch_state(sketch)?;
-                let tool = extrude(id, sketch, &s.sketch, s.plane, *distance)
-                    .map_err(|e| extrude_error(id, e))?;
-                let op = match operation {
-                    ExtrudeOperation::New => {
-                        self.state.bodies.insert(id.clone(), tool);
-                        return Ok(());
-                    }
-                    ExtrudeOperation::Join => BooleanOp::Union,
-                    ExtrudeOperation::Cut => BooleanOp::Subtract,
-                    ExtrudeOperation::Intersect => BooleanOp::Intersect,
-                };
-                let target = body.as_deref().expect("checked when the feature was made");
-                let result =
-                    boolean(self.body(target)?, &tool, op).map_err(|e| boolean_error(id, e))?;
-                match result {
-                    Some(b) => {
-                        self.state.bodies.insert(target.to_owned(), b);
-                        Ok(())
-                    }
-                    None => Err(CommandError::new(
-                        ErrorCode::FeatureFailed,
-                        format!("feature \"{id}\" would leave nothing of body \"{target}\""),
-                    )
-                    .with_hint("a body cannot be empty; delete it instead, or change the feature")),
-                }
+        let Feature {
+            id,
+            sketch,
+            shape,
+            operation,
+            body,
+        } = feature;
+        let s = self.sketch_state(sketch)?;
+        let tool = match shape {
+            Shape::Extrude { distance } => extrude(id, sketch, &s.sketch, s.plane, *distance)
+                .map_err(|e| extrude_error(id, e))?,
+            Shape::Revolve {
+                origin,
+                direction,
+                angle,
+            } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
+                .map_err(|e| revolve_error(id, e))?,
+        };
+        let op = match operation {
+            Operation::New => {
+                self.state.bodies.insert(id.clone(), tool);
+                return Ok(());
             }
+            Operation::Join => BooleanOp::Union,
+            Operation::Cut => BooleanOp::Subtract,
+            Operation::Intersect => BooleanOp::Intersect,
+        };
+        let target = body.as_deref().expect("checked when the feature was made");
+        let result = boolean(self.body(target)?, &tool, op).map_err(|e| boolean_error(id, e))?;
+        match result {
+            Some(b) => {
+                self.state.bodies.insert(target.to_owned(), b);
+                Ok(())
+            }
+            None => Err(CommandError::new(
+                ErrorCode::FeatureFailed,
+                format!("feature \"{id}\" would leave nothing of body \"{target}\""),
+            )
+            .with_hint("a body cannot be empty; delete it instead, or change the feature")),
         }
+    }
+}
+
+fn revolve_error(feature: &str, e: RevolveError) -> CommandError {
+    let message = format!("feature \"{feature}\": {e}");
+    match e {
+        RevolveError::Profile(_) => CommandError::new(ErrorCode::InvalidProfile, message),
+        RevolveError::BadAngle(_) | RevolveError::BadAxis => {
+            CommandError::new(ErrorCode::InvalidValue, message)
+                .with_hint("the angle is in degrees, more than 0 and at most 360")
+        }
+        RevolveError::CrossesAxis(c) => CommandError::new(ErrorCode::InvalidProfile, message)
+            .with_hint("move the axis, or the profile, so that the profile lies on one side")
+            .with_involved(vec![c]),
+        RevolveError::Pole(c) => CommandError::new(ErrorCode::Unsupported, message)
+            .with_hint("end the curve with a short segment square to the axis")
+            .with_involved(vec![c]),
+        RevolveError::SelfIntersecting(c) => {
+            CommandError::new(ErrorCode::InvalidProfile, message).with_involved(vec![c])
+        }
+        _ => CommandError::new(ErrorCode::FeatureFailed, message),
     }
 }
 

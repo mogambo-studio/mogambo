@@ -10,9 +10,11 @@ mod extrude;
 mod mass;
 mod mesh;
 mod profile;
+mod revolve;
 
 pub use boolean::{BooleanError, BooleanOp, boolean};
 pub use extrude::{ExtrudeError, extrude};
 pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, tessellate};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};
+pub use revolve::{RevolveError, revolve};

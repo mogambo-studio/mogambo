@@ -1,0 +1,59 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "section", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "section",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [6, 0]},
+       {"kind": "point", "id": "b", "at": [30, 0]},
+       {"kind": "point", "id": "c", "at": [30, 5]},
+       {"kind": "point", "id": "d", "at": [12, 5]},
+       {"kind": "point", "id": "e", "at": [12, 25]},
+       {"kind": "point", "id": "f", "at": [6, 25]},
+       {"kind": "line", "id": "flange_bottom", "from": "a", "to": "b"},
+       {"kind": "line", "id": "flange_rim", "from": "b", "to": "c"},
+       {"kind": "line", "id": "flange_top", "from": "c", "to": "d"},
+       {"kind": "line", "id": "body", "from": "d", "to": "e"},
+       {"kind": "line", "id": "end", "from": "e", "to": "f"},
+       {"kind": "line", "id": "bore", "from": "f", "to": "a"}
+     ],
+     "constraints": [
+       {"kind": "horizontal", "line": "flange_bottom"},
+       {"kind": "horizontal", "line": "flange_top"},
+       {"kind": "horizontal", "line": "end"},
+       {"kind": "vertical", "line": "flange_rim"},
+       {"kind": "vertical", "line": "body"},
+       {"kind": "vertical", "line": "bore"},
+       {"kind": "fixed", "point": "a", "at": [6, 0]},
+       {"id": "flange_od", "kind": "distance", "a": "a", "b": "b", "value": 24},
+       {"id": "flange_thickness", "kind": "distance", "a": "b", "b": "c", "value": 5},
+       {"id": "length", "kind": "distance", "a": "f", "b": "a", "value": 25},
+       {"id": "wall", "kind": "distance", "a": "e", "b": "f", "value": 6}
+     ]},
+    {"op": "feature.revolve", "id": "bushing", "sketch": "section", "axis": "y"},
+    {"op": "measure.mass", "body": "bushing"},
+
+    {"op": "sketch.create", "id": "bolt_circle",
+     "plane": {"origin": [0, -1, 0], "normal": [0, 1, 0], "x_axis": [1, 0, 0]}},
+    {"op": "sketch.add", "sketch": "bolt_circle",
+     "entities": [
+       {"kind": "point", "id": "o1", "at": [21, 0]},
+       {"kind": "point", "id": "o2", "at": [0, 21]},
+       {"kind": "point", "id": "o3", "at": [-21, 0]},
+       {"kind": "point", "id": "o4", "at": [0, -21]},
+       {"kind": "circle", "id": "h1", "center": "o1", "radius": 2.75},
+       {"kind": "circle", "id": "h2", "center": "o2", "radius": 2.75},
+       {"kind": "circle", "id": "h3", "center": "o3", "radius": 2.75},
+       {"kind": "circle", "id": "h4", "center": "o4", "radius": 2.75}
+     ]},
+    {"op": "feature.extrude", "id": "bolt_holes", "sketch": "bolt_circle", "distance": 7,
+     "operation": "cut", "body": "bushing"},
+    {"op": "measure.mass", "body": "bushing"},
+
+    {"op": "sketch.dimension", "sketch": "section", "constraint": "length", "value": 40},
+    {"op": "measure.mass", "body": "bushing"},
+    {"op": "export.stl", "bodies": ["bushing"], "file": "bushing.stl"},
+    {"op": "export.step", "bodies": ["bushing"], "file": "bushing.step"}
+  ]
+}

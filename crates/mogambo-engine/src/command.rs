@@ -105,10 +105,34 @@ pub enum Command {
         /// other way.
         distance: f64,
         /// What to do with the extruded solid. Defaults to `new`.
-        #[serde(default, skip_serializing_if = "ExtrudeOperation::is_new")]
-        operation: ExtrudeOperation,
+        #[serde(default, skip_serializing_if = "Operation::is_new")]
+        operation: Operation,
         /// The body to join to, cut from or intersect with. Required unless
         /// `operation` is `new`; the body keeps its identifier.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
+    },
+
+    /// Revolves the profile of a sketch about an axis in its plane into a
+    /// solid. Like an extrusion, it can make a new body or join, cut or
+    /// intersect an existing one, and it rebuilds when its sketch changes.
+    #[serde(rename = "feature.revolve")]
+    FeatureRevolve {
+        /// Identifier for the feature, and for the body it makes when
+        /// `operation` is `new`.
+        id: String,
+        /// The sketch whose profile is revolved.
+        sketch: String,
+        /// The axis, in sketch coordinates: `"x"`, `"y"`, or a line.
+        axis: AxisSpec,
+        /// The angle in degrees, anticlockwise looking against the axis
+        /// direction. Defaults to a full turn, 360.
+        #[serde(default = "full_turn")]
+        angle: f64,
+        /// What to do with the revolved solid. Defaults to `new`.
+        #[serde(default, skip_serializing_if = "Operation::is_new")]
+        operation: Operation,
+        /// The body to join to, cut from or intersect with.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<String>,
     },
@@ -187,10 +211,10 @@ pub enum TransformSpec {
     },
 }
 
-/// What an extrusion does with the solid it sweeps.
+/// What a feature does with the solid it sweeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ExtrudeOperation {
+pub enum Operation {
     /// Makes a new body.
     #[default]
     New,
@@ -202,10 +226,39 @@ pub enum ExtrudeOperation {
     Intersect,
 }
 
-impl ExtrudeOperation {
+impl Operation {
     fn is_new(&self) -> bool {
         *self == Self::New
     }
+}
+
+fn full_turn() -> f64 {
+    360.0
+}
+
+/// An axis in a sketch's plane, as written in a command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AxisSpec {
+    /// The sketch's own X or Y axis, through its origin.
+    Named(NamedAxis),
+    /// The line through `origin` in `direction`, in sketch coordinates.
+    Line {
+        /// A point on the axis.
+        origin: [f64; 2],
+        /// Its direction; any non-zero length.
+        direction: [f64; 2],
+    },
+}
+
+/// A sketch's coordinate axes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NamedAxis {
+    /// The sketch's X axis.
+    X,
+    /// The sketch's Y axis.
+    Y,
 }
 
 /// A plane, as written in a command: a name, or a frame.

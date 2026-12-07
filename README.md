@@ -16,8 +16,8 @@ The project is at the beginning. What exists today:
   validity check on every body (`crates/mogambo-topology`),
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
-- modelling operations: extrusion of sketch profiles into valid, named
-  solids; union, subtraction and intersection of solids bounded by planes
+- modelling operations: extrusion and revolution of sketch profiles into
+  valid, named solids; union, subtraction and intersection of solids bounded by planes
   and cylinders; and exact mass properties (`crates/mogambo-modeling`),
 - the engine and its command API: sketches, constraints, extrusions that
   make, join, cut or intersect bodies and rebuild when a dimension changes,

@@ -68,6 +68,14 @@ that go right through should start before and end after the material.
 Booleans handle planes and cylinders meeting square or parallel; other
 configurations are refused with code `unsupported`.
 
+`{"op": "feature.revolve", "id": "f", "sketch": "s", "axis": "y", "angle": 360}`
+turns the profile about an axis in the sketch plane: `"x"`, `"y"`, or
+`{"origin": [x, y], "direction": [x, y]}` in sketch coordinates. `angle` is
+in degrees, defaults to 360, and may be negative. The profile must lie on
+one side of the axis; it may touch the axis along segments lying on it or
+square to it, but not at a slant (no cone tips or sphere poles yet).
+`operation` and `body` work as for extrusions.
+
 Faces are named after the features and sketch curves that made them, for
 example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 

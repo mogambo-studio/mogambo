@@ -22,7 +22,7 @@ limits), **planned**.
 | Driven (reference) dimensions, equations, global variables | 2 | planned |
 | Extrude: new, join, cut, intersect | 1 | done |
 | Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |
-| Revolve | 1 | planned |
+| Revolve | 1 | partial: no cone tips or sphere poles on the axis |
 | Booleans of planes and cylinders | 1 | partial: square and parallel cases |
 | Booleans of cones, spheres, tori, oblique and freeform surfaces | 1–2 | planned |
 | Sketch on a face, reference planes, axes and points | 2 | planned |

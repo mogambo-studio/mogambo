@@ -72,8 +72,7 @@ configurations are refused with code `unsupported`.
 turns the profile about an axis in the sketch plane: `"x"`, `"y"`, or
 `{"origin": [x, y], "direction": [x, y]}` in sketch coordinates. `angle` is
 in degrees, defaults to 360, and may be negative. The profile must lie on
-one side of the axis; it may touch the axis along segments lying on it or
-square to it, but not at a slant (no cone tips or sphere poles yet).
+one side of the axis, and may touch it, making cone tips and sphere poles.
 `operation` and `body` work as for extrusions.
 
 Faces are named after the features and sketch curves that made them, for
@@ -83,7 +82,8 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 
 - `{"op": "measure.mass", "body": "b"}`: volume, area, centroid, inertia.
 - `{"op": "export.stl", "bodies": ["b"], "file": "b.stl", "chord": 0.01}`
-  (`chord` optional): a closed binary STL in millimetres.
+  (`chord` optional): a closed binary STL in millimetres. Spheres, tori and
+  faces ending in a point (cone tips, poles) cannot be meshed yet.
 - `{"op": "export.step", "bodies": ["b"], "file": "b.step"}`: AP214 with
   exact geometry, in millimetres.
 

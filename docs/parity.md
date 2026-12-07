@@ -22,7 +22,7 @@ limits), **planned**.
 | Driven (reference) dimensions, equations, global variables | 2 | planned |
 | Extrude: new, join, cut, intersect | 1 | done |
 | Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |
-| Revolve | 1 | partial: no cone tips or sphere poles on the axis |
+| Revolve | 1 | done |
 | Booleans of planes and cylinders | 1 | partial: square and parallel cases |
 | Booleans of cones, spheres, tori, oblique and freeform surfaces | 1–2 | planned |
 | Sketch on a face, reference planes, axes and points | 2 | planned |
@@ -70,7 +70,7 @@ limits), **planned**.
 | Feature | Stage | Status |
 |---|---|---|
 | STEP export, exact geometry and face names | 1 | done |
-| STL export | 1 | done |
+| STL export | 1 | partial: not yet spheres, tori, cone tips or poles |
 | 3MF export | 1 | planned |
 | STEP import with healing | 2 | planned |
 | IGES import and export | 2 | planned |

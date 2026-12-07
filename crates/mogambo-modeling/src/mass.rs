@@ -267,27 +267,106 @@ fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, Ma
         v_period: surface.v_period(),
         u0,
     };
+    let res = body.tolerance().resolution();
+    // A pole is a point where the surface's `u` is undefined, such as a
+    // cone's tip or a sphere's pole.
+    let is_pole = |p: Point3| {
+        let (u, v) = surface.closest_parameters(p);
+        surface.derivatives(u, v).du.norm() <= res
+    };
     let mut total = Moments::default();
     for &l in f.loops() {
         let coedges = body.loop_(l).coedges();
         let Some(&first) = coedges.first() else {
             continue;
         };
-        let start = body.vertex(body.coedge_start(first)).point();
-        let raw = surface.closest_parameters(start);
-        // Every loop starts near u0 so that all loops of a face share one
-        // unwrapping.
-        let begin = it.uv(start, (u0, raw.1));
-        let mut here = begin;
-        for &c in coedges {
-            here = coedge_moments(body, c, &it, here, &mut total);
+        let poles: Vec<usize> = (0..coedges.len())
+            .filter(|&k| is_pole(body.vertex(body.coedge_start(coedges[k])).point()))
+            .collect();
+        if poles.is_empty() {
+            let start = body.vertex(body.coedge_start(first)).point();
+            let raw = surface.closest_parameters(start);
+            // Every loop starts near u0 so that all loops of a face share
+            // one unwrapping.
+            let begin = it.uv(start, (u0, raw.1));
+            let mut here = begin;
+            for &c in coedges {
+                here = coedge_moments(body, c, &it, here, &mut total);
+            }
+            let closes = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
+            if !(closes(here.0, begin.0) && closes(here.1, begin.1)) {
+                return Err(open());
+            }
+            continue;
         }
-        let closes = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs());
-        if !(closes(here.0, begin.0) && closes(here.1, begin.1)) {
+        // At a pole `u` may jump: the loop's stretch along the pole line has
+        // no extent in `v`, so it adds nothing, wherever it runs. What
+        // matters is where each stretch between poles lies. With one pole,
+        // the loop is one stretch, continuous from pole to pole. With two,
+        // each stretch runs from one pole to the other, and the one running
+        // up `v` lies one turn of `u` or less from the one running down: on
+        // the side the face's orientation puts its region.
+        let n = coedges.len();
+        let mut sections: Vec<Vec<CoedgeId>> = Vec::new();
+        for (i, &p) in poles.iter().enumerate() {
+            let next = poles.get(i + 1).copied().unwrap_or(poles[0] + n);
+            sections.push((p..next).map(|k| coedges[k % n]).collect());
+        }
+        if sections.len() > 2 || it.u_period.is_none() {
             return Err(open());
+        }
+        let start_uv: Vec<(f64, f64)> = sections
+            .iter()
+            .map(|sec| leaving_uv(body, sec[0], surface))
+            .collect();
+        let rise = |sec: &[CoedgeId]| {
+            let a = body.vertex(body.coedge_start(sec[0])).point();
+            let b = body
+                .vertex(body.coedge_end(*sec.last().expect("not empty")))
+                .point();
+            surface.closest_parameters(b).1 - surface.closest_parameters(a).1
+        };
+        let mut refs: Vec<f64> = vec![unwrap(start_uv[0].0, u0, it.u_period)];
+        if sections.len() == 2 {
+            let other = unwrap(start_uv[1].0, refs[0], it.u_period);
+            // Place the second stretch so the one running up is beyond the
+            // one running down, by up to a full turn, in the direction the
+            // face's orientation requires.
+            let up_first = rise(&sections[0]) > 0.0;
+            let want = it.sense * if up_first { -1.0 } else { 1.0 };
+            let mut u1 = other;
+            let gap = |u: f64| (u - refs[0]) * want;
+            while gap(u1) <= 0.0 {
+                u1 += TAU_M * want;
+            }
+            while gap(u1) > TAU_M {
+                u1 -= TAU_M * want;
+            }
+            refs.push(u1);
+        }
+        for (sec, (&u_ref, uv)) in sections.iter().zip(refs.iter().zip(&start_uv)) {
+            let mut here = (u_ref, uv.1);
+            for &c in sec {
+                here = coedge_moments(body, c, &it, here, &mut total);
+            }
         }
     }
     Ok(total)
+}
+
+const TAU_M: f64 = 2.0 * scalar::PI;
+
+/// The parameters of a point just after the start of a coedge, which are
+/// well defined even when the coedge starts at a pole.
+fn leaving_uv(body: &Body, c: CoedgeId, surface: &Surface) -> (f64, f64) {
+    let coedge = body.coedge(c);
+    let edge = body.edge(coedge.edge());
+    let [t0, t1] = edge.interval();
+    let t = match coedge.sense() {
+        Sense::Same => t0 + (t1 - t0) * 1e-6,
+        Sense::Reversed => t1 - (t1 - t0) * 1e-6,
+    };
+    surface.closest_parameters(body.curve(edge.curve()).point(t))
 }
 
 /// Adds the line integral along one coedge and returns the unwrapped

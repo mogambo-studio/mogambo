@@ -96,6 +96,9 @@ pub enum MeshError {
     /// The face's boundary could not be triangulated. Carries the face's
     /// name.
     Triangulation(String),
+    /// The face ends in a point, such as a cone's tip, which cannot be
+    /// meshed yet. Carries the face's name.
+    Pole(String),
 }
 
 impl fmt::Display for MeshError {
@@ -107,6 +110,10 @@ impl fmt::Display for MeshError {
                 "face {face} lies on a sphere or torus, which cannot be meshed yet"
             ),
             Self::Triangulation(face) => write!(f, "face {face} could not be triangulated"),
+            Self::Pole(face) => write!(
+                f,
+                "face {face} ends in a point, such as a cone's tip, which cannot be meshed yet"
+            ),
         }
     }
 }
@@ -197,6 +204,15 @@ fn face_triangles(
             ring
         })
         .collect();
+
+    // A point where the surface's `u` is undefined cannot be unrolled.
+    let res = body.tolerance().resolution();
+    for p in loops.iter().flatten() {
+        let (u, v) = surface.closest_parameters(positions[*p as usize]);
+        if surface.derivatives(u, v).du.norm() <= res {
+            return Err(MeshError::Pole(name()));
+        }
+    }
 
     // Scale of the parameters, so that the plane they span is the surface
     // unrolled.

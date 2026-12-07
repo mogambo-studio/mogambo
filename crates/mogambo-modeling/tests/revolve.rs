@@ -132,9 +132,6 @@ fn a_band_of_a_sphere() {
 
 #[test]
 fn awkward_profiles_are_refused() {
-    // A cone's point on the axis.
-    let cone = polygon(&[[0.0, 0.0], [3.0, 0.0], [0.0, 4.0]]);
-    assert!(matches!(turn(&cone, 360.0), Err(RevolveError::Pole(_))));
     // Both sides of the axis.
     let across = polygon(&[[-1.0, 0.0], [3.0, 0.0], [3.0, 4.0], [-1.0, 4.0]]);
     assert!(matches!(
@@ -197,4 +194,104 @@ fn random_rings_obey_pappus() {
 
 fn scalar_rad(degrees: f64) -> f64 {
     degrees * PI / 180.0
+}
+
+/// A quarter circle from the axis to the axis: a sphere's pole.
+fn quarter_disc(r: f64) -> Sketch {
+    let mut sk = Sketch::new(Tolerance::default());
+    for (id, x, y) in [("o", 0.0, 0.0), ("a", r, 0.0), ("b", 0.0, r)] {
+        sk.add_point(id, x, y).unwrap();
+    }
+    sk.add_line("base", "o", "a").unwrap();
+    sk.add_arc("dome", "o", "a", "b").unwrap();
+    sk.add_line("axis", "b", "o").unwrap();
+    sk
+}
+
+#[test]
+fn cones_with_tips_and_spheres_with_poles() {
+    let (r, h) = (3.0, 4.0);
+    let cone = polygon(&[[0.0, 0.0], [r, 0.0], [0.0, h]]);
+    for degrees in [360.0, 90.0, -270.0] {
+        let body = turn(&cone, degrees).unwrap_or_else(|e| panic!("{degrees}: {e}"));
+        let m = mass_properties(&body).unwrap();
+        let share = degrees.abs() / 360.0;
+        assert!(
+            close(m.volume, PI * r * r * h / 3.0 * share),
+            "{degrees}: {}",
+            m.volume
+        );
+        if degrees == 360.0 {
+            let slant = (r * r + h * h).sqrt();
+            assert!(close(m.area, PI * r * r + PI * r * slant), "{}", m.area);
+            assert!(body.vertex_named("r:pole(s:p2)").is_some());
+        }
+    }
+
+    let rr = 2.5;
+    let dome = turn(&quarter_disc(rr), 360.0).unwrap_or_else(|e| panic!("{e}"));
+    let m = mass_properties(&dome).unwrap();
+    assert!(
+        close(m.volume, 2.0 / 3.0 * PI * rr * rr * rr),
+        "{}",
+        m.volume
+    );
+    assert!(close(m.area, 3.0 * PI * rr * rr), "{}", m.area);
+    let wedge = turn(&quarter_disc(rr), 120.0).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        close(volume(&wedge), 2.0 / 9.0 * PI * rr * rr * rr),
+        "{}",
+        volume(&wedge)
+    );
+
+    // A whole sphere: a half disc against the axis, with two poles.
+    let mut sk = Sketch::new(Tolerance::default());
+    for (id, x, y) in [("o", 0.0, 1.0), ("s", 0.0, 1.0 - rr), ("n", 0.0, 1.0 + rr)] {
+        sk.add_point(id, x, y).unwrap();
+    }
+    sk.add_arc("half", "o", "s", "n").unwrap();
+    sk.add_line("axis", "n", "s").unwrap();
+    for degrees in [360.0, 200.0, -45.0] {
+        let ball = turn(&sk, degrees).unwrap_or_else(|e| panic!("{degrees}: {e}"));
+        let m = mass_properties(&ball).unwrap();
+        let share = degrees.abs() / 360.0;
+        assert!(
+            close(m.volume, 4.0 / 3.0 * PI * rr * rr * rr * share),
+            "{degrees}: {}",
+            m.volume
+        );
+        if degrees == 360.0 {
+            assert!(close(m.area, 4.0 * PI * rr * rr), "{}", m.area);
+            assert!(m.centroid.distance(Point3::new(0.0, 1.0, 0.0)) < 1e-9);
+        }
+    }
+}
+
+/// Random triangles against the axis make cones: Pappus again.
+#[test]
+fn random_cones_obey_pappus() {
+    let mut rng = Rng::new(17);
+    for case in 0..60 {
+        let (r, h) = (rng.uniform(0.1, 30.0), rng.uniform(0.1, 30.0));
+        let y0 = rng.uniform(-10.0, 10.0);
+        let up = rng.uniform(0.0, 1.0) < 0.5;
+        let tip = if up { y0 + h } else { y0 - h };
+        let sk = if up {
+            polygon(&[[0.0, y0], [r, y0], [0.0, tip]])
+        } else {
+            polygon(&[[0.0, y0], [0.0, tip], [r, y0]])
+        };
+        let degrees = if rng.uniform(0.0, 1.0) < 0.5 {
+            360.0
+        } else {
+            rng.uniform(5.0, 355.0)
+        };
+        let body = turn(&sk, degrees).unwrap_or_else(|e| panic!("case {case}: {e}"));
+        let expected = PI * r * r * h / 3.0 * degrees / 360.0;
+        assert!(
+            close(volume(&body), expected),
+            "case {case}: {} vs {expected}",
+            volume(&body)
+        );
+    }
 }

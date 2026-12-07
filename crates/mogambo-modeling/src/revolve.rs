@@ -20,11 +20,10 @@
 //!
 //! # Deliberately not handled yet
 //!
-//! A profile may touch the axis only along segments that lie on it or cross
-//! it square. A slanted line or an arc ending on the axis would make the
-//! point of a cone or the pole of a sphere, where the surface's parameters
-//! are singular; mass properties, meshing and booleans need to treat such
-//! points specially, and that is planned work. Such profiles are refused.
+//! A slanted line or an arc ending on the axis makes the tip of a cone or the
+//! pole of a sphere. A point on the axis where only one swept face meets it
+//! is named `f:pole(k:p)` after its sketch point `p`. Mass properties handle these points; meshing and
+//! booleans do not yet, and say so.
 
 use core::fmt;
 
@@ -446,15 +445,12 @@ impl Builder<'_> {
             }
         }
         if r <= self.tol.resolution() {
-            // On the axis: allowed only where the curves on either side lie
-            // on the axis or cross it square.
-            for k in [before, i] {
-                if !on_axis[k] && !square_to_axis(self, &segments[k]) {
-                    return Err(RevolveError::Pole(segments[k].id().to_owned()));
-                }
-            }
-            if self.full {
-                // Nothing on a full turn ends on the axis.
+            // On the axis. On a full turn a vertex is needed only where a
+            // curved face ends in a point: a cone's tip or a sphere's pole.
+            let pointed = [before, i]
+                .iter()
+                .any(|&k| !on_axis[k] && !square_to_axis(self, &segments[k]));
+            if self.full && !pointed {
                 return Ok(None);
             }
             let mut names = faces_here.clone();
@@ -462,7 +458,15 @@ impl Builder<'_> {
                 names.push(self.start_cap());
                 names.push(self.end_cap());
             }
-            let name = self.b.names().vertex(&names)?;
+            // Where only one swept face meets the axis, its two ends there
+            // would share a name; the sketch point tells them apart.
+            let name = if faces_here.len() >= 2 {
+                self.b.names().vertex(&names)?
+            } else {
+                let point = seg.from_point().expect("an open segment starts at a point");
+                let source = self.b.names().generated(self.sketch, point, &[])?;
+                self.b.names().generated(self.feature, "pole", &[source])?
+            };
             let v = self.b.add_vertex(p, name);
             return Ok(Some(Corner {
                 start: v,
@@ -723,19 +727,21 @@ impl Builder<'_> {
                 } else if (r1 - r0).abs() <= res {
                     Surface::cylinder(&self.tol, self.axis, r0)?
                 } else {
-                    if r0 <= res || r1 <= res {
-                        return Err(RevolveError::Pole(seg.id().to_owned()));
-                    }
-                    // The cone opens towards the end with the larger radius.
+                    // The cone opens towards the end with the larger radius,
+                    // and is placed at the narrower end, so that a tip on the
+                    // axis has radius zero exactly.
                     let up = if (r1 - r0) * (h1 - h0) > 0.0 {
                         1.0
                     } else {
                         -1.0
                     };
-                    let frame = Frame3::new(self.axis.origin() + az * h0, az * up, self.axis.x())
-                        .expect("a frame's axes");
+                    let (r_base, h_base) = if r0 <= r1 { (r0, h0) } else { (r1, h1) };
+                    let r_base = if r_base <= res { 0.0 } else { r_base };
+                    let frame =
+                        Frame3::new(self.axis.origin() + az * h_base, az * up, self.axis.x())
+                            .expect("a frame's axes");
                     let half = scalar::atan2((r1 - r0).abs(), (h1 - h0).abs());
-                    Surface::cone(&self.tol, frame, r0, half)?
+                    Surface::cone(&self.tol, frame, r_base, half)?
                 }
             }
             Segment::Arc {

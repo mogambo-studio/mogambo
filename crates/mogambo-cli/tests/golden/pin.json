@@ -1,0 +1,25 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "section", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "section",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "point", "id": "bottom", "at": [0, -4]},
+       {"kind": "point", "id": "rim", "at": [4, 0]},
+       {"kind": "point", "id": "shoulder", "at": [4, 20]},
+       {"kind": "point", "id": "neck", "at": [2, 24]},
+       {"kind": "point", "id": "tip", "at": [0, 28]},
+       {"kind": "arc", "id": "head", "center": "o", "from": "bottom", "to": "rim"},
+       {"kind": "line", "id": "shank", "from": "rim", "to": "shoulder"},
+       {"kind": "line", "id": "taper", "from": "shoulder", "to": "neck"},
+       {"kind": "line", "id": "point", "from": "neck", "to": "tip"},
+       {"kind": "line", "id": "core", "from": "tip", "to": "bottom"}
+     ]},
+    {"op": "feature.revolve", "id": "pin", "sketch": "section", "axis": "y"},
+    {"op": "measure.mass", "body": "pin"},
+    {"op": "export.step", "bodies": ["pin"], "file": "pin.step"},
+    {"op": "export.stl", "bodies": ["pin"], "file": "pin.stl"}
+  ]
+}

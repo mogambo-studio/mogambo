@@ -1,0 +1,162 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "section"
+    },
+    {
+      "sketch": "section",
+      "degrees_of_freedom": 11,
+      "under_defined": [
+        {
+          "id": "bottom",
+          "free": 2
+        },
+        {
+          "id": "core",
+          "free": 4
+        },
+        {
+          "id": "head",
+          "free": 5
+        },
+        {
+          "id": "neck",
+          "free": 2
+        },
+        {
+          "id": "o",
+          "free": 2
+        },
+        {
+          "id": "point",
+          "free": 4
+        },
+        {
+          "id": "rim",
+          "free": 2
+        },
+        {
+          "id": "shank",
+          "free": 4
+        },
+        {
+          "id": "shoulder",
+          "free": 2
+        },
+        {
+          "id": "taper",
+          "free": 4
+        },
+        {
+          "id": "tip",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "pin",
+      "faces": 4,
+      "edges": 7,
+      "vertices": 5
+    },
+    {
+      "volume": 1273.3922222550639,
+      "area": 715.5828251858916,
+      "centroid": [
+        -1.329535961161618e-16,
+        10.052631578947377,
+        -1.8574746055385524e-18
+      ],
+      "inertia": [
+        [
+          75756.60775757098,
+          -8.237025463097341e-14,
+          1.1656359666582263e-14
+        ],
+        [
+          -8.237025463097341e-14,
+          9543.739602585316,
+          -6.4162073219039385e-15
+        ],
+        [
+          1.1656359666582263e-14,
+          -6.4162073219039385e-15,
+          75756.60775757098
+        ]
+      ]
+    },
+    {
+      "file": "pin.step",
+      "bytes": 5116,
+      "checksum": "60f4ec84908a22b2"
+    }
+  ],
+  "error": {
+    "command": 5,
+    "code": "export_failed",
+    "message": "body \"pin\": face pin:side(section:head) ends in a point, such as a cone's tip, which cannot be meshed yet",
+    "involved": [
+      "pin"
+    ]
+  },
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "section": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "bottom": [
+            0.0,
+            -4.0
+          ],
+          "neck": [
+            2.0,
+            24.0
+          ],
+          "o": [
+            0.0,
+            0.0
+          ],
+          "rim": [
+            4.0,
+            0.0
+          ],
+          "shoulder": [
+            4.0,
+            20.0
+          ],
+          "tip": [
+            0.0,
+            28.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "pin": {
+        "faces": 4,
+        "edges": 7,
+        "vertices": 5
+      }
+    }
+  }
+}

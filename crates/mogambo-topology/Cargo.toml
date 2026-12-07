@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+mogambo-math.workspace = true
+mogambo-geometry.workspace = true
 
 [lints]
 workspace = true

@@ -61,6 +61,10 @@ dependencies = [
 [[package]]
 name = "mogambo-topology"
 version = "0.0.0"
+dependencies = [
+ "mogambo-geometry",
+ "mogambo-math",
+]
 
 [[package]]
 name = "proc-macro2"

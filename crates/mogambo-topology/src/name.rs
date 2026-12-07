@@ -243,6 +243,11 @@ impl NameTable {
         &self.texts[id.0 as usize]
     }
 
+    /// True if `id` was issued by this table.
+    pub(crate) fn contains(&self, id: NameId) -> bool {
+        (id.0 as usize) < self.names.len()
+    }
+
     /// Finds a name by its canonical text, without parsing.
     pub fn lookup(&self, text: &str) -> Option<NameId> {
         self.index.get(text).copied()

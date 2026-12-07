@@ -6,9 +6,20 @@ version = 4
 name = "mogambo-cli"
 version = "0.0.0"
 dependencies = [
+ "mogambo-document",
  "mogambo-engine",
  "mogambo-json",
  "mogambo-math",
+]
+
+[[package]]
+name = "mogambo-document"
+version = "0.0.0"
+dependencies = [
+ "mogambo-engine",
+ "mogambo-json",
+ "mogambo-math",
+ "mogambo-testkit",
 ]
 
 [[package]]

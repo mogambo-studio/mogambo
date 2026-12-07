@@ -12,6 +12,7 @@ name = "mogambo"
 path = "src/main.rs"
 
 [dependencies]
+mogambo-document.workspace = true
 mogambo-engine.workspace = true
 mogambo-math.workspace = true
 mogambo-json.workspace = true

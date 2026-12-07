@@ -85,7 +85,7 @@ limits), **planned**.
 
 | Feature | Stage | Status |
 |---|---|---|
-| Text document format suited to version control | 1 | decided (record 0010) |
+| Text document format suited to version control | 1 | partial: parameters, sketches, extrude, revolve, expectations, formatter; writing documents from engine state comes with the application |
 | History, branching and merging of designs | 5 | planned |
 | Revisions, release states, part numbers | 5 | planned |
 | Comments and review | 5 | planned |

@@ -1,0 +1,976 @@
+//! Building a document: evaluating its parameters, turning its sketches and
+//! features into engine commands, and checking its expectations.
+
+use std::collections::BTreeMap;
+
+use mogambo_engine::{
+    AxisSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot, Engine,
+    EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PlaneSpec,
+};
+use mogambo_json::Value;
+use mogambo_math::{LengthUnit, scalar};
+
+use crate::syntax::{
+    Document, Expect, Expr, Feature, ItemKind, Plane, Pos, Sketch, SketchStmt, parse,
+};
+
+/// Why a document did not build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildError {
+    /// Where in the document.
+    pub pos: Pos,
+    /// Stable machine-readable category: the engine's error codes, plus
+    /// `syntax` and `invalid_document`.
+    pub code: String,
+    /// What went wrong.
+    pub message: String,
+    /// What would fix it, when known.
+    pub hint: Option<String>,
+    /// Identifiers concerned.
+    pub involved: Vec<String>,
+}
+
+/// One expectation and how the result measured up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpectationResult {
+    /// Where it is in the document.
+    pub pos: Pos,
+    /// Its identifier, if it has one.
+    pub id: Option<String>,
+    /// What was measured.
+    pub measure: String,
+    /// On which body.
+    pub body: String,
+    /// The value expected, in document units.
+    pub expected: f64,
+    /// The value measured, or `None` if it could not be measured.
+    pub actual: Option<f64>,
+    /// The largest difference allowed.
+    pub allowed: f64,
+    /// True if met.
+    pub met: bool,
+}
+
+/// The result of building a document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildReport {
+    /// The failure that stopped the build, if any.
+    pub error: Option<BuildError>,
+    /// Every expectation, in document order, if the build got that far.
+    pub expectations: Vec<ExpectationResult>,
+    /// The model as built.
+    pub document: Option<DocumentSnapshot>,
+    /// Files exported, by name.
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl BuildReport {
+    /// True if the document built and every expectation was met.
+    pub fn is_ok(&self) -> bool {
+        self.error.is_none() && self.expectations.iter().all(|e| e.met)
+    }
+
+    /// The report as JSON.
+    pub fn to_json(&self) -> Value {
+        let pos = |p: Pos| {
+            Value::object([
+                ("line", Value::from(p.line)),
+                ("column", Value::from(p.column)),
+            ])
+        };
+        let mut pairs: Vec<(&str, Value)> = vec![("ok", self.is_ok().into())];
+        if let Some(e) = &self.error {
+            let mut err = vec![
+                ("at", pos(e.pos)),
+                ("code", Value::from(e.code.as_str())),
+                ("message", Value::from(e.message.as_str())),
+            ];
+            if let Some(h) = &e.hint {
+                err.push(("hint", Value::from(h.as_str())));
+            }
+            if !e.involved.is_empty() {
+                err.push(("involved", Value::from(e.involved.clone())));
+            }
+            pairs.push(("error", Value::object(err)));
+        }
+        pairs.push((
+            "expectations",
+            Value::Array(
+                self.expectations
+                    .iter()
+                    .map(|x| {
+                        let mut p = vec![("at", pos(x.pos))];
+                        if let Some(id) = &x.id {
+                            p.push(("id", Value::from(id.as_str())));
+                        }
+                        p.push(("measure", Value::from(x.measure.as_str())));
+                        p.push(("body", Value::from(x.body.as_str())));
+                        p.push(("expected", Value::from(x.expected)));
+                        p.push(("actual", x.actual.map_or(Value::Null, Value::from)));
+                        p.push(("allowed", Value::from(x.allowed)));
+                        p.push(("met", Value::from(x.met)));
+                        Value::object(p)
+                    })
+                    .collect(),
+            ),
+        ));
+        if let Some(d) = &self.document {
+            pairs.push(("document", d.to_json()));
+        }
+        Value::object(pairs)
+    }
+}
+
+/// Builds a document from its text.
+pub fn build(source: &str) -> BuildReport {
+    build_exporting(source, &[])
+}
+
+/// Builds a document, then runs extra commands on the result, such as
+/// exports.
+pub fn build_exporting(source: &str, after: &[Command]) -> BuildReport {
+    let mut report = BuildReport {
+        error: None,
+        expectations: Vec::new(),
+        document: None,
+        files: BTreeMap::new(),
+    };
+    let doc = match parse(source) {
+        Ok(d) => d,
+        Err(e) => {
+            report.error = Some(BuildError {
+                pos: e.pos,
+                code: String::from("syntax"),
+                message: e.message,
+                hint: None,
+                involved: Vec::new(),
+            });
+            return report;
+        }
+    };
+    let mut b = match Builder::new(&doc) {
+        Ok(b) => b,
+        Err(e) => {
+            report.error = Some(e);
+            return report;
+        }
+    };
+    let result = b.run(&doc, after);
+    report.document = Some(b.engine.snapshot());
+    report.files = b.engine.files().clone();
+    match result {
+        Ok(expectations) => report.expectations = expectations,
+        Err(e) => report.error = Some(e),
+    }
+    report
+}
+
+/// A dimension: powers of length and of angle. Pure numbers written
+/// without a unit are "bare" and take their meaning from their context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dim {
+    Bare,
+    Known { length: i8, angle: i8 },
+}
+
+const NONE: Dim = Dim::Known {
+    length: 0,
+    angle: 0,
+};
+const LENGTH: Dim = Dim::Known {
+    length: 1,
+    angle: 0,
+};
+const ANGLE: Dim = Dim::Known {
+    length: 0,
+    angle: 1,
+};
+
+fn dim_name(d: Dim) -> String {
+    match d {
+        Dim::Bare => String::from("a plain number"),
+        Dim::Known {
+            length: 0,
+            angle: 0,
+        } => String::from("a plain number"),
+        Dim::Known {
+            length: 1,
+            angle: 0,
+        } => String::from("a length"),
+        Dim::Known {
+            length: 2,
+            angle: 0,
+        } => String::from("an area"),
+        Dim::Known {
+            length: 3,
+            angle: 0,
+        } => String::from("a volume"),
+        Dim::Known {
+            length: 0,
+            angle: 1,
+        } => String::from("an angle"),
+        Dim::Known { length, angle } => format!("length^{length} angle^{angle}"),
+    }
+}
+
+/// A value: a number in document units (lengths) or degrees (angles).
+#[derive(Debug, Clone, Copy)]
+struct Q {
+    v: f64,
+    dim: Dim,
+}
+
+struct Builder {
+    engine: Engine,
+    /// One document unit in millimetres.
+    unit_mm: f64,
+    params: BTreeMap<String, Q>,
+}
+
+fn err(pos: Pos, code: &str, message: impl Into<String>) -> BuildError {
+    BuildError {
+        pos,
+        code: code.to_owned(),
+        message: message.into(),
+        hint: None,
+        involved: Vec::new(),
+    }
+}
+
+fn invalid(pos: Pos, message: impl Into<String>) -> BuildError {
+    err(pos, "invalid_document", message)
+}
+
+type R<T> = Result<T, BuildError>;
+
+impl Builder {
+    fn new(doc: &Document) -> R<Self> {
+        let at = Pos { line: 1, column: 1 };
+        if doc.version != 0 {
+            return Err(err(
+                at,
+                "unsupported_version",
+                format!(
+                    "format version {} is not supported; this engine reads version 0",
+                    doc.version
+                ),
+            ));
+        }
+        if doc.kernel != 1 {
+            return Err(err(
+                at,
+                "unsupported_version",
+                format!(
+                    "kernel version {} is not supported; this engine has kernel 1",
+                    doc.kernel
+                ),
+            ));
+        }
+        let unit = LengthUnit::from_symbol(&doc.units).ok_or_else(|| {
+            let mut e = invalid(at, format!("\"{}\" is not a length unit", doc.units));
+            e.hint = Some(String::from("use one of um, mm, cm, m, in, ft"));
+            e
+        })?;
+        Ok(Self {
+            engine: Engine::with_unit(unit),
+            unit_mm: unit.millimetres(),
+            params: BTreeMap::new(),
+        })
+    }
+
+    fn run(&mut self, doc: &Document, after: &[Command]) -> R<Vec<ExpectationResult>> {
+        let mut expects = Vec::new();
+        for item in &doc.items {
+            match &item.kind {
+                ItemKind::Param { name, value } => {
+                    if self.params.contains_key(name) {
+                        return Err(invalid(
+                            item.pos,
+                            format!("parameter `{name}` is defined twice"),
+                        ));
+                    }
+                    let q = self.eval(value, item.pos)?;
+                    self.params.insert(name.clone(), q);
+                }
+                ItemKind::Sketch(s) => self.sketch(s, item.pos)?,
+                ItemKind::Feature(f) => self.feature(f, item.pos)?,
+                ItemKind::Expect(e) => expects.push((e.clone(), item.pos)),
+            }
+        }
+        let mut results = Vec::new();
+        for (e, pos) in &expects {
+            results.push(self.check(e, *pos)?);
+        }
+        for c in after {
+            self.exec(c, Pos::default())?;
+        }
+        Ok(results)
+    }
+
+    fn exec(&mut self, c: &Command, pos: Pos) -> R<Outcome> {
+        self.engine
+            .execute(c)
+            .map_err(|e: CommandError| BuildError {
+                pos,
+                code: e.code.as_str().to_owned(),
+                message: e.message,
+                hint: e.hint,
+                involved: e.involved,
+            })
+    }
+
+    // Expressions.
+
+    fn eval(&self, e: &Expr, pos: Pos) -> R<Q> {
+        match e {
+            Expr::Number { text, unit } => {
+                let digits: String = text.chars().filter(|&c| c != '_').collect();
+                let v: f64 = digits
+                    .parse()
+                    .map_err(|_| invalid(pos, format!("`{text}` is not a number")))?;
+                if !v.is_finite() {
+                    return Err(invalid(pos, format!("`{text}` is too large")));
+                }
+                match unit {
+                    None => Ok(Q { v, dim: Dim::Bare }),
+                    Some(u) => {
+                        let (factor, dim) = self.unit(u);
+                        Ok(Q { v: v * factor, dim })
+                    }
+                }
+            }
+            Expr::Name(n) => self.params.get(n).copied().ok_or_else(|| {
+                let mut e = invalid(pos, format!("no parameter is named `{n}`"));
+                e.hint = Some(String::from("define it with `param` before it is used"));
+                e
+            }),
+            Expr::Paren(x) => self.eval(x, pos),
+            Expr::Neg(x) => {
+                let q = self.eval(x, pos)?;
+                Ok(Q {
+                    v: -q.v,
+                    dim: q.dim,
+                })
+            }
+            Expr::Binary { op, left, right } => {
+                let (a, b) = (self.eval(left, pos)?, self.eval(right, pos)?);
+                let v = match op {
+                    '+' => a.v + b.v,
+                    '-' => a.v - b.v,
+                    '*' => a.v * b.v,
+                    _ => {
+                        if b.v == 0.0 {
+                            return Err(invalid(pos, "division by zero"));
+                        }
+                        a.v / b.v
+                    }
+                };
+                let dim = match op {
+                    '+' | '-' => match (a.dim, b.dim) {
+                        (Dim::Bare, d) | (d, Dim::Bare) => d,
+                        (x, y) if x == y => x,
+                        (x, y) => {
+                            return Err(invalid(
+                                pos,
+                                format!("cannot add {} and {}", dim_name(x), dim_name(y)),
+                            ));
+                        }
+                    },
+                    _ => {
+                        let sign = if *op == '*' { 1 } else { -1 };
+                        match (a.dim, b.dim) {
+                            (Dim::Bare, Dim::Bare) => Dim::Bare,
+                            (x, y) => {
+                                let (
+                                    Dim::Known {
+                                        length: la,
+                                        angle: aa,
+                                    },
+                                    Dim::Known {
+                                        length: lb,
+                                        angle: ab,
+                                    },
+                                ) = (known(x), known(y))
+                                else {
+                                    unreachable!()
+                                };
+                                Dim::Known {
+                                    length: la + sign * lb,
+                                    angle: aa + sign * ab,
+                                }
+                            }
+                        }
+                    }
+                };
+                if !v.is_finite() {
+                    return Err(invalid(pos, "the value is too large"));
+                }
+                Ok(Q { v, dim })
+            }
+            Expr::Call { name, args } => self.call(name, args, pos),
+        }
+    }
+
+    /// The factor to document units and the dimension of a unit.
+    fn unit(&self, u: &str) -> (f64, Dim) {
+        let length = |s: &str| LengthUnit::from_symbol(s).map(|l| l.millimetres() / self.unit_mm);
+        if u == "deg" {
+            return (1.0, ANGLE);
+        }
+        if u == "rad" {
+            return (180.0 / scalar::PI, ANGLE);
+        }
+        if let Some(f) = length(u) {
+            return (f, LENGTH);
+        }
+        let (base, power) = u.split_at(u.len() - 1);
+        let p: i8 = power.parse().unwrap_or(1);
+        let f = length(base).unwrap_or(1.0);
+        let mut factor = 1.0;
+        for _ in 0..p {
+            factor *= f;
+        }
+        (
+            factor,
+            Dim::Known {
+                length: p,
+                angle: 0,
+            },
+        )
+    }
+
+    fn call(&self, name: &str, args: &[Expr], pos: Pos) -> R<Q> {
+        let values: Vec<Q> = args.iter().map(|a| self.eval(a, pos)).collect::<R<_>>()?;
+        let arity = |n: usize| {
+            if values.len() == n {
+                Ok(())
+            } else {
+                Err(invalid(
+                    pos,
+                    format!("`{name}` takes {n} argument(s), not {}", values.len()),
+                ))
+            }
+        };
+        match name {
+            "sqrt" => {
+                arity(1)?;
+                let q = values[0];
+                if q.v < 0.0 {
+                    return Err(invalid(pos, "square root of a negative value"));
+                }
+                let dim = match q.dim {
+                    Dim::Bare => Dim::Bare,
+                    Dim::Known { length, angle } if length % 2 == 0 && angle % 2 == 0 => {
+                        Dim::Known {
+                            length: length / 2,
+                            angle: angle / 2,
+                        }
+                    }
+                    d => return Err(invalid(pos, format!("no square root of {}", dim_name(d)))),
+                };
+                Ok(Q {
+                    v: scalar::sqrt(q.v),
+                    dim,
+                })
+            }
+            "abs" => {
+                arity(1)?;
+                Ok(Q {
+                    v: values[0].v.abs(),
+                    dim: values[0].dim,
+                })
+            }
+            "min" | "max" => {
+                if values.is_empty() {
+                    return Err(invalid(
+                        pos,
+                        format!("`{name}` needs at least one argument"),
+                    ));
+                }
+                let mut dim = Dim::Bare;
+                for q in &values {
+                    dim = match (dim, q.dim) {
+                        (Dim::Bare, d) | (d, Dim::Bare) => d,
+                        (x, y) if x == y => x,
+                        (x, y) => {
+                            return Err(invalid(
+                                pos,
+                                format!("`{name}` of {} and {}", dim_name(x), dim_name(y)),
+                            ));
+                        }
+                    };
+                }
+                let pick = values
+                    .iter()
+                    .map(|q| q.v)
+                    .reduce(|a, b| if (name == "min") == (b < a) { b } else { a });
+                Ok(Q {
+                    v: pick.expect("not empty"),
+                    dim,
+                })
+            }
+            "sin" | "cos" => {
+                arity(1)?;
+                let q = values[0];
+                if !matches!(q.dim, Dim::Bare) && q.dim != ANGLE {
+                    return Err(invalid(
+                        pos,
+                        format!("`{name}` takes an angle, not {}", dim_name(q.dim)),
+                    ));
+                }
+                let (s, c) = scalar::sin_cos_deg(q.v);
+                Ok(Q {
+                    v: if name == "sin" { s } else { c },
+                    dim: NONE,
+                })
+            }
+            _ => Err(invalid(
+                pos,
+                format!("no function is called `{name}`; use sqrt, abs, min, max, sin or cos"),
+            )),
+        }
+    }
+
+    fn length(&self, e: &Expr, pos: Pos) -> R<f64> {
+        self.as_dim(e, pos, LENGTH)
+    }
+
+    fn angle(&self, e: &Expr, pos: Pos) -> R<f64> {
+        self.as_dim(e, pos, ANGLE)
+    }
+
+    fn as_dim(&self, e: &Expr, pos: Pos, want: Dim) -> R<f64> {
+        let q = self.eval(e, pos)?;
+        if q.dim == want || q.dim == Dim::Bare {
+            Ok(q.v)
+        } else {
+            Err(invalid(
+                pos,
+                format!(
+                    "expected {}, but this is {}",
+                    dim_name(want),
+                    dim_name(q.dim)
+                ),
+            ))
+        }
+    }
+
+    // Sketches.
+
+    fn sketch(&mut self, s: &Sketch, pos: Pos) -> R<()> {
+        let plane = match &s.plane {
+            Plane::Named(n) => PlaneSpec::Named(match n.as_str() {
+                "xy" => NamedPlane::Xy,
+                "yz" => NamedPlane::Yz,
+                "zx" => NamedPlane::Zx,
+                _ => {
+                    return Err(invalid(
+                        pos,
+                        format!("`{n}` is not a plane; use xy, yz, zx or plane(...)"),
+                    ));
+                }
+            }),
+            Plane::Frame { origin, normal, x } => {
+                let three = |b: &Self, v: &[Expr; 3], length: bool| -> R<[f64; 3]> {
+                    let mut out = [0.0; 3];
+                    for (o, e) in out.iter_mut().zip(v) {
+                        *o = if length {
+                            b.length(e, pos)?
+                        } else {
+                            b.as_dim(e, pos, NONE)?
+                        };
+                    }
+                    Ok(out)
+                };
+                PlaneSpec::Frame {
+                    origin: three(self, origin, true)?,
+                    normal: three(self, normal, false)?,
+                    x_axis: three(self, x, false)?,
+                }
+            }
+        };
+        self.exec(
+            &Command::SketchCreate {
+                id: s.id.clone(),
+                plane,
+            },
+            pos,
+        )?;
+        let mut entities = Vec::new();
+        let mut constraints = Vec::new();
+        for l in &s.lines {
+            let p = l.pos;
+            match &l.stmt {
+                SketchStmt::Point { id, at } => entities.push(EntitySpec::Point {
+                    id: id.clone(),
+                    at: [self.length(&at[0], p)?, self.length(&at[1], p)?],
+                }),
+                SketchStmt::Line { id, from, to } => entities.push(EntitySpec::Line {
+                    id: id.clone(),
+                    from: from.clone(),
+                    to: to.clone(),
+                }),
+                SketchStmt::Circle {
+                    id,
+                    centre,
+                    diameter,
+                    size,
+                } => {
+                    let v = self.length(size, p)?;
+                    entities.push(EntitySpec::Circle {
+                        id: id.clone(),
+                        center: centre.clone(),
+                        radius: if *diameter { v / 2.0 } else { v },
+                    });
+                }
+                SketchStmt::Arc {
+                    id,
+                    centre,
+                    from,
+                    to,
+                } => entities.push(EntitySpec::Arc {
+                    id: id.clone(),
+                    center: centre.clone(),
+                    from: from.clone(),
+                    to: to.clone(),
+                }),
+                SketchStmt::Constraint {
+                    id,
+                    kind,
+                    refs,
+                    at,
+                    about,
+                    value,
+                } => constraints.push(ConstraintSpec {
+                    id: id.clone(),
+                    kind: self.constraint(kind, refs, at, about, value, p)?,
+                }),
+            }
+        }
+        self.exec(
+            &Command::SketchAdd {
+                sketch: s.id.clone(),
+                entities,
+                constraints,
+            },
+            pos,
+        )?;
+        Ok(())
+    }
+
+    fn constraint(
+        &self,
+        kind: &str,
+        refs: &[String],
+        at: &Option<[Expr; 2]>,
+        about: &Option<String>,
+        value: &Option<Expr>,
+        pos: Pos,
+    ) -> R<ConstraintKind> {
+        let want = |n: usize, valued: bool| -> R<()> {
+            if refs.len() != n {
+                return Err(invalid(
+                    pos,
+                    format!("`{kind}` takes {n} name(s), not {}", refs.len()),
+                ));
+            }
+            if valued != value.is_some() {
+                return Err(invalid(
+                    pos,
+                    if valued {
+                        format!("`{kind}` needs a value: `{kind} ... = value`")
+                    } else {
+                        format!("`{kind}` takes no value")
+                    },
+                ));
+            }
+            Ok(())
+        };
+        let r = |i: usize| refs[i].clone();
+        let len = |b: &Self| b.length(value.as_ref().expect("checked"), pos);
+        Ok(match kind {
+            "fixed" => {
+                want(1, false)?;
+                let at = at
+                    .as_ref()
+                    .ok_or_else(|| invalid(pos, "`fixed` needs `at (x, y)`"))?;
+                ConstraintKind::Fixed {
+                    point: r(0),
+                    at: [self.length(&at[0], pos)?, self.length(&at[1], pos)?],
+                }
+            }
+            "coincident" => {
+                want(2, false)?;
+                ConstraintKind::Coincident { a: r(0), b: r(1) }
+            }
+            "horizontal" => {
+                want(1, false)?;
+                ConstraintKind::Horizontal { line: r(0) }
+            }
+            "vertical" => {
+                want(1, false)?;
+                ConstraintKind::Vertical { line: r(0) }
+            }
+            "parallel" => {
+                want(2, false)?;
+                ConstraintKind::Parallel { a: r(0), b: r(1) }
+            }
+            "perpendicular" => {
+                want(2, false)?;
+                ConstraintKind::Perpendicular { a: r(0), b: r(1) }
+            }
+            "equal_length" => {
+                want(2, false)?;
+                ConstraintKind::EqualLength { a: r(0), b: r(1) }
+            }
+            "equal_radius" => {
+                want(2, false)?;
+                ConstraintKind::EqualRadius { a: r(0), b: r(1) }
+            }
+            "point_on_line" => {
+                want(2, false)?;
+                ConstraintKind::PointOnLine {
+                    point: r(0),
+                    line: r(1),
+                }
+            }
+            "point_on_circle" => {
+                want(2, false)?;
+                ConstraintKind::PointOnCircle {
+                    point: r(0),
+                    curve: r(1),
+                }
+            }
+            "midpoint" => {
+                want(2, false)?;
+                ConstraintKind::Midpoint {
+                    point: r(0),
+                    line: r(1),
+                }
+            }
+            "symmetric" => {
+                want(2, false)?;
+                let about = about
+                    .clone()
+                    .ok_or_else(|| invalid(pos, "`symmetric` needs `about line`"))?;
+                ConstraintKind::Symmetric {
+                    a: r(0),
+                    b: r(1),
+                    about,
+                }
+            }
+            "tangent" => {
+                want(2, false)?;
+                ConstraintKind::Tangent {
+                    line: r(0),
+                    curve: r(1),
+                }
+            }
+            "distance" => {
+                want(2, true)?;
+                ConstraintKind::Distance {
+                    a: r(0),
+                    b: r(1),
+                    value: len(self)?,
+                }
+            }
+            "point_line_distance" => {
+                want(2, true)?;
+                ConstraintKind::PointLineDistance {
+                    point: r(0),
+                    line: r(1),
+                    value: len(self)?,
+                }
+            }
+            "radius" => {
+                want(1, true)?;
+                ConstraintKind::Radius {
+                    curve: r(0),
+                    value: len(self)?,
+                }
+            }
+            "diameter" => {
+                want(1, true)?;
+                ConstraintKind::Diameter {
+                    curve: r(0),
+                    value: len(self)?,
+                }
+            }
+            "angle" => {
+                want(2, true)?;
+                ConstraintKind::Angle {
+                    a: r(0),
+                    b: r(1),
+                    degrees: self.angle(value.as_ref().expect("checked"), pos)?,
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    pos,
+                    format!("`{kind}` is not a constraint or a sketch entity"),
+                ));
+            }
+        })
+    }
+
+    // Features.
+
+    fn feature(&mut self, f: &Feature, pos: Pos) -> R<()> {
+        let mut args: BTreeMap<&str, (&Expr, Pos)> = BTreeMap::new();
+        for a in &f.args {
+            if args.insert(a.name.as_str(), (&a.value, a.pos)).is_some() {
+                return Err(invalid(
+                    a.pos,
+                    format!("argument `{}` is given twice", a.name),
+                ));
+            }
+        }
+        let allowed: &[&str] = match f.op.as_str() {
+            "extrude" => &["sketch", "distance", "operation", "body"],
+            _ => &["sketch", "axis", "angle", "operation", "body"],
+        };
+        for a in &f.args {
+            if !allowed.contains(&a.name.as_str()) {
+                return Err(invalid(
+                    a.pos,
+                    format!(
+                        "`{}` has no argument `{}`; it takes {}",
+                        f.op,
+                        a.name,
+                        allowed.join(", ")
+                    ),
+                ));
+            }
+        }
+        let word = |name: &str| -> R<Option<(String, Pos)>> {
+            match args.get(name) {
+                None => Ok(None),
+                Some((Expr::Name(n), p)) => Ok(Some((n.clone(), *p))),
+                Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
+            }
+        };
+        let required = |name: &str| -> R<(&Expr, Pos)> {
+            args.get(name)
+                .copied()
+                .ok_or_else(|| invalid(pos, format!("`{}` needs `{name} = ...`", f.op)))
+        };
+        let (sketch, _) = word("sketch")?
+            .ok_or_else(|| invalid(pos, format!("`{}` needs `sketch = ...`", f.op)))?;
+        let operation = match word("operation")? {
+            None => Operation::New,
+            Some((w, p)) => match w.as_str() {
+                "new" => Operation::New,
+                "join" => Operation::Join,
+                "cut" => Operation::Cut,
+                "intersect" => Operation::Intersect,
+                _ => return Err(invalid(p, "`operation` is new, join, cut or intersect")),
+            },
+        };
+        let body = word("body")?.map(|(b, _)| b);
+        let command = if f.op == "extrude" {
+            let (d, p) = required("distance")?;
+            Command::FeatureExtrude {
+                id: f.id.clone(),
+                sketch,
+                distance: self.length(d, p)?,
+                operation,
+                body,
+            }
+        } else {
+            let (axis, p) = required("axis")?;
+            let axis = match axis {
+                Expr::Name(n) if n == "x" => AxisSpec::Named(NamedAxis::X),
+                Expr::Name(n) if n == "y" => AxisSpec::Named(NamedAxis::Y),
+                Expr::Call { name, args: a } if name == "line" && a.len() == 4 => AxisSpec::Line {
+                    origin: [self.length(&a[0], p)?, self.length(&a[1], p)?],
+                    direction: [self.as_dim(&a[2], p, NONE)?, self.as_dim(&a[3], p, NONE)?],
+                },
+                _ => return Err(invalid(p, "`axis` is x, y, or line(x, y, dx, dy)")),
+            };
+            let angle = match args.get("angle") {
+                Some((e, p)) => self.angle(e, *p)?,
+                None => 360.0,
+            };
+            Command::FeatureRevolve {
+                id: f.id.clone(),
+                sketch,
+                axis,
+                angle,
+                operation,
+                body,
+            }
+        };
+        self.exec(&command, pos)?;
+        Ok(())
+    }
+
+    // Expectations.
+
+    fn check(&mut self, e: &Expect, pos: Pos) -> R<ExpectationResult> {
+        let (want_dim, relative_default) = match e.measure.as_str() {
+            "volume" => (
+                Dim::Known {
+                    length: 3,
+                    angle: 0,
+                },
+                1e-9,
+            ),
+            "area" => (
+                Dim::Known {
+                    length: 2,
+                    angle: 0,
+                },
+                1e-9,
+            ),
+            "faces" => (NONE, 0.0),
+            other => {
+                return Err(invalid(
+                    pos,
+                    format!("cannot expect `{other}`; use volume, area or faces"),
+                ));
+            }
+        };
+        let expected = self.as_dim(&e.value, pos, want_dim)?;
+        let allowed = match &e.within {
+            None => relative_default * expected.abs(),
+            Some(t) if t.percent => {
+                self.as_dim(&t.amount, pos, NONE)?.abs() / 100.0 * expected.abs()
+            }
+            Some(t) => self.as_dim(&t.amount, pos, want_dim)?.abs(),
+        };
+        let actual = match e.measure.as_str() {
+            "faces" => self
+                .engine
+                .snapshot()
+                .bodies
+                .get(&e.body)
+                .map(|b| b.faces as f64),
+            _ => match self.engine.execute(&Command::MeasureMass {
+                body: e.body.clone(),
+            }) {
+                Ok(Outcome::Mass { volume, area, .. }) => {
+                    Some(if e.measure == "volume" { volume } else { area })
+                }
+                _ => None,
+            },
+        };
+        let met = actual.is_some_and(|a| (a - expected).abs() <= allowed);
+        Ok(ExpectationResult {
+            pos,
+            id: e.id.clone(),
+            measure: e.measure.clone(),
+            body: e.body.clone(),
+            expected,
+            actual,
+            allowed,
+            met,
+        })
+    }
+}
+
+fn known(d: Dim) -> Dim {
+    match d {
+        Dim::Bare => NONE,
+        k => k,
+    }
+}

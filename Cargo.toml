@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 mogambo-math = { path = "crates/mogambo-math" }
+mogambo-document = { path = "crates/mogambo-document" }
 mogambo-engine = { path = "crates/mogambo-engine" }
 mogambo-exchange = { path = "crates/mogambo-exchange" }
 mogambo-geometry = { path = "crates/mogambo-geometry" }

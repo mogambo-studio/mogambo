@@ -1,0 +1,185 @@
+# The Mogambo document format, version 0
+
+A Mogambo document is the source of a model: text, UTF-8 with LF line
+endings, in the file extension `.mog`. Record 0010 explains why it is a small
+declarative language; this page specifies it. `examples/` holds complete
+documents, each of which builds and meets its expectations in the tests.
+
+Opening a document never runs code: there are no loops, no functions of your
+own and no input or output. Building it evaluates the parameters, makes the
+sketches and features in order through the engine's commands, and checks the
+expectations.
+
+```
+mogambo 0
+units mm
+kernel 1
+
+param width = 60 mm
+param bore = 8.5 mm  # clearance for M8
+
+sketch plate on xy {
+  point p1 at (0, 0)
+  point p2 at (width, 0)
+  ...
+  width: distance p1 p2 = width
+}
+
+extrude body {
+  sketch = plate
+  distance = 6 mm
+}
+
+expect volume(body) = 14_116.8 mm3 within 0.01 %
+```
+
+## Lines and comments
+
+Every statement ends at the end of its line. `#` starts a comment, which
+runs to the end of the line. A comment on its own line belongs to the
+statement after it; a comment after a statement belongs to that statement.
+Both survive formatting.
+
+## Header
+
+```
+mogambo 0
+units <unit>
+kernel 1
+```
+
+`mogambo` gives the format version, `units` the unit every bare length is
+in (`um`, `mm`, `cm`, `m`, `in` or `ft`), and `kernel` the version of the
+modelling behaviour (record 0010). Version 0 of the format and kernel 1 are
+the only ones so far.
+
+## Names
+
+Names are ASCII letters, digits and `_`, starting with a letter or `_`.
+Every parameter, sketch, feature, sketch entity and named constraint has
+one, and they are its identity: changing a name is changing the model.
+
+## Parameters
+
+```
+param <name> = <expression>
+```
+
+A parameter may use parameters defined above it. Defining one twice is an
+error.
+
+## Expressions
+
+Numbers are written as in most languages, with `_` allowed between digits
+(`29_160.86`, `1e-3`), and are converted to the nearest 64-bit value, so a
+number means exactly what is written. A number may carry a unit:
+
+| Kind | Units |
+|---|---|
+| length | `um`, `mm`, `cm`, `m`, `in`, `ft` |
+| area | `mm2`, `cm2`, `m2`, `in2` |
+| volume | `mm3`, `cm3`, `m3`, `in3` |
+| angle | `deg`, `rad` |
+
+Expressions combine numbers and parameters with `+`, `-`, `*`, `/`,
+parentheses and the functions `sqrt`, `abs`, `min`, `max`, `sin` and `cos`
+(of angles, in degrees). Every value has a dimension, and an expression that
+mixes dimensions wrongly, such as a length plus an angle, is an error before
+anything is built. A number written without a unit takes its meaning from
+its context: added to a length it is a length in the document's unit; where
+a length is expected it is one; where an angle is expected it is degrees.
+
+## Sketches
+
+```
+sketch <name> on <plane> {
+  <entity or constraint>
+  ...
+}
+```
+
+The plane is `xy`, `yz`, `zx`, or
+`plane(origin: (x, y, z), normal: (x, y, z), x: (x, y, z))`, whose sketch
+X axis points along `x`. Entities:
+
+```
+point <name> at (<x>, <y>)
+line <name> from <point> to <point>
+circle <name> centre <point> radius <length>
+circle <name> centre <point> diameter <length>
+arc <name> centre <point> from <point> to <point>     # anticlockwise
+```
+
+Constraints are a kind followed by the names they bind, optionally named
+with `<name>:` in front; give a name to any dimension that other things
+will refer to.
+
+```
+fixed <point> at (<x>, <y>)
+coincident <a> <b>               horizontal <line>        vertical <line>
+parallel <a> <b>                 perpendicular <a> <b>    equal_length <a> <b>
+equal_radius <a> <b>             point_on_line <p> <line> point_on_circle <p> <curve>
+midpoint <p> <line>              tangent <line> <curve>   symmetric <a> <b> about <line>
+distance <a> <b> = <length>      point_line_distance <p> <line> = <length>
+radius <curve> = <length>        diameter <curve> = <length>
+angle <a> <b> = <angle>
+```
+
+## Features
+
+```
+extrude <name> {
+  sketch = <sketch>
+  distance = <length>
+  operation = new | join | cut | intersect     # optional, new by default
+  body = <body>                                # for join, cut and intersect
+}
+
+revolve <name> {
+  sketch = <sketch>
+  axis = x | y | line(<x>, <y>, <dx>, <dy>)
+  angle = <angle>                              # optional, 360 deg by default
+  operation = ...                              # as for extrude
+  body = <body>
+}
+```
+
+A new body takes the feature's name; `join`, `cut` and `intersect` change
+the body named, which keeps its name. Arguments may come in any order; the
+canonical form keeps the order written.
+
+## Expectations
+
+```
+expect [<name>:] volume(<body>) = <volume> [within <tolerance>]
+expect [<name>:] area(<body>) = <area> [within <tolerance>]
+expect [<name>:] faces(<body>) = <count>
+```
+
+A tolerance is an amount of the same kind (`within 0.5 mm3`) or a
+percentage of the expected value (`within 0.1 %`). Without one, volume and
+area must match to a part in a billion and face counts exactly. Every
+expectation is checked on every build, and the build reports each one with
+the value measured.
+
+## Canonical form
+
+`mogambo fmt` writes the one canonical layout:
+
+- the header first, then one blank line before every sketch, feature and
+  group of parameters or expectations;
+- one statement or argument per line, two spaces of indentation inside a
+  block, one space around `=` and between words, no alignment;
+- comments where they were written, one space after `#`, two spaces
+  before a comment at the end of a line;
+- numbers exactly as typed.
+
+Formatting a formatted document changes nothing, and the tests check that
+it never changes a document's meaning.
+
+## Errors
+
+Every error names its line and column, says what is wrong and, where it
+can, what would fix it. A failure inside the engine, such as a sketch
+whose constraints conflict, carries the engine's error code and is placed
+at the statement that caused it.

@@ -26,6 +26,10 @@ The project is at the beginning. What exists today:
   export with exact geometry and persistent face names, checked in CI by
   reading it back with OpenCASCADE (`crates/mogambo-modeling`,
   `crates/mogambo-exchange`),
+- documents: the declarative source format of record 0010, with typed
+  parameters and units, sketches, features and expectations checked on
+  every build, and a canonical formatter (`crates/mogambo-document`,
+  specified in [`docs/format`](docs/format/document.md)),
 - the `mogambo` command line, which also serves the engine over the Model
   Context Protocol (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),
@@ -37,6 +41,16 @@ The name is provisional.
 ## Try it
 
 You need [Rust](https://rustup.rs). The repository pins the exact toolchain.
+
+```sh
+cargo run --release --bin mogambo -- build docs/format/examples/bracket.mog --export bracket.step
+```
+
+[`bracket.mog`](docs/format/examples/bracket.mog) is a document: the source
+of a part, readable and diffable, with its intended volume stated as an
+expectation that every build checks. The same part as a command script, the
+form agents and programs send, is
+[`bracket.json`](crates/mogambo-cli/tests/golden/bracket.json):
 
 ```sh
 cargo run --release --bin mogambo -- run crates/mogambo-cli/tests/golden/bracket.json

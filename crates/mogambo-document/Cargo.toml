@@ -1,0 +1,19 @@
+[package]
+name = "mogambo-document"
+description = "Mogambo documents: the declarative source format, its parser, evaluator and canonical writer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mogambo-engine.workspace = true
+mogambo-json.workspace = true
+mogambo-math.workspace = true
+
+[dev-dependencies]
+mogambo-testkit.workspace = true
+
+[lints]
+workspace = true

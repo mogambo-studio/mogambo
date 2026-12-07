@@ -1,0 +1,54 @@
+mogambo 0
+units mm
+kernel 1
+
+# A flanged bushing, turned from a section, with a bolt circle.
+param bore = 12 mm
+param body_diameter = 24 mm
+param flange_diameter = 60 mm
+param flange = 5 mm
+param length = 25 mm
+param bolt_circle = 42 mm
+param bolt = 5.5 mm
+
+sketch section on xy {
+  point a at (bore / 2, 0)
+  point b at (flange_diameter / 2, 0)
+  point c at (flange_diameter / 2, flange)
+  point d at (body_diameter / 2, flange)
+  point e at (body_diameter / 2, length)
+  point f at (bore / 2, length)
+  line flange_bottom from a to b
+  line flange_rim from b to c
+  line flange_top from c to d
+  line body from d to e
+  line end from e to f
+  line bore_wall from f to a
+}
+
+revolve bushing {
+  sketch = section
+  axis = y
+}
+
+# Four holes through the flange, square to it.
+sketch bolt_holes on plane(origin: (0, -1, 0), normal: (0, 1, 0), x: (1, 0, 0)) {
+  point o1 at (bolt_circle / 2, 0)
+  point o2 at (0, bolt_circle / 2)
+  point o3 at (-bolt_circle / 2, 0)
+  point o4 at (0, -bolt_circle / 2)
+  circle h1 centre o1 diameter bolt
+  circle h2 centre o2 diameter bolt
+  circle h3 centre o3 diameter bolt
+  circle h4 centre o4 diameter bolt
+}
+
+extrude bolt_holes_cut {
+  sketch = bolt_holes
+  distance = flange + 2
+  operation = cut
+  body = bushing
+}
+
+expect volume(bushing) = 19_882.354 mm3 within 0.001 %
+expect faces(bushing) = 10

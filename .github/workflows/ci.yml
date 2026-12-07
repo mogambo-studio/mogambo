@@ -86,7 +86,7 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Build the kernel crates for WebAssembly
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-engine
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-json -p mogambo-engine -p mogambo-document
 
   python:
     name: Python (${{ matrix.os }})
@@ -137,6 +137,8 @@ jobs:
         run: MOGAMBO_FUZZ=2000000 cargo test --locked --release -p mogambo-json --test fuzz
       - name: Name parser, one million mutations
         run: MOGAMBO_FUZZ=1000000 cargo test --locked --release -p mogambo-topology --test fuzz_names
+      - name: Document reader, twenty thousand documents
+        run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-document --test fuzz
       - name: Command reader and engine, twenty thousand scripts
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-engine --test fuzz
 

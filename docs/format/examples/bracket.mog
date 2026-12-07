@@ -1,0 +1,84 @@
+mogambo 0
+units mm
+kernel 1
+
+# An L-shaped bracket with two holes through each leg.
+param width = 60 mm
+param depth = 40 mm
+param thickness = 6 mm
+param height = 50 mm
+param bore = 8.5 mm  # clearance for M8
+param inset = 15 mm
+
+sketch base_outline on xy {
+  point p1 at (0, 0)
+  point p2 at (width, 0)
+  point p3 at (width, depth)
+  point p4 at (0, depth)
+  line front from p1 to p2
+  line right from p2 to p3
+  line back from p3 to p4
+  line left from p4 to p1
+  fixed p1 at (0, 0)
+  horizontal front
+  horizontal back
+  vertical left
+  vertical right
+  width: distance p1 p2 = width
+  depth: distance p2 p3 = depth
+}
+
+extrude base {
+  sketch = base_outline
+  distance = thickness
+}
+
+# The upright stands on the front edge.
+sketch upright_outline on zx {
+  point q1 at (0, 0)
+  point q2 at (height, 0)
+  point q3 at (height, width)
+  point q4 at (0, width)
+  line foot from q1 to q2
+  line edge from q2 to q3
+  line top from q3 to q4
+  line side from q4 to q1
+}
+
+extrude upright {
+  sketch = upright_outline
+  distance = thickness
+  operation = join
+  body = base
+}
+
+sketch base_holes on plane(origin: (0, 0, -1), normal: (0, 0, 1), x: (1, 0, 0)) {
+  point c1 at (inset, 25)
+  point c2 at (width - inset, 25)
+  circle h1 centre c1 diameter bore
+  circle h2 centre c2 diameter bore
+}
+
+extrude base_drill {
+  sketch = base_holes
+  distance = thickness + 2
+  operation = cut
+  body = base
+}
+
+sketch upright_holes on plane(origin: (0, -1, 0), normal: (0, 1, 0), x: (1, 0, 0)) {
+  point c1 at (inset, -35)
+  point c2 at (width - inset, -35)
+  circle h1 centre c1 diameter 6.5 mm
+  circle h2 centre c2 diameter 6.5 mm
+}
+
+extrude upright_drill {
+  sketch = upright_holes
+  distance = thickness + 2
+  operation = cut
+  body = base
+}
+
+expect mass: volume(base) = 29_160.86 mm3 within 0.01 %
+expect faces(base) = 12

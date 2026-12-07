@@ -1,0 +1,163 @@
+# 0013. Boolean operations
+
+Status: Accepted
+
+## Context
+
+Union, subtraction and intersection of solids are how most real parts are
+made: a hole is a cylinder subtracted, a boss is a block added, a pocket is
+a profile extruded and subtracted. Every later feature that adds or removes
+material (cut extrusions, holes, ribs, shells, fillets in part) reduces to a
+boolean, so its correctness bounds the kernel's.
+
+Booleans are also where kernels fail. The failures come from three places:
+
+- **Intersections** of surfaces that touch, are tangent, nearly coincide or
+  coincide exactly.
+- **Classification**: deciding whether a piece of one solid lies inside the
+  other, which goes wrong when a test ray grazes an edge or a face.
+- **Assembly** of the kept pieces into a closed, consistently oriented
+  shell, which goes wrong when the earlier steps disagree by a rounding
+  error.
+
+The forces:
+
+- Results must be valid bodies (record 0009) or a precise refusal. A wrong
+  answer that looks right is the worst outcome.
+- Results must be deterministic (record 0004).
+- Names must record what happened (record 0007): faces that were split are
+  fragments, faces that were joined are mergers.
+- Exact analytic geometry must stay exact (record 0008): a plane cut by a
+  cylinder must leave a circle, not a polyline.
+
+## Options considered
+
+**1. Mesh booleans.** Convert both solids to triangles, combine, convert
+back. Robust with exact arithmetic, but destroys analytic geometry and
+names. Rejected for modelling; meshes stay an output format.
+
+**2. Constructive solid geometry kept as a tree.** Never evaluate the
+boundary; evaluate points on demand. Cheap to build, but every later
+operation (fillets, measurements, export) needs the boundary anyway.
+Rejected as the primary representation.
+
+**3. Boundary evaluation by splitting, classifying and selecting.** Intersect
+every face of one solid with every face of the other, split both solids'
+faces along the intersection edges, classify each piece as inside, outside
+or on the other solid, keep the pieces the operation calls for, and sew them
+into a new body. This is what every production B-rep kernel does, in one
+form or another. Chosen.
+
+## Decision
+
+### The algorithm
+
+A boolean of solids `A` and `B` runs in six steps.
+
+1. **Candidates.** Pairs of faces whose bounding boxes, enlarged by the
+   resolution, overlap. Boxes are conservative, so no intersection is
+   missed.
+
+2. **Surface intersection.** For each candidate pair, the intersection of
+   the two surfaces. Analytic pairs have closed forms and are handled by a
+   table of cases, each returning exact curves: plane and plane give a line;
+   plane and cylinder give one or two lines, a circle or an ellipse; plane
+   and sphere a circle; coaxial surfaces of revolution circles; and so on.
+   Coincident surfaces are detected and reported as such, not intersected.
+   Pairs with no closed form produce an *intersection curve* (record 0008)
+   once that type exists; until then they are refused with an error naming
+   the two faces. Nothing is approximated silently.
+
+3. **Trimming and imprinting.** Each intersection curve is cut where it
+   crosses the boundaries of both faces, and only the parts inside both
+   faces are kept. These become new edges. Existing edges are split where
+   new edges end on them.
+
+4. **Splitting faces.** Each face, with the new edges that lie on it, is cut
+   into fragments: at every vertex, the edges are ordered by the direction
+   in which they leave it, measured in the surface's tangent plane, and
+   loops are traced by always taking the next edge in turn. Loops are then
+   grouped into faces by orientation and containment.
+
+5. **Classification.** Each fragment is classified against the other solid
+   as inside, outside, or on its boundary with the same or the opposite
+   orientation. A fragment touching the intersection is classified by its
+   neighbours across the new edges when possible, which needs no geometry.
+   Otherwise one point well inside the fragment is tested by casting a ray:
+   the ray's direction comes from a fixed sequence, and a ray that passes
+   within the resolution of an edge or meets a face tangentially is
+   discarded and the next direction is used. All fragments connected
+   without crossing a new edge share a classification, so only one point per
+   connected region is tested.
+
+6. **Selection and assembly.**
+
+   | Operation | Keeps from `A` | Keeps from `B` | Coincident faces kept |
+   |---|---|---|---|
+   | Union `A ∪ B` | outside `B` | outside `A` | same orientation, once |
+   | Subtraction `A − B` | outside `B` | inside `A`, reversed | opposite orientation, from `A` |
+   | Intersection `A ∩ B` | inside `B` | inside `A` | same orientation, once |
+
+   The kept fragments are sewn along their shared edges into shells, and
+   shells into lumps. The result is built through `BodyBuilder` and checked
+   in full; a result that fails the check is an error, never returned.
+
+### Results that are not one solid
+
+- An empty result (`A − A`, or the intersection of disjoint solids) is
+  reported as empty, not as an error and not as an invalid body.
+- A result in several pieces is one body with several lumps.
+- A result that would be non-manifold (two solids touching along an edge or
+  at a point) is refused with an error naming the touching entities, until
+  non-manifold bodies are defined (record 0009, not yet decided).
+
+### Tolerance
+
+Every comparison uses the document's resolution and angular tolerance
+(record 0006). Decisions such as "these two planes coincide" or "this point
+lies on that edge" are made once, in step 2 or 3, and every later step uses
+the recorded decision rather than recomputing it, so the steps cannot
+disagree.
+
+### Naming
+
+Following record 0007:
+
+- A face that comes through whole keeps its name.
+- A face split into several kept pieces gives each piece a fragment name,
+  `split(parent; bounding faces)`, listing the faces from the other solid
+  that bound it. Pieces that would still share a name get ordinals.
+- Coincident faces kept as one face are named as a merger of both.
+- New edges are named by the two faces they lie between, as every edge is.
+
+The feature that performs the boolean names nothing itself, except through
+the tool body it creates, such as a cut extrusion's side faces.
+
+### Order of implementation
+
+The algorithm is general, but the intersection table is filled in
+gradually. Each step comes with property tests (record 0012): the algebraic
+laws, `vol(A ∪ B) = vol(A) + vol(B) − vol(A ∩ B)`, results moved by rigid
+motions, and agreement with meshes.
+
+1. Planes with planes: every polyhedral solid.
+2. Planes with cylinders whose axis is perpendicular or parallel to the
+   plane: holes, slots and bosses in prismatic parts.
+3. Oblique planes with cylinders (ellipses), cones and spheres with planes.
+4. Surfaces of revolution with each other where the axes coincide or are
+   parallel.
+5. The general case, through intersection curves.
+
+## Consequences
+
+The kernel can make real parts as soon as steps 1 and 2 exist, and every
+later case fits into the same structure.
+
+Booleans are the most expensive operation, and the full validity check makes
+them more so. Bounding-box filtering and the neighbour-first classification
+keep the cost close to the size of the intersection rather than of the
+solids.
+
+Refusing unsupported configurations means some valid designs are rejected
+until the table grows. The error names the faces involved, so the user, or
+an agent, can change the design or report the case.

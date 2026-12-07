@@ -22,6 +22,7 @@ each point in time stays readable.
 | [0010](0010-document-source-format.md) | The document source format | Accepted |
 | [0011](0011-sketch-constraint-solver.md) | The sketch constraint solver | Accepted |
 | [0012](0012-verification-strategy.md) | Verification strategy | Accepted |
+| [0013](0013-boolean-operations.md) | Boolean operations | Accepted |
 
 ## Open questions
 

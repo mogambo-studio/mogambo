@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use mogambo_math::LengthUnit;
+
 use crate::command::{Command, Outcome};
 use crate::engine::{DocumentSnapshot, Engine};
 use crate::error::{CommandError, ErrorCode};
@@ -14,6 +16,8 @@ pub const PROTOCOL_VERSION: u32 = 0;
 #[serde(deny_unknown_fields)]
 struct Script {
     mogambo: u32,
+    #[serde(default)]
+    units: Option<String>,
     // Kept as raw values so that a malformed command is reported with its
     // position instead of failing the whole file.
     commands: Vec<Value>,
@@ -63,7 +67,10 @@ pub struct Failure {
 }
 
 /// Runs a script: a JSON object of the form
-/// `{"mogambo": 0, "commands": [...]}`.
+/// `{"mogambo": 0, "units": "mm", "commands": [...]}`.
+///
+/// `units` is the unit every length in the script is written in, one of
+/// `um`, `mm`, `cm`, `m`, `in` and `ft`. It is optional and defaults to `mm`.
 ///
 /// Commands run in order against a new, empty document. The first failure
 /// stops the script; the report then holds the outcomes of the commands
@@ -98,6 +105,17 @@ fn run(source: &str, engine: &mut Engine, results: &mut Vec<Outcome>) -> Result<
                 ),
             ),
         });
+    }
+    if let Some(symbol) = &script.units {
+        let unit = LengthUnit::from_symbol(symbol).ok_or_else(|| Failure {
+            command: None,
+            error: CommandError::new(
+                ErrorCode::InvalidScript,
+                format!("\"{symbol}\" is not a known length unit"),
+            )
+            .with_hint("use one of um, mm, cm, m, in, ft"),
+        })?;
+        *engine = Engine::with_unit(unit);
     }
     for (index, raw) in script.commands.into_iter().enumerate() {
         let command: Command = serde_json::from_value(raw).map_err(|e| Failure {
@@ -156,6 +174,17 @@ mod tests {
         );
         let garbage = run_script("not json");
         assert_eq!(garbage.error.unwrap().error.code, ErrorCode::InvalidScript);
+    }
+
+    #[test]
+    fn units_are_declared_in_the_script() {
+        let inches = run_script(r#"{"mogambo": 0, "units": "in", "commands": []}"#);
+        assert!(inches.is_ok());
+        assert_eq!(inches.document.units, "in");
+        let default = run_script(r#"{"mogambo": 0, "commands": []}"#);
+        assert_eq!(default.document.units, "mm");
+        let unknown = run_script(r#"{"mogambo": 0, "units": "furlong", "commands": []}"#);
+        assert_eq!(unknown.error.unwrap().error.code, ErrorCode::InvalidScript);
     }
 
     #[test]

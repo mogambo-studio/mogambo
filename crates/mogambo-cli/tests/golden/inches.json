@@ -1,0 +1,13 @@
+{
+  "mogambo": 0,
+  "units": "in",
+  "commands": [
+    {"op": "point.create", "id": "a", "at": [0.5, 0.25, 0.125]},
+    {"op": "point.create", "id": "near-edge", "at": [19685, 0, -19685]},
+    {"op": "entity.transform", "targets": ["a"],
+     "transform": {"kind": "rotate", "axis": [0, 1, 0], "angle_deg": -90, "about": [1, 0, 0]}},
+    {"op": "measure.distance", "from": "a", "to": "near-edge"},
+    {"op": "entity.transform", "targets": ["near-edge"],
+     "transform": {"kind": "translate", "by": [1, 0, 0]}}
+  ]
+}

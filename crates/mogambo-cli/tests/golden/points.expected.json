@@ -61,6 +61,7 @@
     }
   ],
   "document": {
+    "units": "mm",
     "points": {
       "a": [
         0.0,

@@ -1,0 +1,40 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "id": "a"
+    },
+    {
+      "id": "near-edge"
+    },
+    {
+      "transformed": [
+        "a"
+      ]
+    },
+    {
+      "distance": 27837.821705875715
+    }
+  ],
+  "error": {
+    "command": 4,
+    "code": "outside_model_space",
+    "message": "`transformed position` [19686, 0, -19685] lies outside the model space",
+    "hint": "every coordinate must be within -19685.039370078743 to 19685.039370078743 in (500 m)"
+  },
+  "document": {
+    "units": "in",
+    "points": {
+      "a": [
+        0.875,
+        0.25,
+        -0.5
+      ],
+      "near-edge": [
+        19685.0,
+        0.0,
+        -19685.0
+      ]
+    }
+  }
+}

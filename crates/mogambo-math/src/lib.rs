@@ -12,9 +12,14 @@
 //!   meaningless operations, such as adding two positions, do not compile.
 //! - [`Transform3`] is a rigid motion: a rotation followed by a translation.
 
+//! - [`Tolerance`] decides when two positions or directions are the same, in
+//!   the document's [`LengthUnit`].
+
 pub mod scalar;
+mod tolerance;
 mod transform;
 mod vector;
 
+pub use tolerance::{LengthUnit, Tolerance};
 pub use transform::Transform3;
 pub use vector::{Point3, Vec3};

@@ -18,6 +18,7 @@
     "hint": "known entities: a, b"
   },
   "document": {
+    "units": "mm",
     "points": {
       "a": [
         1.0,

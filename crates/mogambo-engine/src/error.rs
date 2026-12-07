@@ -61,6 +61,9 @@ pub enum ErrorCode {
     InvalidCommand,
     /// A value is out of range or not usable, such as a zero-length axis.
     InvalidValue,
+    /// A position lies outside the model space, the cube of 1 km centred on
+    /// the origin.
+    OutsideModelSpace,
     /// An identifier is malformed.
     InvalidId,
     /// An identifier is already in use.

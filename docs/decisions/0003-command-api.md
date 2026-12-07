@@ -93,8 +93,6 @@ changing the model.
 
 - How commands refer to geometry inside a body ("the top face of the boss").
   That is the naming and selection design.
-- Units of length. Until the units and tolerance record is written, the
-  skeleton treats coordinates as plain numbers.
 - How large results, such as meshes and images, are returned.
 - How a long-running command reports progress and is cancelled.
 - How the engine describes its own commands to a caller (a machine-readable

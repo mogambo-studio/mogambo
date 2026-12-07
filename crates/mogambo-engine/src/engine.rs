@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use mogambo_math::{Point3, Transform3, Vec3};
+use mogambo_math::{LengthUnit, Point3, Tolerance, Transform3, Vec3};
 use serde::Serialize;
 
 use crate::command::{Command, Outcome, TransformSpec};
@@ -20,15 +20,30 @@ struct State {
 /// the document exactly as it was.
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
+    tolerance: Tolerance,
     state: State,
     /// One saved state per open transaction, outermost first.
     saved: Vec<State>,
 }
 
 impl Engine {
-    /// Creates an engine holding an empty document.
+    /// Creates an engine holding an empty document in millimetres.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates an engine holding an empty document whose lengths are written
+    /// in `unit`.
+    pub fn with_unit(unit: LengthUnit) -> Self {
+        Self {
+            tolerance: Tolerance::for_unit(unit),
+            ..Self::default()
+        }
+    }
+
+    /// The document's tolerances.
+    pub fn tolerance(&self) -> &Tolerance {
+        &self.tolerance
     }
 
     /// Executes one command.
@@ -67,6 +82,7 @@ impl Engine {
     /// Returns the current contents of the document.
     pub fn snapshot(&self) -> DocumentSnapshot {
         DocumentSnapshot {
+            units: self.tolerance.unit().symbol(),
             points: self
                 .state
                 .points
@@ -77,7 +93,7 @@ impl Engine {
     }
 
     fn point_create(&mut self, id: Option<&str>, at: [f64; 3]) -> Result<Outcome, CommandError> {
-        let position = finite_point(Point3::from_array(at), "at")?;
+        let position = self.placeable(Point3::from_array(at), "at")?;
         let (id, next_point) = match id {
             Some(id) => {
                 validate_id(id)?;
@@ -117,7 +133,7 @@ impl Engine {
         let mut moved = Vec::with_capacity(targets.len());
         for id in targets {
             let position = transform.apply_point(self.point(id)?);
-            moved.push((id, finite_point(position, "transformed position")?));
+            moved.push((id, self.placeable(position, "transformed position")?));
         }
         for (id, position) in moved {
             self.state.points.insert(id.clone(), position);
@@ -125,6 +141,26 @@ impl Engine {
         Ok(Outcome::Transformed {
             transformed: targets.to_vec(),
         })
+    }
+
+    /// Accepts a position only if it is finite and inside the model space.
+    fn placeable(&self, p: Point3, what: &str) -> Result<Point3, CommandError> {
+        let p = finite_point(p, what)?;
+        if self.tolerance.contains(p) {
+            return Ok(p);
+        }
+        let limit = self.tolerance.half_size();
+        let unit = self.tolerance.unit().symbol();
+        Err(CommandError::new(
+            ErrorCode::OutsideModelSpace,
+            format!(
+                "`{what}` [{}, {}, {}] lies outside the model space",
+                p.x, p.y, p.z
+            ),
+        )
+        .with_hint(format!(
+            "every coordinate must be within -{limit} to {limit} {unit} (500 m)"
+        )))
     }
 
     fn point(&self, id: &str) -> Result<Point3, CommandError> {
@@ -146,6 +182,8 @@ impl Engine {
 /// The contents of a document at one moment, in wire form.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocumentSnapshot {
+    /// The unit every length is written in, such as `mm`.
+    pub units: &'static str,
     /// Every point, by identifier, as `[x, y, z]`.
     pub points: BTreeMap<String, [f64; 3]>,
 }
@@ -307,6 +345,30 @@ mod tests {
 
         let error = engine.execute(&Command::TxCommit {}).unwrap_err();
         assert_eq!(error.code, ErrorCode::NoTransaction);
+    }
+
+    #[test]
+    fn positions_must_lie_in_the_model_space() {
+        let mut engine = Engine::with_unit(LengthUnit::Metre);
+        create(&mut engine, "edge", [500.0, -500.0, 500.0]);
+        let error = engine
+            .execute(&Command::PointCreate {
+                id: Some("far".into()),
+                at: [500.5, 0.0, 0.0],
+            })
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutsideModelSpace);
+        let before = engine.snapshot();
+        let error = engine
+            .execute(&Command::EntityTransform {
+                targets: vec!["edge".into()],
+                transform: TransformSpec::Translate {
+                    by: [1.0, 0.0, 0.0],
+                },
+            })
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutsideModelSpace);
+        assert_eq!(engine.snapshot(), before);
     }
 
     #[test]

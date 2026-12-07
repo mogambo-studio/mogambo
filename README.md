@@ -43,6 +43,9 @@ what the document holds afterwards:
 }
 ```
 
+Lengths are in millimetres unless the script declares another unit, for
+example `"units": "in"`.
+
 The same script produces the same report, byte for byte, on every supported
 platform. When a command fails, the report says which one, why, and what would
 fix it.

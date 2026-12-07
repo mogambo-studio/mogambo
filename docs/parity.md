@@ -33,7 +33,7 @@ limits), **planned**.
 | Sweep and loft, with guide curves | 2 | planned |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |
 | Configurations and design tables | 5 | planned |
-| Direct editing: move, offset and delete faces | 5 | planned |
+| Direct editing: move, offset and delete faces, for native and imported solids | 2 | planned |
 | Surfacing: fill, boundary, knit, trim, extend | 5 | planned |
 | Sheet metal: base flange, edge flange, bends, flat pattern | 5 | planned |
 | Weldments and structural members | 5 | planned |
@@ -75,8 +75,9 @@ limits), **planned**.
 | STEP import with healing | 2 | planned |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |
-| Native file import from other CAD systems where formats allow | 5 | planned |
-| Feature recognition: imported solids become editable features | 5 | planned |
+| Native part and assembly files of other CAD systems | 5 | planned |
+| Migration of feature history from other CAD systems | 5 | planned |
+| Feature recognition: imported solids become editable features, simple features first | 5 | planned |
 | Familiar mouse, keyboard and workflow presets | 2 | planned |
 | Migration guides per system | 5 | planned |
 

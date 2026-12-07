@@ -1,7 +1,7 @@
 # Mogambo
 
 Mogambo is an open-source 3D CAD system for macOS, Windows and Linux, written
-from scratch in Rust.
+from scratch in Rust. It is built for the community.
 
 It is built headless first. The modelling engine is a library with one command
 API, and everything else is a client of that API: the desktop application, the

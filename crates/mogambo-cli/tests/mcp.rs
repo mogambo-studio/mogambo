@@ -4,12 +4,25 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use serde_json::{Value, json};
+use mogambo_json::{Value, parse};
+
+/// Reads a value from JSON text written in the test.
+fn j(text: &str) -> Value {
+    parse(text).unwrap()
+}
+
+/// The value at a path of object keys.
+fn at<'a>(v: &'a Value, path: &[&str]) -> &'a Value {
+    path.iter().fold(v, |v, k| {
+        v.get(k)
+            .unwrap_or_else(|| panic!("no `{k}` in {}", v.to_compact()))
+    })
+}
 
 struct Session {
     child: std::process::Child,
     out: BufReader<std::process::ChildStdout>,
-    next: u64,
+    next: i64,
 }
 
 impl Session {
@@ -32,28 +45,37 @@ impl Session {
 
     fn send(&mut self, message: &Value) {
         let stdin = self.child.stdin.as_mut().unwrap();
-        writeln!(stdin, "{message}").unwrap();
+        writeln!(stdin, "{}", message.to_compact()).unwrap();
         stdin.flush().unwrap();
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.next;
         self.next += 1;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        self.send(&Value::object([
+            ("jsonrpc", Value::from("2.0")),
+            ("id", Value::from(id)),
+            ("method", Value::from(method)),
+            ("params", params),
+        ]));
         let mut line = String::new();
         self.out.read_line(&mut line).unwrap();
-        let reply: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(reply["id"], json!(id));
+        let reply = parse(&line).unwrap();
+        assert_eq!(reply.get("id"), Some(&Value::from(id)));
         reply
     }
 
     /// Calls a tool and returns its text and whether it reported an error.
     fn call(&mut self, tool: &str, arguments: Value) -> (String, bool) {
-        let reply = self.request("tools/call", json!({"name": tool, "arguments": arguments}));
-        let result = &reply["result"];
+        let reply = self.request(
+            "tools/call",
+            Value::object([("name", Value::from(tool)), ("arguments", arguments)]),
+        );
+        let result = at(&reply, &["result"]);
+        let content = &result.get("content").unwrap().as_array().unwrap()[0];
         (
-            result["content"][0]["text"].as_str().unwrap().to_owned(),
-            result["isError"].as_bool().unwrap(),
+            at(content, &["text"]).as_str().unwrap().to_owned(),
+            at(result, &["isError"]).as_bool().unwrap(),
         )
     }
 }
@@ -74,61 +96,77 @@ fn an_agent_builds_and_exports_a_bracket() {
 
     let init = s.request(
         "initialize",
-        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
+        j(r#"{"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}"#),
     );
-    assert_eq!(init["result"]["serverInfo"]["name"], "mogambo");
-    assert!(init["result"]["capabilities"]["tools"].is_object());
-    s.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    assert_eq!(
+        at(&init, &["result", "serverInfo", "name"]).as_str(),
+        Some("mogambo")
+    );
+    assert!(
+        at(&init, &["result", "capabilities", "tools"])
+            .as_object()
+            .is_some()
+    );
+    s.send(&j(
+        r#"{"jsonrpc": "2.0", "method": "notifications/initialized"}"#,
+    ));
 
-    let list = s.request("tools/list", json!({}));
-    let names: Vec<&str> = list["result"]["tools"]
+    let list = s.request("tools/list", j("{}"));
+    let names: Vec<&str> = at(&list, &["result", "tools"])
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|t| at(t, &["name"]).as_str().unwrap())
         .collect();
     assert_eq!(names, ["run", "reference", "document", "new_document"]);
 
-    let (reference, failed) = s.call("reference", json!({}));
+    let (reference, failed) = s.call("reference", j("{}"));
     assert!(!failed);
     assert!(reference.contains("feature.extrude"));
 
     // The golden bracket's commands, sent as one batch.
-    let script: Value = serde_json::from_str(
+    let script = parse(
         &std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/bracket.json"),
         )
         .unwrap(),
     )
     .unwrap();
-    let (text, failed) = s.call("run", json!({"commands": script["commands"]}));
+    let commands = at(&script, &["commands"]).clone();
+    let (text, failed) = s.call("run", Value::object([("commands", commands)]));
     assert!(!failed, "{text}");
-    let report: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(report["document"]["bodies"]["base"]["faces"], 12);
+    let report = parse(&text).unwrap();
+    assert_eq!(
+        at(&report, &["document", "bodies", "base", "faces"]).as_i64(),
+        Some(12)
+    );
     assert!(files.join("bracket.step").exists());
-    assert_eq!(report["written"].as_array().unwrap().len(), 3);
+    assert_eq!(at(&report, &["written"]).as_array().unwrap().len(), 3);
 
     // A failing batch changes nothing and says why.
     let (text, failed) = s.call(
         "run",
-        json!({"commands": [
+        j(r#"{"commands": [
             {"op": "sketch.dimension", "sketch": "base_holes", "constraint": "bore", "value": 7},
             {"op": "measure.mass", "body": "nothing"}
-        ]}),
+        ]}"#),
     );
     assert!(failed);
-    let report: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(report["error"]["command"], 1);
-    assert_eq!(report["error"]["code"], "unknown_entity");
-    let (doc, _) = s.call("document", json!({}));
-    let doc: Value = serde_json::from_str(&doc).unwrap();
-    assert_eq!(doc["bodies"]["base"]["faces"], 12);
+    let report = parse(&text).unwrap();
+    assert_eq!(at(&report, &["error", "command"]).as_i64(), Some(1));
+    assert_eq!(
+        at(&report, &["error", "code"]).as_str(),
+        Some("unknown_entity")
+    );
+    let (doc, _) = s.call("document", j("{}"));
+    let doc = parse(&doc).unwrap();
+    assert_eq!(at(&doc, &["bodies", "base", "faces"]).as_i64(), Some(12));
 
-    let (_, failed) = s.call("new_document", json!({"units": "in"}));
+    let (_, failed) = s.call("new_document", j(r#"{"units": "in"}"#));
     assert!(!failed);
-    let (doc, _) = s.call("document", json!({}));
+    let (doc, _) = s.call("document", j("{}"));
     assert!(doc.contains("\"in\""));
 
-    let unknown = s.request("nope", json!({}));
-    assert_eq!(unknown["error"]["code"], -32601);
+    let unknown = s.request("nope", j("{}"));
+    assert_eq!(at(&unknown, &["error", "code"]).as_i64(), Some(-32601));
 }

@@ -14,7 +14,7 @@ each point in time stays readable.
 | [0002](0002-headless-engine-and-crate-layout.md) | Headless engine and crate layout | Accepted |
 | [0003](0003-command-api.md) | The command API | Accepted |
 | [0004](0004-determinism-and-numerics.md) | Determinism and numerics | Accepted |
-| [0005](0005-dependencies.md) | What is written here and what is used | Accepted |
+| [0005](0005-dependencies.md) | What is written here and what is used | Partly superseded by 0015 |
 | [0006](0006-units-model-space-and-tolerance.md) | Units, model space and the tolerance model | Accepted |
 | [0007](0007-persistent-naming-and-selection.md) | Persistent naming and selection | Accepted |
 | [0008](0008-geometry-representation.md) | Geometry representation | Accepted |
@@ -24,6 +24,7 @@ each point in time stays readable.
 | [0012](0012-verification-strategy.md) | Verification strategy | Accepted |
 | [0013](0013-boolean-operations.md) | Boolean operations | Accepted |
 | [0014](0014-principles-for-growth.md) | Principles for growth | Accepted |
+| [0015](0015-no-avoidable-dependencies.md) | No avoidable dependencies | Accepted |
 
 ## Open questions
 

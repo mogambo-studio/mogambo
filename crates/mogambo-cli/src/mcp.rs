@@ -11,8 +11,8 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use mogambo_engine::{COMMAND_REFERENCE, Engine, run_batch};
+use mogambo_json::Value;
 use mogambo_math::LengthUnit;
-use serde_json::{Value, json};
 
 /// The protocol version answered when a client asks for one this server
 /// does not know.
@@ -49,7 +49,7 @@ pub fn serve(files: &Path) -> Result<(), String> {
             continue;
         }
         if let Some(reply) = server.handle(&line) {
-            let mut text = reply.to_string();
+            let mut text = reply.to_compact();
             text.push('\n');
             stdout
                 .write_all(text.as_bytes())
@@ -61,11 +61,24 @@ pub fn serve(files: &Path) -> Result<(), String> {
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+    Value::object([
+        ("jsonrpc", Value::from("2.0")),
+        ("id", id),
+        (
+            "error",
+            Value::object([
+                ("code", Value::from(code)),
+                ("message", Value::from(message)),
+            ]),
+        ),
+    ])
 }
 
 fn tools() -> Value {
-    json!([
+    mogambo_json::parse(TOOLS).expect("the tool list is valid JSON")
+}
+
+const TOOLS: &str = r#"[
         {
             "name": "run",
             "description": "Runs commands on the document, all or nothing, and returns each command's result and the document afterwards. See the `reference` tool for every command.",
@@ -107,16 +120,24 @@ fn tools() -> Value {
                 "additionalProperties": false
             }
         }
-    ])
-}
+    ]"#;
 
 fn text_result(text: String, is_error: bool) -> Value {
-    json!({"content": [{"type": "text", "text": text}], "isError": is_error})
+    Value::object([
+        (
+            "content",
+            Value::Array(vec![Value::object([
+                ("type", Value::from("text")),
+                ("text", Value::from(text)),
+            ])]),
+        ),
+        ("isError", Value::from(is_error)),
+    ])
 }
 
 impl Server {
     fn handle(&mut self, line: &str) -> Option<Value> {
-        let message: Value = match serde_json::from_str(line) {
+        let message = match mogambo_json::parse(line) {
             Ok(m) => m,
             Err(e) => return Some(error(Value::Null, -32700, &format!("not JSON: {e}"))),
         };
@@ -134,20 +155,32 @@ impl Server {
                     .get("protocolVersion")
                     .and_then(Value::as_str)
                     .unwrap_or(PROTOCOL);
-                Ok(json!({
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {"listChanged": false}},
-                    "serverInfo": {"name": "mogambo", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": INSTRUCTIONS
-                }))
+                Ok(Value::object([
+                    ("protocolVersion", Value::from(version)),
+                    (
+                        "capabilities",
+                        Value::object([(
+                            "tools",
+                            Value::object([("listChanged", Value::from(false))]),
+                        )]),
+                    ),
+                    (
+                        "serverInfo",
+                        Value::object([
+                            ("name", Value::from("mogambo")),
+                            ("version", Value::from(env!("CARGO_PKG_VERSION"))),
+                        ]),
+                    ),
+                    ("instructions", Value::from(INSTRUCTIONS)),
+                ]))
             }
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools()})),
+            "ping" => Ok(Value::Object(Vec::new())),
+            "tools/list" => Ok(Value::object([("tools", tools())])),
             "tools/call" => self.call(&params),
             _ => Err((-32601, format!("no method named {method}"))),
         };
         Some(match result {
-            Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+            Ok(r) => Value::object([("jsonrpc", Value::from("2.0")), ("id", id), ("result", r)]),
             Err((code, message)) => error(id, code, &message),
         })
     }
@@ -157,10 +190,16 @@ impl Server {
             .get("name")
             .and_then(Value::as_str)
             .ok_or((-32602, String::from("tools/call needs a tool name")))?;
-        let args = params.get("arguments").cloned().unwrap_or(json!({}));
+        let args = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or(Value::Object(Vec::new()));
         match name {
             "reference" => Ok(text_result(COMMAND_REFERENCE.to_owned(), false)),
-            "document" => Ok(text_result(pretty(&self.engine.snapshot()), false)),
+            "document" => Ok(text_result(
+                self.engine.snapshot().to_json().to_pretty(),
+                false,
+            )),
             "new_document" => {
                 let units = args.get("units").and_then(Value::as_str).unwrap_or("mm");
                 let Some(unit) = LengthUnit::from_symbol(units) else {
@@ -184,14 +223,14 @@ impl Server {
                 };
                 let report = run_batch(&mut self.engine, commands);
                 let failed = report.error.is_some();
-                let mut reply = serde_json::to_value(&report).unwrap_or(Value::Null);
+                let mut reply = report.to_json();
                 if !failed {
                     let written = self.write_files().map_err(|e| (-32603, e))?;
                     if !written.is_empty() {
-                        reply["written"] = json!(written);
+                        reply.set("written", Value::from(written));
                     }
                 }
-                Ok(text_result(pretty(&reply), failed))
+                Ok(text_result(reply.to_pretty(), failed))
             }
             _ => Err((-32602, format!("no tool named {name}"))),
         }
@@ -215,8 +254,4 @@ impl Server {
         }
         Ok(paths)
     }
-}
-
-fn pretty<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_default()
 }

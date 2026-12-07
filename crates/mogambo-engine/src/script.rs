@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
+use mogambo_json::Value;
 use mogambo_math::LengthUnit;
 
 use crate::command::{Command, Outcome};
@@ -14,32 +12,47 @@ use crate::error::{CommandError, ErrorCode};
 /// Version 0 is unstable and may change without notice.
 pub const PROTOCOL_VERSION: u32 = 0;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Script {
     mogambo: u32,
-    #[serde(default)]
     units: Option<String>,
     // Kept as raw values so that a malformed command is reported with its
     // position instead of failing the whole file.
     commands: Vec<Value>,
 }
 
+fn read_script(source: &str) -> Result<Script, String> {
+    let v = mogambo_json::parse(source).map_err(|e| e.to_string())?;
+    let mut f = crate::wire::Fields::new(&v, "the script")?;
+    let mogambo = f.req("mogambo", |v, at| {
+        v.as_i64()
+            .and_then(|i| u32::try_from(i).ok())
+            .ok_or_else(|| format!("{at} must be a version number, not {}", v.kind()))
+    })?;
+    let units = f.opt("units", crate::wire::string)?;
+    let commands = f.req("commands", |v, at| {
+        crate::wire::array(v, at).map(<[Value]>::to_vec)
+    })?;
+    f.finish()?;
+    Ok(Script {
+        mogambo,
+        units,
+        commands,
+    })
+}
+
 /// The result of running a script.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     /// Protocol version of this report.
     pub mogambo: u32,
     /// One outcome per command that succeeded, in order.
     pub results: Vec<Outcome>,
     /// The failure that stopped the script, if any.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
     /// The document as it stood when the script stopped.
     pub document: DocumentSnapshot,
     /// Files produced by export commands, by name. Not part of the JSON
     /// report; the client writes them where it chooses.
-    #[serde(skip)]
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -53,33 +66,29 @@ impl Report {
     ///
     /// The output is canonical: the same report always gives the same bytes.
     pub fn to_json(&self) -> String {
-        let mut text =
-            serde_json::to_string_pretty(self).expect("a report contains only finite numbers");
+        let mut text = self.to_json_value().to_pretty();
         text.push('\n');
         text
     }
 }
 
 /// A failure and where in the script it happened.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     /// Zero-based index of the failing command, or absent if the failure is
     /// not tied to one command.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<usize>,
     /// The error itself.
-    #[serde(flatten)]
     pub error: CommandError,
 }
 
 /// The result of running a batch of commands on an existing document.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BatchReport {
     /// One outcome per command that succeeded, in order.
     pub results: Vec<Outcome>,
     /// The failure that stopped the batch, if any. When there is one, the
     /// document is exactly as it was before the batch.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
     /// The document after the batch.
     pub document: DocumentSnapshot,
@@ -93,12 +102,12 @@ pub fn run_batch(engine: &mut Engine, commands: &[Value]) -> BatchReport {
     let mut results = Vec::with_capacity(commands.len());
     let mut error = None;
     for (index, raw) in commands.iter().enumerate() {
-        let command: Command = match serde_json::from_value(raw.clone()) {
+        let command = match Command::from_json(raw) {
             Ok(c) => c,
             Err(e) => {
                 error = Some(Failure {
                     command: Some(index),
-                    error: CommandError::new(ErrorCode::InvalidCommand, e.to_string()),
+                    error: CommandError::new(ErrorCode::InvalidCommand, e),
                 });
                 break;
             }
@@ -158,9 +167,9 @@ pub fn run_script(source: &str) -> Report {
 }
 
 fn run(source: &str, engine: &mut Engine, results: &mut Vec<Outcome>) -> Result<(), Failure> {
-    let script: Script = serde_json::from_str(source).map_err(|e| Failure {
+    let script = read_script(source).map_err(|e| Failure {
         command: None,
-        error: CommandError::new(ErrorCode::InvalidScript, e.to_string())
+        error: CommandError::new(ErrorCode::InvalidScript, e)
             .with_hint("a script is {\"mogambo\": 0, \"commands\": [...]}"),
     })?;
     if script.mogambo != PROTOCOL_VERSION {
@@ -187,9 +196,9 @@ fn run(source: &str, engine: &mut Engine, results: &mut Vec<Outcome>) -> Result<
         *engine = Engine::with_unit(unit);
     }
     for (index, raw) in script.commands.into_iter().enumerate() {
-        let command: Command = serde_json::from_value(raw).map_err(|e| Failure {
+        let command = Command::from_json(&raw).map_err(|e| Failure {
             command: Some(index),
-            error: CommandError::new(ErrorCode::InvalidCommand, e.to_string()),
+            error: CommandError::new(ErrorCode::InvalidCommand, e),
         })?;
         let outcome = engine.execute(&command).map_err(|error| Failure {
             command: Some(index),
@@ -263,9 +272,19 @@ mod tests {
     }
 
     #[test]
-    fn commands_survive_a_round_trip_through_json() {
+    fn commands_are_read_from_json() {
         let text = r#"{"op":"entity.transform","targets":["a"],"transform":{"kind":"rotate","axis":[0.0,0.0,1.0],"angle_deg":90.0,"about":[0.0,0.0,0.0]}}"#;
-        let command: Command = serde_json::from_str(text).unwrap();
-        assert_eq!(serde_json::to_string(&command).unwrap(), text);
+        let command = Command::from_json(&mogambo_json::parse(text).unwrap()).unwrap();
+        assert_eq!(
+            command,
+            Command::EntityTransform {
+                targets: vec!["a".into()],
+                transform: crate::TransformSpec::Rotate {
+                    axis: [0.0, 0.0, 1.0],
+                    angle_deg: 90.0,
+                    about: [0.0; 3],
+                },
+            }
+        );
     }
 }

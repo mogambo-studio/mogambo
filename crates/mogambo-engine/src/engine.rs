@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use mogambo_math::{Frame3, LengthUnit, Point3, Tolerance, Transform3, Vec3};
 use mogambo_sketch::{Entity, Sketch};
 use mogambo_topology::Body;
-use serde::Serialize;
 
 use crate::command::{Command, Operation, Outcome, TransformSpec};
 use crate::error::{CommandError, ErrorCode};
@@ -287,22 +286,20 @@ impl Engine {
 }
 
 /// The contents of a document at one moment, in wire form.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DocumentSnapshot {
     /// The unit every length is written in, such as `mm`.
     pub units: &'static str,
     /// Every point, by identifier, as `[x, y, z]`.
     pub points: BTreeMap<String, [f64; 3]>,
     /// Every sketch, by identifier.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sketches: BTreeMap<String, SketchSnapshot>,
     /// Every body, by identifier.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub bodies: BTreeMap<String, BodySnapshot>,
 }
 
 /// A sketch, in wire form.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SketchSnapshot {
     /// The sketch's origin in the world.
     pub origin: [f64; 3],
@@ -313,7 +310,6 @@ pub struct SketchSnapshot {
     /// Every point, by identifier, as `[x, y]` in the sketch plane.
     pub points: BTreeMap<String, [f64; 2]>,
     /// The radius of every circle, by identifier.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub radii: BTreeMap<String, f64>,
     /// Number of constraints.
     pub constraints: usize,
@@ -346,7 +342,7 @@ impl SketchSnapshot {
 }
 
 /// A body, in wire form.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BodySnapshot {
     /// Number of faces.
     pub faces: usize,

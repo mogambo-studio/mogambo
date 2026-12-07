@@ -1,25 +1,21 @@
 use core::fmt;
 
-use serde::Serialize;
-
 /// Why a command failed.
 ///
 /// Errors are structured so that a program can act on them: `code` is stable
 /// and machine-readable, `message` says what went wrong, and `hint` says what
 /// would fix it when the engine can tell.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandError {
     /// Stable machine-readable category.
     pub code: ErrorCode,
     /// What went wrong, in one sentence.
     pub message: String,
     /// What would fix it, when known.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     /// Identifiers of the entities or constraints involved, when the
     /// failure is about particular ones, such as the constraints in a
     /// conflict.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub involved: Vec<String>,
 }
 
@@ -61,8 +57,7 @@ impl std::error::Error for CommandError {}
 
 /// Stable categories of failure. New codes may be added; existing codes keep
 /// their meaning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     /// The script is not valid JSON or does not have the expected shape.
     InvalidScript,

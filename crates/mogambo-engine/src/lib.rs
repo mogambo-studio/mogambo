@@ -27,6 +27,7 @@ mod engine;
 mod error;
 mod modelling;
 mod script;
+mod wire;
 
 pub use command::{
     AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,

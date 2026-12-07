@@ -9,12 +9,11 @@ publish.workspace = true
 
 [dependencies]
 mogambo-exchange.workspace = true
+mogambo-json.workspace = true
 mogambo-math.workspace = true
 mogambo-modeling.workspace = true
 mogambo-sketch.workspace = true
 mogambo-topology.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 # 0005. What is written here and what is used
 
-Status: Accepted
+Status: Accepted; its dependency rules are superseded by record 0015
 
 ## Context
 

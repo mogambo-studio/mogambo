@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Built by maturin with its own lock file; see its manifest.
-exclude = ["crates/mogambo-python"]
 
 [workspace.package]
 version = "0.0.0"
@@ -16,13 +14,12 @@ mogambo-math = { path = "crates/mogambo-math" }
 mogambo-engine = { path = "crates/mogambo-engine" }
 mogambo-exchange = { path = "crates/mogambo-exchange" }
 mogambo-geometry = { path = "crates/mogambo-geometry" }
+mogambo-json = { path = "crates/mogambo-json" }
 mogambo-modeling = { path = "crates/mogambo-modeling" }
 mogambo-sketch = { path = "crates/mogambo-sketch" }
 mogambo-topology = { path = "crates/mogambo-topology" }
 mogambo-testkit = { path = "crates/mogambo-testkit" }
 libm = "0.2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

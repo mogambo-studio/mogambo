@@ -1,5 +1,3 @@
-use serde::{Deserialize, Serialize};
-
 /// One action on a document.
 ///
 /// Commands are plain data. On the wire each is a JSON object whose `op`
@@ -7,22 +5,18 @@ use serde::{Deserialize, Serialize};
 /// `{"op": "point.create", "id": "a", "at": [0, 0, 0]}`. Unknown fields are
 /// rejected rather than ignored, so a misspelt field is an error and not a
 /// silent default.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Creates a point.
-    #[serde(rename = "point.create")]
     PointCreate {
         /// Identifier for the new point. If omitted, the engine assigns the
         /// next free `point-N`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         /// Position as `[x, y, z]`.
         at: [f64; 3],
     },
 
     /// Moves existing entities by a rigid transform.
-    #[serde(rename = "entity.transform")]
     EntityTransform {
         /// Identifiers of the entities to move.
         targets: Vec<String>,
@@ -31,7 +25,6 @@ pub enum Command {
     },
 
     /// Measures the distance between two points. Does not change the document.
-    #[serde(rename = "measure.distance")]
     MeasureDistance {
         /// Identifier of the first point.
         from: String,
@@ -40,12 +33,10 @@ pub enum Command {
     },
 
     /// Creates an empty sketch on a plane.
-    #[serde(rename = "sketch.create")]
     SketchCreate {
         /// Identifier for the new sketch.
         id: String,
         /// The plane the sketch lies on. Defaults to `"xy"`.
-        #[serde(default)]
         plane: PlaneSpec,
     },
 
@@ -55,21 +46,17 @@ pub enum Command {
     ///
     /// Points are added before the lines, circles and arcs that use them,
     /// whatever order they are listed in.
-    #[serde(rename = "sketch.add")]
     SketchAdd {
         /// The sketch.
         sketch: String,
         /// Entities to add.
-        #[serde(default)]
         entities: Vec<EntitySpec>,
         /// Constraints and dimensions to add.
-        #[serde(default)]
         constraints: Vec<ConstraintSpec>,
     },
 
     /// Changes the value of a dimension, then solves the sketch and
     /// rebuilds every feature made from it.
-    #[serde(rename = "sketch.dimension")]
     SketchDimension {
         /// The sketch.
         sketch: String,
@@ -82,7 +69,6 @@ pub enum Command {
 
     /// Removes constraints from a sketch, then solves it and rebuilds every
     /// feature made from it.
-    #[serde(rename = "sketch.remove")]
     SketchRemove {
         /// The sketch.
         sketch: String,
@@ -94,7 +80,6 @@ pub enum Command {
     ///
     /// The body keeps its link to the sketch: changing the sketch rebuilds
     /// it.
-    #[serde(rename = "feature.extrude")]
     FeatureExtrude {
         /// Identifier for the feature, and for the body it makes when
         /// `operation` is `new`. The faces it makes are named after it.
@@ -105,18 +90,15 @@ pub enum Command {
         /// other way.
         distance: f64,
         /// What to do with the extruded solid. Defaults to `new`.
-        #[serde(default, skip_serializing_if = "Operation::is_new")]
         operation: Operation,
         /// The body to join to, cut from or intersect with. Required unless
         /// `operation` is `new`; the body keeps its identifier.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<String>,
     },
 
     /// Revolves the profile of a sketch about an axis in its plane into a
     /// solid. Like an extrusion, it can make a new body or join, cut or
     /// intersect an existing one, and it rebuilds when its sketch changes.
-    #[serde(rename = "feature.revolve")]
     FeatureRevolve {
         /// Identifier for the feature, and for the body it makes when
         /// `operation` is `new`.
@@ -127,19 +109,15 @@ pub enum Command {
         axis: AxisSpec,
         /// The angle in degrees, anticlockwise looking against the axis
         /// direction. Defaults to a full turn, 360.
-        #[serde(default = "full_turn")]
         angle: f64,
         /// What to do with the revolved solid. Defaults to `new`.
-        #[serde(default, skip_serializing_if = "Operation::is_new")]
         operation: Operation,
         /// The body to join to, cut from or intersect with.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<String>,
     },
 
     /// Measures the volume, area, centroid and inertia of a solid body,
     /// taking its density as one. Does not change the document.
-    #[serde(rename = "measure.mass")]
     MeasureMass {
         /// The body.
         body: String,
@@ -150,7 +128,6 @@ pub enum Command {
     ///
     /// The engine does no I/O: the file is returned with the report, and the
     /// client decides where it goes.
-    #[serde(rename = "export.stl")]
     ExportStl {
         /// The bodies to write.
         bodies: Vec<String>,
@@ -159,14 +136,12 @@ pub enum Command {
         file: String,
         /// The greatest distance between a curved edge and its chords, in
         /// document units. Defaults to 0.01 mm.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         chord: Option<f64>,
     },
 
     /// Meshes bodies and writes them as one 3MF file, one object per body,
     /// in millimetres. 3MF is the 3D-printing format most slicers prefer:
     /// unlike STL it carries units and object names.
-    #[serde(rename = "export.3mf")]
     Export3mf {
         /// The bodies to write.
         bodies: Vec<String>,
@@ -174,7 +149,6 @@ pub enum Command {
         file: String,
         /// The greatest distance between a curved surface and its triangles,
         /// in document units. Defaults to 0.01 mm.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         chord: Option<f64>,
     },
 
@@ -183,7 +157,6 @@ pub enum Command {
     /// carries its persistent name.
     ///
     /// Like every export, the file is returned with the report.
-    #[serde(rename = "export.step")]
     ExportStep {
         /// The bodies to write.
         bodies: Vec<String>,
@@ -193,21 +166,17 @@ pub enum Command {
     },
 
     /// Opens a transaction. Transactions nest.
-    #[serde(rename = "tx.begin")]
     TxBegin {},
 
     /// Keeps every change made since the matching `tx.begin`.
-    #[serde(rename = "tx.commit")]
     TxCommit {},
 
     /// Discards every change made since the matching `tx.begin`.
-    #[serde(rename = "tx.rollback")]
     TxRollback {},
 }
 
 /// A rigid motion, as written in a command.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TransformSpec {
     /// Moves by a displacement.
     Translate {
@@ -221,14 +190,12 @@ pub enum TransformSpec {
         /// Angle in degrees, counter-clockwise when looking against the axis.
         angle_deg: f64,
         /// A point on the axis line. Defaults to the origin.
-        #[serde(default)]
         about: [f64; 3],
     },
 }
 
 /// What a feature does with the solid it sweeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Operation {
     /// Makes a new body.
     #[default]
@@ -241,19 +208,8 @@ pub enum Operation {
     Intersect,
 }
 
-impl Operation {
-    fn is_new(&self) -> bool {
-        *self == Self::New
-    }
-}
-
-fn full_turn() -> f64 {
-    360.0
-}
-
 /// An axis in a sketch's plane, as written in a command.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AxisSpec {
     /// The sketch's own X or Y axis, through its origin.
     Named(NamedAxis),
@@ -267,8 +223,7 @@ pub enum AxisSpec {
 }
 
 /// A sketch's coordinate axes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NamedAxis {
     /// The sketch's X axis.
     X,
@@ -277,8 +232,7 @@ pub enum NamedAxis {
 }
 
 /// A plane, as written in a command: a name, or a frame.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PlaneSpec {
     /// One of the three coordinate planes.
     Named(NamedPlane),
@@ -303,8 +257,7 @@ impl Default for PlaneSpec {
 /// The coordinate planes. Each is right-handed: `xy` has normal +Z, `yz`
 /// has normal +X with sketch X along +Y, and `zx` has normal +Y with sketch
 /// X along +Z.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NamedPlane {
     /// The XY plane.
     Xy,
@@ -316,8 +269,7 @@ pub enum NamedPlane {
 
 /// A sketch entity, as written in a command. Coordinates and lengths are in
 /// document units, in the sketch plane.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EntitySpec {
     /// A point.
     Point {
@@ -358,20 +310,17 @@ pub enum EntitySpec {
 }
 
 /// A constraint or dimension, as written in a command.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConstraintSpec {
     /// Identifier, unique within the sketch. If omitted, the engine assigns
     /// the next free `c-N`. Give one to any dimension you mean to change.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// The constraint.
-    #[serde(flatten)]
     pub kind: ConstraintKind,
 }
 
 /// The kinds of constraint. Dimensions carry their value.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ConstraintKind {
     /// The point stays at `at`.
     Fixed {
@@ -506,8 +455,7 @@ pub enum ConstraintKind {
 }
 
 /// What a successful command produced.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// A point was created.
     PointCreated {
@@ -571,7 +519,6 @@ pub enum Outcome {
         /// The file name.
         file: String,
         /// Number of triangles, for a mesh format.
-        #[serde(skip_serializing_if = "Option::is_none")]
         triangles: Option<usize>,
         /// Size of the file in bytes.
         bytes: usize,
@@ -584,7 +531,7 @@ pub enum Outcome {
 }
 
 /// An entity that is not fully defined.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreeEntity {
     /// The entity.
     pub id: String,

@@ -20,6 +20,7 @@ dependencies = [
  "mogambo-math",
  "mogambo-modeling",
  "mogambo-sketch",
+ "mogambo-testkit",
  "mogambo-topology",
 ]
 
@@ -45,6 +46,9 @@ dependencies = [
 [[package]]
 name = "mogambo-json"
 version = "0.0.0"
+dependencies = [
+ "mogambo-testkit",
+]
 
 [[package]]
 name = "mogambo-math"
@@ -82,4 +86,5 @@ version = "0.0.0"
 dependencies = [
  "mogambo-geometry",
  "mogambo-math",
+ "mogambo-testkit",
 ]

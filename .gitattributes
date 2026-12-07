@@ -2,3 +2,6 @@
 # platform. Golden test files are compared byte for byte, so a checkout that
 # rewrites line endings would break determinism tests on Windows.
 * text=auto eol=lf
+
+# Conformance files are byte-exact test inputs: never convert line endings.
+crates/mogambo-json/tests/suite/*.json -text

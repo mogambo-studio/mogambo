@@ -486,7 +486,11 @@ impl Parser<'_> {
             }
         }
         let text = core::str::from_utf8(&self.text[start..self.pos]).expect("ASCII");
-        if !float && let Ok(i) = text.parse::<i64>() {
+        // An integer, unless it is -0, which only a float can hold.
+        if !float
+            && text != "-0"
+            && let Ok(i) = text.parse::<i64>()
+        {
             return Ok(Value::Int(i));
         }
         // The standard library parses decimal text to the nearest f64.
@@ -576,8 +580,12 @@ impl Parser<'_> {
         let Some(digits) = self.text.get(self.pos..self.pos + 4) else {
             return Err(self.error("expected four hex digits"));
         };
-        let s = core::str::from_utf8(digits).map_err(|_| self.error("expected four hex digits"))?;
-        let v = u32::from_str_radix(s, 16).map_err(|_| self.error("expected four hex digits"))?;
+        // Exactly four hex digits: no sign, which from_str_radix would allow.
+        if !digits.iter().all(u8::is_ascii_hexdigit) {
+            return Err(self.error("expected four hex digits"));
+        }
+        let s = core::str::from_utf8(digits).expect("ASCII");
+        let v = u32::from_str_radix(s, 16).expect("checked digits");
         self.pos += 4;
         Ok(v)
     }
@@ -597,6 +605,10 @@ mod tests {
             Value::Float(3.0)
         );
         assert_eq!(parse(&v.to_compact()).unwrap(), v);
+        assert_eq!(
+            parse("-0").unwrap().as_f64().unwrap().to_bits(),
+            (-0.0f64).to_bits()
+        );
         assert_eq!(parse(&v.to_pretty()).unwrap(), v);
         assert_eq!(
             v.get("b").unwrap().get("c").unwrap().as_str().unwrap(),
@@ -652,6 +664,7 @@ mod tests {
             let e = parse(text).unwrap_err();
             assert_eq!((e.line, e.column), (line, column), "{text}: {e}");
         }
+        assert!(parse(r#""\u+041""#).is_err());
         let deep = "[".repeat(MAX_DEPTH + 1);
         assert!(parse(&deep).unwrap_err().message.contains("deeply"));
     }

@@ -120,6 +120,26 @@ jobs:
           "../$vpy" -m unittest discover -s tests -v
           "../$vpy" -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
 
+  fuzz:
+    name: Fuzz the parsers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: JSON reader, two million mutations
+        run: MOGAMBO_FUZZ=2000000 cargo test --locked --release -p mogambo-json --test fuzz
+      - name: Name parser, one million mutations
+        run: MOGAMBO_FUZZ=1000000 cargo test --locked --release -p mogambo-topology --test fuzz_names
+      - name: Command reader and engine, twenty thousand scripts
+        run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-engine --test fuzz
+
   interop:
     name: STEP read by OpenCASCADE
     runs-on: ubuntu-latest

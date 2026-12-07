@@ -11,5 +11,8 @@ publish.workspace = true
 mogambo-math.workspace = true
 mogambo-geometry.workspace = true
 
+[dev-dependencies]
+mogambo-testkit.workspace = true
+
 [lints]
 workspace = true

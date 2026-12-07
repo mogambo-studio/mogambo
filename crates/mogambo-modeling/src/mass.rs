@@ -110,6 +110,13 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
     })
 }
 
+/// The contribution of one face to the volume its shell encloses. Summed
+/// over a closed shell, it is the shell's signed volume. Zero if the face
+/// cannot be integrated.
+pub(crate) fn face_volume(body: &Body, face: FaceId) -> f64 {
+    face_moments(body, face, Point3::ORIGIN).map_or(0.0, |m| m.0[0])
+}
+
 /// Volume, area, first moments (x, y, z) and second moments (xx, yy, zz,
 /// xy, yz, zx), in that order.
 #[derive(Debug, Clone, Copy, Default)]

@@ -1,0 +1,1299 @@
+//! Union, subtraction and intersection of solids.
+//!
+//! See `docs/decisions/0013-boolean-operations.md`. In outline: every edge
+//! of each solid is intersected with every face of the other, giving the
+//! vertices of the result; every face of one is intersected with every face
+//! of the other, giving its new edges; edges are split at the vertices,
+//! faces are split along the new edges into fragments, each fragment is
+//! classified against the other solid, and the fragments the operation
+//! keeps are assembled into a body and checked.
+
+mod domain;
+mod geom;
+
+use core::fmt;
+use std::collections::{BTreeMap, BTreeSet};
+
+use mogambo_geometry::{Curve, Surface, TAU};
+use mogambo_math::{Point3, Tolerance, Vec3, scalar};
+use mogambo_topology::{Body, BodyBuilder, BodyKind, NameError, Problem, Sense};
+
+use domain::{Containment, Domain, Use};
+use geom::{CurveSurface, SurfaceSurface};
+
+/// Which boolean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BooleanOp {
+    /// Everything in either solid.
+    Union,
+    /// Everything in the first solid and not in the second.
+    Subtract,
+    /// Everything in both solids.
+    Intersect,
+}
+
+/// Why a boolean failed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BooleanError {
+    /// Both operands must be solids.
+    NotSolid,
+    /// The operands use different tolerances.
+    ToleranceMismatch,
+    /// Two faces meet in a way not handled yet. Carries both faces' names
+    /// and what was not handled.
+    Unsupported {
+        /// One entity.
+        a: String,
+        /// The other.
+        b: String,
+        /// What is not handled.
+        what: &'static str,
+    },
+    /// The result would touch itself along an edge or at a point.
+    NonManifold(String),
+    /// The result would have a hollow inside it, which is not built yet.
+    Voids,
+    /// A name could not be made.
+    Name(NameError),
+    /// The assembled result failed the validity check. This is a fault in
+    /// the boolean, reported rather than hidden.
+    Invalid(Vec<Problem>),
+    /// A step could not finish; carries what it was doing.
+    Internal(String),
+}
+
+impl fmt::Display for BooleanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotSolid => f.write_str("both bodies must be solids"),
+            Self::ToleranceMismatch => f.write_str("the bodies use different tolerances"),
+            Self::Unsupported { a, b, what } => {
+                write!(f, "{a} and {b} meet in a way not handled yet: {what}")
+            }
+            Self::NonManifold(at) => write!(
+                f,
+                "the result would touch itself at {at}; non-manifold solids are not supported"
+            ),
+            Self::Voids => {
+                f.write_str("the result would have a hollow inside it, which is not supported yet")
+            }
+            Self::Name(e) => write!(f, "{e}"),
+            Self::Invalid(problems) => {
+                f.write_str("the result is not a valid solid:")?;
+                for p in problems {
+                    write!(f, " {p};")?;
+                }
+                Ok(())
+            }
+            Self::Internal(what) => write!(f, "the boolean could not {what}"),
+        }
+    }
+}
+
+impl std::error::Error for BooleanError {}
+
+impl From<NameError> for BooleanError {
+    fn from(e: NameError) -> Self {
+        Self::Name(e)
+    }
+}
+
+/// Combines two solids. `Ok(None)` means the result is empty.
+pub fn boolean(a: &Body, b: &Body, op: BooleanOp) -> Result<Option<Body>, BooleanError> {
+    if a.kind() != BodyKind::Solid || b.kind() != BodyKind::Solid {
+        return Err(BooleanError::NotSolid);
+    }
+    if a.tolerance() != b.tolerance() {
+        return Err(BooleanError::ToleranceMismatch);
+    }
+    let mut w = Work::new(*a.tolerance());
+    w.import(a, Solid::A)?;
+    w.import(b, Solid::B)?;
+    w.domains = (0..w.faces.len())
+        .map(|f| w.domain_of(f, &w.faces[f].loops))
+        .collect::<Result<_, _>>()?;
+    w.boxes();
+    w.edge_face()?;
+    w.face_face()?;
+    w.split_edges();
+    w.merge_overlaps();
+    w.imprint_contained();
+    let fragments = w.fragments()?;
+    let kept = w.select(&fragments, op)?;
+    if kept.is_empty() {
+        return Ok(None);
+    }
+    w.assemble(&fragments, &kept).map(Some)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Solid {
+    A,
+    B,
+    /// An edge made where the solids meet.
+    New,
+}
+
+#[derive(Debug, Clone)]
+struct WEdge {
+    curve: Curve,
+    t0: f64,
+    t1: f64,
+    v0: usize,
+    v1: usize,
+    name: String,
+    solid: Solid,
+    /// Where other edges or faces cross it, before splitting.
+    splits: Vec<(f64, usize)>,
+    /// The faces it was made between, for new edges.
+    between: Option<(usize, usize)>,
+}
+
+impl WEdge {
+    fn speed(&self) -> f64 {
+        match &self.curve {
+            Curve::Circle(c) => c.radius(),
+            Curve::Ellipse(e) => e.major_radius(),
+            Curve::Line(_) => 1.0,
+        }
+    }
+
+    fn length(&self) -> f64 {
+        (self.t1 - self.t0).abs() * self.speed()
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WFace {
+    surface: Surface,
+    sense: Sense,
+    name: String,
+    solid: Solid,
+    loops: Vec<Vec<(usize, Sense)>>,
+    /// New edges lying inside the face, used in both directions.
+    extra: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Inside,
+    Outside,
+    /// On a face of the other solid: `same` if both face the same way.
+    On {
+        same: bool,
+        face: usize,
+    },
+}
+
+struct Fragment {
+    face: usize,
+    loops: Vec<Vec<(usize, Sense)>>,
+    class: Class,
+}
+
+struct Kept {
+    fragment: usize,
+    reversed: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BBox {
+    lo: [f64; 3],
+    hi: [f64; 3],
+}
+
+impl BBox {
+    fn empty() -> Self {
+        Self {
+            lo: [f64::INFINITY; 3],
+            hi: [f64::NEG_INFINITY; 3],
+        }
+    }
+
+    fn add(&mut self, p: Point3, margin: f64) {
+        for (k, c) in p.to_array().into_iter().enumerate() {
+            self.lo[k] = self.lo[k].min(c - margin);
+            self.hi[k] = self.hi[k].max(c + margin);
+        }
+    }
+
+    fn overlaps(&self, o: &Self) -> bool {
+        (0..3).all(|k| self.lo[k] <= o.hi[k] && o.lo[k] <= self.hi[k])
+    }
+}
+
+struct Work {
+    tol: Tolerance,
+    verts: Vec<Point3>,
+    edges: Vec<WEdge>,
+    faces: Vec<WFace>,
+    domains: Vec<Domain>,
+    face_boxes: Vec<BBox>,
+    edge_boxes: Vec<BBox>,
+    /// Vertices known to lie on each face, beyond its own boundary.
+    on_face: Vec<BTreeSet<usize>>,
+    /// Edges that lie in a face's surface: (edge, face).
+    contained: Vec<(usize, usize)>,
+    /// What each original edge was split into, in order from `v0`.
+    pieces: BTreeMap<usize, Vec<usize>>,
+    /// Edges merged into others: edge → (kept edge, runs the other way).
+    merged: BTreeMap<usize, (usize, bool)>,
+}
+
+impl Work {
+    fn new(tol: Tolerance) -> Self {
+        Self {
+            tol,
+            verts: Vec::new(),
+            edges: Vec::new(),
+            faces: Vec::new(),
+            domains: Vec::new(),
+            face_boxes: Vec::new(),
+            edge_boxes: Vec::new(),
+            on_face: Vec::new(),
+            contained: Vec::new(),
+            pieces: BTreeMap::new(),
+            merged: BTreeMap::new(),
+        }
+    }
+
+    fn res(&self) -> f64 {
+        self.tol.resolution()
+    }
+
+    /// The vertex at `p`, made if no vertex is within the resolution.
+    fn vertex(&mut self, p: Point3) -> usize {
+        let r = self.res();
+        if let Some(i) = self.verts.iter().position(|&q| q.distance(p) <= r) {
+            return i;
+        }
+        self.verts.push(p);
+        self.verts.len() - 1
+    }
+
+    fn import(&mut self, body: &Body, solid: Solid) -> Result<(), BooleanError> {
+        let names = body.names();
+        let mut vmap = BTreeMap::new();
+        for v in body.vertex_ids() {
+            let i = self.vertex(body.vertex(v).point());
+            vmap.insert(v, i);
+        }
+        let mut emap = BTreeMap::new();
+        for e in body.edge_ids() {
+            let edge = body.edge(e);
+            let [t0, t1] = edge.interval();
+            emap.insert(e, self.edges.len());
+            self.edges.push(WEdge {
+                curve: *body.curve(edge.curve()),
+                t0,
+                t1,
+                v0: vmap[&edge.start()],
+                v1: vmap[&edge.end()],
+                name: names.text(edge.name()).to_owned(),
+                solid,
+                splits: Vec::new(),
+                between: None,
+            });
+        }
+        for f in body.face_ids() {
+            let face = body.face(f);
+            let surface = *body.surface(face.surface());
+            let name = names.text(face.name()).to_owned();
+            if !geom::supported(&surface) {
+                return Err(BooleanError::Unsupported {
+                    a: name,
+                    b: String::from("the other body"),
+                    what: "booleans handle planes and cylinders so far",
+                });
+            }
+            let loops = face
+                .loops()
+                .iter()
+                .map(|&l| {
+                    body.loop_(l)
+                        .coedges()
+                        .iter()
+                        .map(|&c| (emap[&body.coedge(c).edge()], body.coedge(c).sense()))
+                        .collect()
+                })
+                .collect();
+            self.faces.push(WFace {
+                surface,
+                sense: face.sense(),
+                name,
+                solid,
+                loops,
+                extra: Vec::new(),
+            });
+            self.on_face.push(BTreeSet::new());
+        }
+        Ok(())
+    }
+
+    fn uses<'a>(&'a self, l: &[(usize, Sense)]) -> Vec<Use<'a>> {
+        l.iter()
+            .map(|&(e, sense)| {
+                let edge = &self.edges[e];
+                let (start, end) = match sense {
+                    Sense::Same => (edge.v0, edge.v1),
+                    Sense::Reversed => (edge.v1, edge.v0),
+                };
+                Use {
+                    curve: &edge.curve,
+                    t0: edge.t0,
+                    t1: edge.t1,
+                    start: self.verts[start],
+                    end: self.verts[end],
+                    sense,
+                }
+            })
+            .collect()
+    }
+
+    fn domain_of(&self, f: usize, loops: &[Vec<(usize, Sense)>]) -> Result<Domain, BooleanError> {
+        let uses: Vec<Vec<Use<'_>>> = loops.iter().map(|l| self.uses(l)).collect();
+        Domain::new(&self.faces[f].surface, &uses).ok_or_else(|| BooleanError::Unsupported {
+            a: self.faces[f].name.clone(),
+            b: String::from("its own boundary"),
+            what: "a face bounded by curves not handled yet",
+        })
+    }
+
+    fn contains(&self, f: usize, p: Point3) -> Containment {
+        self.domains[f].contains(p, 10.0 * self.res())
+    }
+
+    fn boxes(&mut self) {
+        let margin = 10.0 * self.res();
+        self.edge_boxes = self
+            .edges
+            .iter()
+            .map(|e| {
+                let mut b = BBox::empty();
+                let (n, extra) = match &e.curve {
+                    Curve::Line(_) => (1, 0.0),
+                    Curve::Circle(c) => (16, 0.02 * c.radius()),
+                    Curve::Ellipse(el) => (16, 0.02 * el.major_radius()),
+                };
+                for k in 0..=n {
+                    let t = e.t0 + (e.t1 - e.t0) * k as f64 / n as f64;
+                    b.add(e.curve.point(t), margin + extra);
+                }
+                b
+            })
+            .collect();
+        self.face_boxes = self
+            .faces
+            .iter()
+            .map(|f| {
+                let mut b = BBox::empty();
+                for &(e, _) in f.loops.iter().flatten() {
+                    let eb = &self.edge_boxes[e];
+                    b.add(Point3::from_array(eb.lo), 0.0);
+                    b.add(Point3::from_array(eb.hi), 0.0);
+                }
+                b
+            })
+            .collect();
+    }
+
+    fn unsupported(&self, a: &str, b: &str, what: &'static str) -> BooleanError {
+        BooleanError::Unsupported {
+            a: a.to_owned(),
+            b: b.to_owned(),
+            what,
+        }
+    }
+
+    /// Step 1: where each edge of one solid crosses each face of the other.
+    fn edge_face(&mut self) -> Result<(), BooleanError> {
+        let res = self.res();
+        for e in 0..self.edges.len() {
+            for f in 0..self.faces.len() {
+                if self.edges[e].solid == self.faces[f].solid
+                    || !self.edge_boxes[e].overlaps(&self.face_boxes[f])
+                {
+                    continue;
+                }
+                let edge = self.edges[e].clone();
+                match geom::curve_surface(&self.tol, &edge.curve, &self.faces[f].surface) {
+                    CurveSurface::Unsupported => {
+                        return Err(self.unsupported(
+                            &edge.name,
+                            &self.faces[f].name,
+                            "this curve and surface",
+                        ));
+                    }
+                    CurveSurface::Contained => self.contained.push((e, f)),
+                    CurveSurface::Points(ts) => {
+                        let slack = 10.0 * res / edge.speed();
+                        for t in ts {
+                            let t = match edge.curve.period() {
+                                Some(p) => edge.t0 + (t - edge.t0).rem_euclid(p),
+                                None => t,
+                            };
+                            let t = if t > edge.t1
+                                && t - edge.t1 > slack
+                                && edge.curve.period().is_some()
+                            {
+                                // Just before the start of a closed edge.
+                                t - TAU
+                            } else {
+                                t
+                            };
+                            if t < edge.t0 - slack || t > edge.t1 + slack {
+                                continue;
+                            }
+                            let p = edge.curve.point(t);
+                            if self.contains(f, p) == Containment::Outside {
+                                continue;
+                            }
+                            let v = self.vertex(p);
+                            self.on_face[f].insert(v);
+                            if v != edge.v0 && v != edge.v1 {
+                                self.edges[e].splits.push((t, v));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every vertex known to lie on face `f`.
+    fn vertices_on(&self, f: usize) -> BTreeSet<usize> {
+        let mut set = self.on_face[f].clone();
+        for &(e, _) in self.faces[f].loops.iter().flatten() {
+            let edge = &self.edges[e];
+            set.insert(edge.v0);
+            set.insert(edge.v1);
+            set.extend(edge.splits.iter().map(|&(_, v)| v));
+        }
+        set
+    }
+
+    /// Step 2: the new edges where faces of the two solids cross.
+    fn face_face(&mut self) -> Result<(), BooleanError> {
+        let res = self.res();
+        let (a_faces, b_faces): (Vec<usize>, Vec<usize>) =
+            (0..self.faces.len()).partition(|&f| self.faces[f].solid == Solid::A);
+        for &fa in &a_faces {
+            for &fb in &b_faces {
+                if !self.face_boxes[fa].overlaps(&self.face_boxes[fb]) {
+                    continue;
+                }
+                let curves = match geom::surface_surface(
+                    &self.tol,
+                    &self.faces[fa].surface,
+                    &self.faces[fb].surface,
+                ) {
+                    SurfaceSurface::Unsupported => {
+                        return Err(self.unsupported(
+                            &self.faces[fa].name,
+                            &self.faces[fb].name,
+                            "these two surfaces",
+                        ));
+                    }
+                    SurfaceSurface::Coincident => continue,
+                    SurfaceSurface::Curves(c) => c,
+                };
+                let mut candidates = self.vertices_on(fa);
+                candidates.extend(self.vertices_on(fb));
+                for curve in curves {
+                    let mut on: Vec<(f64, usize)> = candidates
+                        .iter()
+                        .filter_map(|&v| {
+                            let p = self.verts[v];
+                            let t = curve.closest_parameter(p);
+                            (curve.point(t).distance(p) <= 10.0 * res).then_some((t, v))
+                        })
+                        .collect();
+                    on.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    let closed = curve.period().is_some();
+                    let spans: Vec<(f64, usize, f64, usize)> = if closed {
+                        if on.is_empty() {
+                            // A whole circle with no vertex on it yet.
+                            let mid = curve.point(scalar::PI);
+                            if self.contains(fa, mid) == Containment::Inside
+                                && self.contains(fb, mid) == Containment::Inside
+                            {
+                                let v = self.vertex(curve.point(0.0));
+                                vec![(0.0, v, TAU, v)]
+                            } else {
+                                Vec::new()
+                            }
+                        } else {
+                            (0..on.len())
+                                .map(|k| {
+                                    let (t0, v0) = on[k];
+                                    let (t1, v1) = if k + 1 < on.len() {
+                                        on[k + 1]
+                                    } else {
+                                        (on[0].0 + TAU, on[0].1)
+                                    };
+                                    (t0, v0, t1, v1)
+                                })
+                                .collect()
+                        }
+                    } else {
+                        on.windows(2)
+                            .map(|w| (w[0].0, w[0].1, w[1].0, w[1].1))
+                            .collect()
+                    };
+                    for (t0, v0, t1, v1) in spans {
+                        if (t1 - t0) * speed(&curve) <= res || (v0 == v1 && !closed) {
+                            continue;
+                        }
+                        let mid = curve.point((t0 + t1) / 2.0);
+                        if self.contains(fa, mid) != Containment::Inside
+                            || self.contains(fb, mid) != Containment::Inside
+                        {
+                            continue;
+                        }
+                        let e = self.edges.len();
+                        self.edges.push(WEdge {
+                            curve,
+                            t0,
+                            t1,
+                            v0,
+                            v1,
+                            name: String::new(),
+                            solid: Solid::New,
+                            splits: Vec::new(),
+                            between: Some((fa, fb)),
+                        });
+                        self.faces[fa].extra.push(e);
+                        self.faces[fb].extra.push(e);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Step 3: split every edge at the vertices found on it.
+    fn split_edges(&mut self) {
+        for e in 0..self.edges.len() {
+            let mut splits = core::mem::take(&mut self.edges[e].splits);
+            if splits.is_empty() {
+                continue;
+            }
+            splits.sort_by(|x, y| x.0.total_cmp(&y.0));
+            splits.dedup_by_key(|s| s.1);
+            let original = self.edges[e].clone();
+            let mut chain = vec![e];
+            let mut points: Vec<(f64, usize)> = vec![(original.t0, original.v0)];
+            points.extend(splits);
+            points.push((original.t1, original.v1));
+            points.dedup_by_key(|s| s.1);
+            // A closed edge split at its start would leave a repeated end.
+            if points.len() < 2 {
+                continue;
+            }
+            for (k, w) in points.windows(2).enumerate() {
+                let piece = WEdge {
+                    t0: w[0].0,
+                    t1: w[1].0,
+                    v0: w[0].1,
+                    v1: w[1].1,
+                    splits: Vec::new(),
+                    ..original.clone()
+                };
+                if k == 0 {
+                    self.edges[e] = piece;
+                } else {
+                    chain.push(self.edges.len());
+                    self.edges.push(piece);
+                }
+            }
+            for face in &mut self.faces {
+                for l in &mut face.loops {
+                    let mut out = Vec::with_capacity(l.len() + chain.len());
+                    for &(x, sense) in l.iter() {
+                        if x != e {
+                            out.push((x, sense));
+                        } else if sense == Sense::Same {
+                            out.extend(chain.iter().map(|&c| (c, Sense::Same)));
+                        } else {
+                            out.extend(chain.iter().rev().map(|&c| (c, Sense::Reversed)));
+                        }
+                    }
+                    *l = out;
+                }
+            }
+            self.pieces.insert(e, chain);
+        }
+    }
+
+    /// Edges of the two solids that coincide become one edge.
+    fn merge_overlaps(&mut self) {
+        let res = self.res();
+        let mut by_ends: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+        for (i, e) in self.edges.iter().enumerate() {
+            by_ends
+                .entry((e.v0.min(e.v1), e.v0.max(e.v1)))
+                .or_default()
+                .push(i);
+        }
+        for group in by_ends.values() {
+            for (k, &i) in group.iter().enumerate() {
+                if self.merged.contains_key(&i) {
+                    continue;
+                }
+                for &j in &group[k + 1..] {
+                    if self.merged.contains_key(&j) || self.edges[i].solid == self.edges[j].solid {
+                        continue;
+                    }
+                    let (ei, ej) = (&self.edges[i], &self.edges[j]);
+                    let mi = ei.curve.point((ei.t0 + ei.t1) / 2.0);
+                    let mj = ej.curve.point((ej.t0 + ej.t1) / 2.0);
+                    if mi.distance(mj) > 10.0 * res {
+                        continue;
+                    }
+                    let flip = if ei.v0 != ei.v1 {
+                        ei.v0 != ej.v0
+                    } else {
+                        let ti = ei.curve.derivatives(ei.t0).first;
+                        let tj = ej.curve.derivatives(ej.t0).first;
+                        ti.dot(tj) < 0.0
+                    };
+                    self.merged.insert(j, (i, flip));
+                }
+            }
+        }
+        if self.merged.is_empty() {
+            return;
+        }
+        let merged = self.merged.clone();
+        let map = |(x, s): (usize, Sense)| match merged.get(&x) {
+            Some(&(y, true)) => (y, s.flipped()),
+            Some(&(y, false)) => (y, s),
+            None => (x, s),
+        };
+        for face in &mut self.faces {
+            for l in &mut face.loops {
+                for u in l.iter_mut() {
+                    *u = map(*u);
+                }
+            }
+            for x in &mut face.extra {
+                *x = map((*x, Sense::Same)).0;
+            }
+        }
+    }
+
+    /// Edges of one solid lying inside a face of the other become new
+    /// boundaries on that face.
+    fn imprint_contained(&mut self) {
+        for (e, f) in self.contained.clone() {
+            let chain = self.pieces.get(&e).cloned().unwrap_or_else(|| vec![e]);
+            for piece in chain {
+                let piece = self.merged.get(&piece).map_or(piece, |&(y, _)| y);
+                let on_boundary = self.faces[f]
+                    .loops
+                    .iter()
+                    .flatten()
+                    .any(|&(x, _)| x == piece);
+                if on_boundary || self.faces[f].extra.contains(&piece) {
+                    continue;
+                }
+                let edge = &self.edges[piece];
+                let mid = edge.curve.point((edge.t0 + edge.t1) / 2.0);
+                if self.contains(f, mid) == Containment::Inside {
+                    self.faces[f].extra.push(piece);
+                }
+            }
+        }
+    }
+
+    fn end_vertex(&self, (e, s): (usize, Sense)) -> usize {
+        match s {
+            Sense::Same => self.edges[e].v1,
+            Sense::Reversed => self.edges[e].v0,
+        }
+    }
+
+    fn start_vertex(&self, (e, s): (usize, Sense)) -> usize {
+        match s {
+            Sense::Same => self.edges[e].v0,
+            Sense::Reversed => self.edges[e].v1,
+        }
+    }
+
+    /// The outward normal of face `f` at a point on it.
+    fn normal(&self, f: usize, p: Point3) -> Vec3 {
+        let face = &self.faces[f];
+        let (u, v) = face.surface.closest_parameters(p);
+        let n = face.surface.normal(u, v);
+        if face.sense == Sense::Same { n } else { -n }
+    }
+
+    /// The direction a half-edge leaves its start, a little way along it.
+    fn leaving(&self, (e, s): (usize, Sense)) -> Vec3 {
+        let edge = &self.edges[e];
+        let step = (edge.t1 - edge.t0) * 1e-4;
+        let (t, dt) = match s {
+            Sense::Same => (edge.t0, step),
+            Sense::Reversed => (edge.t1, -step),
+        };
+        edge.curve.point(t + dt) - edge.curve.point(t)
+    }
+
+    /// Step 4: cut each face into fragments along its new edges.
+    fn fragments(&mut self) -> Result<Vec<Fragment>, BooleanError> {
+        let mut out = Vec::new();
+        for f in 0..self.faces.len() {
+            let mut halves: Vec<(usize, Sense)> =
+                self.faces[f].loops.iter().flatten().copied().collect();
+            for &e in &self.faces[f].extra {
+                halves.push((e, Sense::Same));
+                halves.push((e, Sense::Reversed));
+            }
+            let mut outgoing: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
+            for (i, &h) in halves.iter().enumerate() {
+                let v = self.start_vertex(h);
+                let p = self.verts[v];
+                let n = self.normal(f, p);
+                let x = any_perpendicular(n);
+                let y = n.cross(x);
+                let d = self.leaving(h);
+                outgoing
+                    .entry(v)
+                    .or_default()
+                    .push((scalar::atan2(d.dot(y), d.dot(x)), i));
+            }
+            for list in outgoing.values_mut() {
+                list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            }
+            let mut used = vec![false; halves.len()];
+            let mut loops: Vec<Vec<(usize, Sense)>> = Vec::new();
+            for start in 0..halves.len() {
+                if used[start] {
+                    continue;
+                }
+                let mut lp = Vec::new();
+                let mut h = start;
+                loop {
+                    if used[h] {
+                        if h == start {
+                            break;
+                        }
+                        return Err(BooleanError::Internal(format!(
+                            "trace the boundary of face {}",
+                            self.faces[f].name
+                        )));
+                    }
+                    used[h] = true;
+                    lp.push(halves[h]);
+                    let v = self.end_vertex(halves[h]);
+                    // The direction back along the half-edge just walked.
+                    let back = {
+                        let (e, s) = halves[h];
+                        self.leaving((e, s.flipped()))
+                    };
+                    let p = self.verts[v];
+                    let n = self.normal(f, p);
+                    let x = any_perpendicular(n);
+                    let y = n.cross(x);
+                    let back_angle = scalar::atan2(back.dot(y), back.dot(x));
+                    let list = outgoing.get(&v).ok_or_else(|| {
+                        BooleanError::Internal(format!(
+                            "close a loop on face {}",
+                            self.faces[f].name
+                        ))
+                    })?;
+                    // The next edge turning clockwise from the way back.
+                    let twin = (halves[h].0, halves[h].1.flipped());
+                    let candidates: Vec<&(f64, usize)> = list
+                        .iter()
+                        .filter(|&&(_, i)| halves[i] != twin || list.len() == 1)
+                        .collect();
+                    let next = candidates
+                        .iter()
+                        .filter(|&&&(a, _)| a < back_angle)
+                        .max_by(|a, b| a.0.total_cmp(&b.0))
+                        .or_else(|| candidates.iter().max_by(|a, b| a.0.total_cmp(&b.0)))
+                        .map(|&&(_, i)| i)
+                        .ok_or_else(|| {
+                            BooleanError::Internal(format!(
+                                "close a loop on face {}",
+                                self.faces[f].name
+                            ))
+                        })?;
+                    h = next;
+                    if h == start {
+                        break;
+                    }
+                }
+                loops.push(lp);
+            }
+            // Outer loops enclose positive area seen from outside; holes
+            // negative. Each hole belongs to the smallest outer loop around it.
+            let d = self.domain_of(f, &loops)?;
+            let sign = if self.faces[f].sense == Sense::Same {
+                1.0
+            } else {
+                -1.0
+            };
+            let areas: Vec<f64> = (0..loops.len()).map(|i| d.area(i) * sign).collect();
+            let outers: Vec<usize> = (0..loops.len()).filter(|&i| areas[i] > 0.0).collect();
+            let mut groups: BTreeMap<usize, Vec<usize>> =
+                outers.iter().map(|&o| (o, vec![o])).collect();
+            for i in (0..loops.len()).filter(|&i| areas[i] <= 0.0) {
+                // A loop running along the hole's own edges the other way
+                // is the region on the hole's far side, never around it.
+                let shares = |o: usize| {
+                    loops[i]
+                        .iter()
+                        .any(|&(e, _)| loops[o].iter().any(|&(x, _)| x == e))
+                };
+                let owner = outers
+                    .iter()
+                    .copied()
+                    .filter(|&o| !shares(o) && d.loop_inside(i, o))
+                    .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
+                    .ok_or_else(|| {
+                        BooleanError::Internal(format!(
+                            "place a hole in face {}",
+                            self.faces[f].name
+                        ))
+                    })?;
+                groups.get_mut(&owner).expect("an outer loop").push(i);
+            }
+            for members in groups.into_values() {
+                let fl: Vec<Vec<(usize, Sense)>> =
+                    members.iter().map(|&i| loops[i].clone()).collect();
+                let class = self.classify(f, &fl)?;
+                out.push(Fragment {
+                    face: f,
+                    loops: fl,
+                    class,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Step 5: where a fragment lies relative to the other solid.
+    fn classify(&self, f: usize, loops: &[Vec<(usize, Sense)>]) -> Result<Class, BooleanError> {
+        let q = self.interior_point(f, loops)?;
+        let other = match self.faces[f].solid {
+            Solid::A => Solid::B,
+            _ => Solid::A,
+        };
+        let res = self.res();
+        let others: Vec<usize> = (0..self.faces.len())
+            .filter(|&g| self.faces[g].solid == other)
+            .collect();
+        for &g in &others {
+            let on_surface =
+                geom::surface_distance(q, &self.faces[g].surface).is_some_and(|d| d <= 10.0 * res);
+            if on_surface && self.contains(g, q) != Containment::Outside {
+                let same = self.normal(f, q).dot(self.normal(g, q)) > 0.0;
+                return Ok(Class::On { same, face: g });
+            }
+        }
+        for d in RAYS {
+            let d = Vec3::new(d[0], d[1], d[2]).normalized().expect("non-zero");
+            let mut count = 0;
+            let mut clean = true;
+            for &g in &others {
+                let Some(hits) = geom::ray_surface(q, d, &self.faces[g].surface) else {
+                    clean = false;
+                    break;
+                };
+                for (t, cos) in hits {
+                    if t <= 10.0 * res {
+                        continue;
+                    }
+                    if cos.abs() < 1e-6 {
+                        clean = false;
+                        break;
+                    }
+                    match self.domains[g].contains(q + d * t, 100.0 * res) {
+                        Containment::Inside => count += 1,
+                        Containment::Boundary => {
+                            clean = false;
+                            break;
+                        }
+                        Containment::Outside => {}
+                    }
+                }
+                if !clean {
+                    break;
+                }
+            }
+            if clean {
+                return Ok(if count % 2 == 1 {
+                    Class::Inside
+                } else {
+                    Class::Outside
+                });
+            }
+        }
+        Err(BooleanError::Internal(format!(
+            "classify a piece of face {}",
+            self.faces[f].name
+        )))
+    }
+
+    /// A point well inside a fragment: a little way in from the middle of
+    /// its longest outer edge.
+    fn interior_point(
+        &self,
+        f: usize,
+        loops: &[Vec<(usize, Sense)>],
+    ) -> Result<Point3, BooleanError> {
+        let d = self.domain_of(f, loops)?;
+        let outer = &loops[0];
+        let &(e, s) = outer
+            .iter()
+            .max_by(|a, b| {
+                self.edges[a.0]
+                    .length()
+                    .total_cmp(&self.edges[b.0].length())
+            })
+            .ok_or_else(|| BooleanError::Internal(String::from("find an empty loop's middle")))?;
+        let edge = &self.edges[e];
+        let tm = (edge.t0 + edge.t1) / 2.0;
+        let der = edge.curve.derivatives(tm);
+        let tangent = if s == Sense::Same {
+            der.first
+        } else {
+            -der.first
+        };
+        let m = der.point;
+        let n = self.normal(f, m);
+        let inward = n.cross(tangent).normalized().ok_or_else(|| {
+            BooleanError::Internal(String::from("find the inside of a degenerate edge"))
+        })?;
+        let mut delta = 0.05 * edge.length();
+        for _ in 0..24 {
+            let mut q = m + inward * delta;
+            if let Surface::Cylinder(c) = &self.faces[f].surface {
+                let fr = c.frame();
+                let [x, y, z] = fr.to_local(q);
+                let rho = scalar::sqrt(x * x + y * y);
+                q = fr.to_world(x * c.radius() / rho, y * c.radius() / rho, z);
+            }
+            if d.contains(q, 10.0 * self.res()) == Containment::Inside {
+                return Ok(q);
+            }
+            delta /= 2.0;
+        }
+        Err(BooleanError::Internal(format!(
+            "find a point inside a piece of face {}",
+            self.faces[f].name
+        )))
+    }
+
+    /// Step 6a: the fragments the operation keeps.
+    fn select(&self, fragments: &[Fragment], op: BooleanOp) -> Result<Vec<Kept>, BooleanError> {
+        let mut kept = Vec::new();
+        for (i, fr) in fragments.iter().enumerate() {
+            let from_a = self.faces[fr.face].solid == Solid::A;
+            let keep = match (op, from_a, fr.class) {
+                (BooleanOp::Union, _, Class::Outside) => Some(false),
+                (BooleanOp::Union, true, Class::On { same: true, .. }) => Some(false),
+                (BooleanOp::Subtract, true, Class::Outside) => Some(false),
+                (BooleanOp::Subtract, true, Class::On { same: false, .. }) => Some(false),
+                (BooleanOp::Subtract, false, Class::Inside) => Some(true),
+                (BooleanOp::Intersect, _, Class::Inside) => Some(false),
+                (BooleanOp::Intersect, true, Class::On { same: true, .. }) => Some(false),
+                _ => None,
+            };
+            if let Some(reversed) = keep {
+                kept.push(Kept {
+                    fragment: i,
+                    reversed,
+                });
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Step 6b: sew the kept fragments into a body.
+    fn assemble(&self, fragments: &[Fragment], kept: &[Kept]) -> Result<Body, BooleanError> {
+        // Every loop, oriented as it will be in the result.
+        let face_loops: Vec<Vec<Vec<(usize, Sense)>>> = kept
+            .iter()
+            .map(|k| {
+                let fr = &fragments[k.fragment];
+                if k.reversed {
+                    fr.loops
+                        .iter()
+                        .map(|l| l.iter().rev().map(|&(e, s)| (e, s.flipped())).collect())
+                        .collect()
+                } else {
+                    fr.loops.clone()
+                }
+            })
+            .collect();
+
+        // Each used edge, with the kept faces on either side.
+        let mut users: BTreeMap<usize, Vec<(usize, Sense)>> = BTreeMap::new();
+        for (k, loops) in face_loops.iter().enumerate() {
+            for &(e, s) in loops.iter().flatten() {
+                users.entry(e).or_default().push((k, s));
+            }
+        }
+        for (&e, u) in &users {
+            let balanced = u.len() == 2 && u[0].1 != u[1].1;
+            if !balanced {
+                let at = self.edge_label(e);
+                return Err(if u.len() > 2 {
+                    BooleanError::NonManifold(at)
+                } else {
+                    BooleanError::Internal(format!("close the result along {at}"))
+                });
+            }
+        }
+
+        // Names: faces first, then edges and vertices from the faces.
+        let mut b = BodyBuilder::new(BodyKind::Solid, self.tol);
+        let face_names = self.face_names(&mut b, fragments, kept)?;
+        let mut edge_names = BTreeMap::new();
+        for (&e, u) in &users {
+            let (fa, fb) = (face_names[u[0].0], face_names[u[1].0]);
+            let name = if fa == fb {
+                b.names()
+                    .parse(&self.edges[e].name)
+                    .map_err(|_| BooleanError::Internal(String::from("read an edge's name")))?
+            } else {
+                b.names().edge(fa, fb)?
+            };
+            edge_names.insert(e, name);
+        }
+        let mut vertex_faces: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for (&e, u) in &users {
+            for v in [self.edges[e].v0, self.edges[e].v1] {
+                vertex_faces
+                    .entry(v)
+                    .or_default()
+                    .extend(u.iter().map(|x| x.0));
+            }
+        }
+        let mut vertex_names = BTreeMap::new();
+        for (&v, fs) in &vertex_faces {
+            let names: Vec<_> = fs.iter().map(|&k| face_names[k]).collect();
+            vertex_names.insert(v, b.names().vertex(&names)?);
+        }
+        let edge_names = unique(&mut b, edge_names)?;
+        let vertex_names = unique(&mut b, vertex_names)?;
+
+        let mut vids = BTreeMap::new();
+        for (&v, &name) in &vertex_names {
+            vids.insert(v, b.add_vertex(self.verts[v], name));
+        }
+        let mut eids = BTreeMap::new();
+        for (&e, &name) in &edge_names {
+            let edge = &self.edges[e];
+            let c = b.add_curve(edge.curve);
+            eids.insert(
+                e,
+                b.add_edge(c, [edge.t0, edge.t1], vids[&edge.v0], vids[&edge.v1], name),
+            );
+        }
+        let mut fids = Vec::with_capacity(kept.len());
+        for (k, kp) in kept.iter().enumerate() {
+            let fr = &fragments[kp.fragment];
+            let face = &self.faces[fr.face];
+            let s = b.add_surface(face.surface);
+            let sense = if kp.reversed {
+                face.sense.flipped()
+            } else {
+                face.sense
+            };
+            let id = b.add_face(s, sense, face_names[k]);
+            for l in &face_loops[k] {
+                let uses: Vec<_> = l.iter().map(|&(e, s)| (eids[&e], s)).collect();
+                b.add_loop(id, &uses);
+            }
+            fids.push(id);
+        }
+        // Shells: faces connected through shared edges.
+        let mut parent: Vec<usize> = (0..kept.len()).collect();
+        fn root(p: &mut [usize], mut i: usize) -> usize {
+            while p[i] != i {
+                p[i] = p[p[i]];
+                i = p[i];
+            }
+            i
+        }
+        for u in users.values() {
+            let (x, y) = (root(&mut parent, u[0].0), root(&mut parent, u[1].0));
+            if x != y {
+                parent[x.max(y)] = x.min(y);
+            }
+        }
+        let mut shells: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for k in 0..kept.len() {
+            let r = root(&mut parent, k);
+            shells.entry(r).or_default().push(k);
+        }
+        for members in shells.values() {
+            let faces: Vec<_> = members.iter().map(|&k| fids[k]).collect();
+            let shell = b.add_shell(&faces);
+            b.add_lump(&[shell]);
+        }
+        let body = b.finish().map_err(BooleanError::Invalid)?;
+        if shells.len() > 1 {
+            // A shell enclosing negative volume is a hollow inside another
+            // shell, which needs a lump of several shells.
+            for lump in body.lump_ids() {
+                for &shell in body.lump(lump).shells() {
+                    if shell_volume(&body, body.shell(shell).faces()) < 0.0 {
+                        return Err(BooleanError::Voids);
+                    }
+                }
+            }
+        }
+        Ok(body)
+    }
+
+    fn edge_label(&self, e: usize) -> String {
+        let edge = &self.edges[e];
+        if edge.name.is_empty() {
+            match edge.between {
+                Some((a, b)) => format!(
+                    "the edge between {} and {}",
+                    self.faces[a].name, self.faces[b].name
+                ),
+                None => String::from("a new edge"),
+            }
+        } else {
+            edge.name.clone()
+        }
+    }
+
+    /// Names of the kept faces, in `kept` order, unique.
+    fn face_names(
+        &self,
+        b: &mut BodyBuilder,
+        fragments: &[Fragment],
+        kept: &[Kept],
+    ) -> Result<Vec<mogambo_topology::NameId>, BooleanError> {
+        let mut per_parent: BTreeMap<usize, usize> = BTreeMap::new();
+        for k in kept {
+            *per_parent.entry(fragments[k.fragment].face).or_default() += 1;
+        }
+        let mut names = BTreeMap::new();
+        for (i, k) in kept.iter().enumerate() {
+            let fr = &fragments[k.fragment];
+            let face = &self.faces[fr.face];
+            let parent = b
+                .names()
+                .parse(&face.name)
+                .map_err(|_| BooleanError::Internal(String::from("read a face's name")))?;
+            let name =
+                if let Class::On {
+                    same: true,
+                    face: g,
+                } = fr.class
+                {
+                    let other = b
+                        .names()
+                        .parse(&self.faces[g].name)
+                        .map_err(|_| BooleanError::Internal(String::from("read a face's name")))?;
+                    if other == parent {
+                        parent
+                    } else {
+                        b.names().merger(&[parent, other])?
+                    }
+                } else if per_parent[&fr.face] == 1 {
+                    parent
+                } else {
+                    // The faces of the other solid that bound this piece.
+                    let mut by = BTreeSet::new();
+                    for &(e, _) in fr.loops.iter().flatten() {
+                        if let Some((x, y)) = self.edges[e].between {
+                            let other = if x == fr.face { y } else { x };
+                            by.insert(self.faces[other].name.clone());
+                        } else if self.edges[e].solid != face.solid {
+                            for (g, f) in self.faces.iter().enumerate() {
+                                if f.solid != face.solid
+                                    && f.loops.iter().flatten().any(|&(x, _)| x == e)
+                                {
+                                    by.insert(self.faces[g].name.clone());
+                                }
+                            }
+                        }
+                    }
+                    let mut ids = Vec::new();
+                    for t in by {
+                        ids.push(b.names().parse(&t).map_err(|_| {
+                            BooleanError::Internal(String::from("read a face's name"))
+                        })?);
+                    }
+                    if ids.is_empty() {
+                        parent
+                    } else {
+                        b.names().fragment(parent, &ids)?
+                    }
+                };
+            names.insert(i, name);
+        }
+        Ok(unique(b, names)?.into_values().collect())
+    }
+}
+
+/// Makes names unique by giving ordinals to entities that share one, in key
+/// order.
+fn unique<K: Ord + Copy>(
+    b: &mut BodyBuilder,
+    names: BTreeMap<K, mogambo_topology::NameId>,
+) -> Result<BTreeMap<K, mogambo_topology::NameId>, BooleanError> {
+    let mut count: BTreeMap<mogambo_topology::NameId, u32> = BTreeMap::new();
+    for &n in names.values() {
+        *count.entry(n).or_default() += 1;
+    }
+    let mut seen: BTreeMap<mogambo_topology::NameId, u32> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for (k, n) in names {
+        if count[&n] > 1 {
+            let i = seen.entry(n).or_default();
+            *i += 1;
+            out.insert(k, b.names().ordinal(n, *i)?);
+        } else {
+            out.insert(k, n);
+        }
+    }
+    Ok(out)
+}
+
+/// The signed volume enclosed by a closed set of faces.
+fn shell_volume(body: &Body, faces: &[mogambo_topology::FaceId]) -> f64 {
+    let mut total = 0.0;
+    for &f in faces {
+        total += crate::mass::face_volume(body, f);
+    }
+    total
+}
+
+fn speed(c: &Curve) -> f64 {
+    match c {
+        Curve::Circle(k) => k.radius(),
+        Curve::Ellipse(e) => e.major_radius(),
+        Curve::Line(_) => 1.0,
+    }
+}
+
+fn any_perpendicular(n: Vec3) -> Vec3 {
+    let helper = if n.x.abs() < 0.6 { Vec3::X } else { Vec3::Y };
+    n.cross(helper).normalized().expect("not parallel")
+}
+
+/// Ray directions for classification, tried in order. They are fixed so
+/// results are deterministic, and irregular so that they rarely graze
+/// edges of modelled parts, which favour round directions.
+const RAYS: [[f64; 3]; 8] = [
+    [0.573_204_2, 0.612_407_1, 0.544_021_9],
+    [-0.618_033_9, 0.381_966_0, 0.688_190_9],
+    [0.267_949_2, -0.732_050_8, 0.627_413_3],
+    [0.414_213_6, 0.236_067_9, -0.879_385_2],
+    [-0.341_640_8, -0.577_350_3, -0.741_421_4],
+    [0.902_113_0, -0.302_775_6, 0.307_692_3],
+    [-0.137_036_9, 0.957_427_1, -0.254_101_7],
+    [0.712_345_6, 0.316_227_8, -0.632_455_5],
+];

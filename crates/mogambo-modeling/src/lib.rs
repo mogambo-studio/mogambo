@@ -4,12 +4,14 @@
 //! every face, edge and vertex it creates, built only from feature and sketch
 //! identifiers, so that names survive changes to dimensions.
 
+mod boolean;
 mod crossing;
 mod extrude;
 mod mass;
 mod mesh;
 mod profile;
 
+pub use boolean::{BooleanError, BooleanOp, boolean};
 pub use extrude::{ExtrudeError, extrude};
 pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, tessellate};

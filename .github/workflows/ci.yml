@@ -57,7 +57,7 @@ jobs:
             name=$(basename "$script")
             # A script that fails still writes its report; only a missing
             # report is an error here.
-            target/release/mogambo run "$script" --output "out/$name" || true
+            target/release/mogambo run "$script" --output "out/$name" --files "$RUNNER_TEMP" || true
             test -s "out/$name"
           done
       - uses: actions/upload-artifact@v4
@@ -74,7 +74,7 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Build the kernel crates for WebAssembly
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-engine
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-engine
 
   determinism:
     name: Identical output on every platform

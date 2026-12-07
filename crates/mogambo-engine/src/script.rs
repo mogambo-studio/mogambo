@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -35,6 +37,10 @@ pub struct Report {
     pub error: Option<Failure>,
     /// The document as it stood when the script stopped.
     pub document: DocumentSnapshot,
+    /// Files produced by export commands, by name. Not part of the JSON
+    /// report; the client writes them where it chooses.
+    #[serde(skip)]
+    pub files: BTreeMap<String, Vec<u8>>,
 }
 
 impl Report {
@@ -85,6 +91,7 @@ pub fn run_script(source: &str) -> Report {
         results,
         error,
         document: engine.snapshot(),
+        files: engine.files().clone(),
     }
 }
 

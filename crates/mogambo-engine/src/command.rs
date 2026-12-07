@@ -113,6 +113,24 @@ pub enum Command {
         body: String,
     },
 
+    /// Meshes bodies and writes them as one binary STL file, in
+    /// millimetres whatever the document's unit.
+    ///
+    /// The engine does no I/O: the file is returned with the report, and the
+    /// client decides where it goes.
+    #[serde(rename = "export.stl")]
+    ExportStl {
+        /// The bodies to write.
+        bodies: Vec<String>,
+        /// The file name, ending in `.stl`. A bare name: 1 to 128 characters
+        /// from `A-Z a-z 0-9 _ - .`, not starting with `.`.
+        file: String,
+        /// The greatest distance between a curved edge and its chords, in
+        /// document units. Defaults to 0.01 mm.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord: Option<f64>,
+    },
+
     /// Opens a transaction. Transactions nest.
     #[serde(rename = "tx.begin")]
     TxBegin {},
@@ -436,6 +454,18 @@ pub enum Outcome {
         /// Inertia tensor about the centroid along the world axes, for unit
         /// density, as three rows.
         inertia: [[f64; 3]; 3],
+    },
+    /// A file was written.
+    Exported {
+        /// The file name.
+        file: String,
+        /// Number of triangles.
+        triangles: usize,
+        /// Size of the file in bytes.
+        bytes: usize,
+        /// A checksum of the file's contents (64-bit FNV-1a, hexadecimal),
+        /// to compare outputs across runs and platforms.
+        checksum: String,
     },
     /// The command succeeded and has nothing to report.
     Done {},

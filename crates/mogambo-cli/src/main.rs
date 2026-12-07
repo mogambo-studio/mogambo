@@ -8,12 +8,13 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 Usage:
-  mogambo run <script.json | -> [--output <file>]
+  mogambo run <script.json | -> [--output <file>] [--files <dir>]
   mogambo --version
   mogambo --help
 
 `run` executes a command script and writes a JSON report to standard output,
 or to <file> with --output. Use `-` to read the script from standard input.
+Files the script exports are written to <dir>, or to the current directory.
 
 Exit status: 0 if every command succeeded, 1 if a command failed (the report
 is still written and says why), 2 if the tool could not run at all.
@@ -49,11 +50,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 fn run_script(args: &[String]) -> Result<ExitCode, String> {
     let mut input = None;
     let mut output = None;
+    let mut files_dir = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--output" | "-o" => {
                 output = Some(rest.next().ok_or("`--output` needs a file name")?);
+            }
+            "--files" => {
+                files_dir = Some(rest.next().ok_or("`--files` needs a directory")?);
             }
             _ if input.is_none() => input = Some(arg),
             other => return Err(format!("unexpected argument `{other}`")),
@@ -72,6 +77,13 @@ fn run_script(args: &[String]) -> Result<ExitCode, String> {
     };
 
     let report = mogambo_engine::run_script(&source);
+    let dir = std::path::Path::new(files_dir.map_or(".", String::as_str));
+    for (name, bytes) in &report.files {
+        // The engine accepts only bare file names, so this stays in `dir`.
+        let path = dir.join(name);
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+    }
     let json = report.to_json();
     match output {
         Some(path) => {

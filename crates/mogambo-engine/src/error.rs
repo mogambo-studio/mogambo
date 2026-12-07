@@ -103,4 +103,6 @@ pub enum ErrorCode {
     /// The body has no mass properties, for example because it is not a
     /// solid.
     NotMeasurable,
+    /// A body could not be written in the requested format.
+    ExportFailed,
 }

@@ -1,7 +1,10 @@
 //! Sketches, features and measurements of bodies.
 
+use mogambo_exchange::{checksum, stl};
 use mogambo_math::{Frame3, Point3, Vec3};
-use mogambo_modeling::{ExtrudeError, MassError, extrude, mass_properties};
+use mogambo_modeling::{
+    ExtrudeError, MassError, MeshOptions, extrude, mass_properties, tessellate,
+};
 use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
 
 use crate::command::{
@@ -115,8 +118,60 @@ impl Engine {
                     inertia: m.inertia,
                 })
             }
+            Command::ExportStl {
+                bodies,
+                file,
+                chord,
+            } => self.export_stl(bodies, file, *chord),
             _ => unreachable!("not a modelling command"),
         }
+    }
+
+    fn export_stl(
+        &mut self,
+        bodies: &[String],
+        file: &str,
+        chord: Option<f64>,
+    ) -> Result<Outcome, CommandError> {
+        validate_file_name(file, ".stl")?;
+        if bodies.is_empty() {
+            return Err(
+                CommandError::new(ErrorCode::InvalidValue, "`bodies` is empty")
+                    .with_hint("name at least one body to export"),
+            );
+        }
+        let mut options = MeshOptions::for_tolerance(&self.tolerance);
+        if let Some(chord) = chord {
+            let chord = finite(chord, "chord")?;
+            if chord <= self.tolerance.resolution() {
+                return Err(CommandError::new(
+                    ErrorCode::InvalidValue,
+                    format!("`chord` {chord} is not larger than the resolution"),
+                ));
+            }
+            options.chord = chord;
+        }
+        let mut meshes = Vec::with_capacity(bodies.len());
+        for id in bodies {
+            let body =
+                self.state.bodies.get(id).ok_or_else(|| {
+                    unknown(id, "body", self.state.bodies.keys().map(String::as_str))
+                })?;
+            let mesh = tessellate(body, &options).map_err(|e| {
+                CommandError::new(ErrorCode::ExportFailed, format!("body \"{id}\": {e}"))
+                    .with_involved(vec![id.clone()])
+            })?;
+            meshes.push(mesh);
+        }
+        let bytes = stl::to_binary(&meshes, self.tolerance.unit().millimetres());
+        let outcome = Outcome::Exported {
+            file: file.to_owned(),
+            triangles: meshes.iter().map(|m| m.triangles.len()).sum(),
+            bytes: bytes.len(),
+            checksum: checksum(&bytes),
+        };
+        self.state.files.insert(file.to_owned(), bytes);
+        Ok(outcome)
     }
 
     fn plane(&self, spec: &PlaneSpec) -> Result<Frame3, CommandError> {
@@ -215,6 +270,27 @@ impl Engine {
                 Ok(())
             }
         }
+    }
+}
+
+fn validate_file_name(file: &str, extension: &str) -> Result<(), CommandError> {
+    let valid = file.len() <= 128
+        && file.len() > extension.len()
+        && file.ends_with(extension)
+        && !file.starts_with('.')
+        && file
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if valid {
+        Ok(())
+    } else {
+        Err(CommandError::new(
+            ErrorCode::InvalidValue,
+            format!("\"{file}\" is not a valid file name"),
+        )
+        .with_hint(format!(
+            "use a bare name ending in {extension}, of characters from A-Z, a-z, 0-9, '_', '-' and '.'; directories are chosen by the client"
+        )))
     }
 }
 
@@ -467,6 +543,31 @@ mod tests {
             r#"{PLATE}, {{"op": "point.create", "id": "s", "at": [0, 0, 0]}}"#
         )));
         assert_eq!(clash.error.unwrap().error.code, ErrorCode::DuplicateId);
+    }
+
+    #[test]
+    fn exports_are_returned_not_written() {
+        let report = run_script(&script(&format!(
+            r#"{PLATE}, {{"op": "export.stl", "bodies": ["b"], "file": "b.stl"}}"#
+        )));
+        assert!(report.is_ok(), "{:?}", report.error);
+        let bytes = &report.files["b.stl"];
+        assert_eq!(
+            &bytes[80..84],
+            &(((bytes.len() - 84) / 50) as u32).to_le_bytes()
+        );
+
+        for bad in ["../b.stl", "b.STL", ".stl", "dir/b.stl", "b.obj"] {
+            let report = run_script(&script(&format!(
+                r#"{PLATE}, {{"op": "export.stl", "bodies": ["b"], "file": "{bad}"}}"#
+            )));
+            assert_eq!(
+                report.error.unwrap().error.code,
+                ErrorCode::InvalidValue,
+                "{bad}"
+            );
+            assert!(report.files.is_empty());
+        }
     }
 
     #[test]

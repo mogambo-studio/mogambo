@@ -1,0 +1,18 @@
+[package]
+name = "mogambo-exchange"
+description = "File formats for Mogambo: writing meshes and bodies for other tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mogambo-math.workspace = true
+mogambo-modeling.workspace = true
+
+[dev-dependencies]
+mogambo-sketch.workspace = true
+
+[lints]
+workspace = true

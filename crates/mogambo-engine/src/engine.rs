@@ -19,6 +19,8 @@ pub(crate) struct State {
     pub(crate) features: Vec<Feature>,
     /// The body each feature made, by feature identifier.
     pub(crate) bodies: BTreeMap<String, Body>,
+    /// Files produced by export commands, by name.
+    pub(crate) files: BTreeMap<String, Vec<u8>>,
 }
 
 /// A sketch and the plane it lies on.
@@ -102,7 +104,8 @@ impl Engine {
             | Command::SketchDimension { .. }
             | Command::SketchRemove { .. }
             | Command::FeatureExtrude { .. }
-            | Command::MeasureMass { .. } => {
+            | Command::MeasureMass { .. }
+            | Command::ExportStl { .. } => {
                 // These commands change several things in turn; undo them all
                 // if any step fails.
                 let before = self.state.clone();
@@ -155,6 +158,11 @@ impl Engine {
                 .map(|(id, b)| (id.clone(), BodySnapshot::of(b)))
                 .collect(),
         }
+    }
+
+    /// Files produced by export commands so far, by name.
+    pub fn files(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.state.files
     }
 
     /// True if a point, sketch or body already has the identifier.

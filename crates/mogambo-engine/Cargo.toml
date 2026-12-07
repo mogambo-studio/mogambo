@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+mogambo-exchange.workspace = true
 mogambo-math.workspace = true
 mogambo-modeling.workspace = true
 mogambo-sketch.workspace = true

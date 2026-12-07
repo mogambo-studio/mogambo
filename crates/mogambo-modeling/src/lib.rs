@@ -7,8 +7,10 @@
 mod crossing;
 mod extrude;
 mod mass;
+mod mesh;
 mod profile;
 
 pub use extrude::{ExtrudeError, extrude};
 pub use mass::{MassError, MassProperties, mass_properties};
+pub use mesh::{Mesh, MeshError, MeshOptions, tessellate};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profile};

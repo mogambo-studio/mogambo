@@ -51,6 +51,12 @@
       ]
     },
     {
+      "file": "plate-60.stl",
+      "triangles": 348,
+      "bytes": 17484,
+      "checksum": "b4ca629870f437c8"
+    },
+    {
       "sketch": "base",
       "degrees_of_freedom": 0,
       "under_defined": [],
@@ -93,6 +99,12 @@
           15079598.005812239
         ]
       ]
+    },
+    {
+      "file": "plate-90.stl",
+      "triangles": 212,
+      "bytes": 10684,
+      "checksum": "6049a8e49b518755"
     }
   ],
   "document": {

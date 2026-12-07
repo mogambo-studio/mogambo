@@ -1,0 +1,17 @@
+[package]
+name = "mogambo-sketch"
+description = "2D sketches and the constraint solver for Mogambo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mogambo-math.workspace = true
+
+[dev-dependencies]
+mogambo-testkit.workspace = true
+
+[lints]
+workspace = true

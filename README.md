@@ -15,6 +15,8 @@ exists today is the foundation the kernel will be built on:
 - exact analytic curves and surfaces (`crates/mogambo-geometry`),
 - the boundary representation, with persistent names and a complete
   validity check on every body (`crates/mogambo-topology`),
+- 2D sketches and the constraint solver, with named diagnostics for
+  free and conflicting geometry (`crates/mogambo-sketch`),
 - the engine and command API skeleton (`crates/mogambo-engine`),
 - the `mogambo` command line (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),

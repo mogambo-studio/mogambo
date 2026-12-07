@@ -34,7 +34,13 @@ jobs:
           - name: windows-x86_64
             os: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Format
@@ -60,7 +66,7 @@ jobs:
             target/release/mogambo run "$script" --output "out/$name" --files "$RUNNER_TEMP" || true
             test -s "out/$name"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: report-${{ matrix.name }}
           path: out/*.json
@@ -70,7 +76,13 @@ jobs:
     name: Build (wasm32)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Build the kernel crates for WebAssembly
@@ -84,35 +96,43 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Format and lint the bindings
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          cargo fmt --manifest-path crates/mogambo-python/Cargo.toml --check
-          cargo clippy --manifest-path crates/mogambo-python/Cargo.toml --locked --features extension-module
-      - name: Build the wheel
+      - name: Build and test the wheel
         shell: bash
-        working-directory: python
-        run: uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' maturin build --release --locked -o dist
-      - name: Test the wheel
-        shell: bash
-        working-directory: python
         run: |
-          wheel=$(ls dist/*.whl)
-          uv run --no-project --python 3.12 --with "$wheel" python -m unittest discover -s tests -v
-          uv run --no-project --python 3.12 --with "$wheel" python -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
+          py=$(command -v python3 || command -v python)
+          exe=target/release/mogambo
+          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+          cargo build --locked --release --bin mogambo
+          "$py" python/build_backend/mogambo_build.py --binary "$exe" --out dist
+          "$py" -m venv venv
+          if [ "$RUNNER_OS" = Windows ]; then vpy=venv/Scripts/python.exe; else vpy=venv/bin/python; fi
+          "$vpy" -m pip install --no-index dist/*.whl
+          cd python
+          "../$vpy" -m unittest discover -s tests -v
+          "../$vpy" -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
 
   interop:
     name: STEP read by OpenCASCADE
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: astral-sh/setup-uv@v10.4.2
       - name: Export the reference parts
         run: |
           mkdir -p out
@@ -123,17 +143,19 @@ jobs:
           target/release/mogambo run crates/mogambo-cli/tests/golden/pin.json --output out/pin.json --files out || true
       - name: Read them back with another kernel
         run: |
-          uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/plate-90.step out/plate.json
-          uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/bracket.step out/bracket.json
-          uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/bushing.step out/bushing.json
-          uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/pin.step out/pin.json
+          # A test oracle, not part of Mogambo: pinned exactly (record 0015).
+          python3 -m venv oracle
+          oracle/bin/python -m pip install -q cadquery-ocp==7.9.3.1.1
+          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin; do
+            oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
+          done
 
   determinism:
     name: Identical output on every platform
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: reports
       - name: Compare reports byte for byte

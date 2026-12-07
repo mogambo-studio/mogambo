@@ -1,9 +1,9 @@
 name: Publish to PyPI
 
-# Run by hand from the Actions tab. It builds and tests a wheel for every
-# platform and the source distribution; only when `publish` is ticked does
-# it upload them. PyPI trusts this workflow through OpenID Connect, so no
-# token is stored anywhere.
+# Run by hand from the Actions tab. It builds the mogambo executable for
+# every platform, packs each into a wheel with our own builder, tests the
+# wheel, and only when `publish` is ticked uploads them. PyPI trusts this
+# workflow through OpenID Connect, so no token is stored anywhere.
 on:
   workflow_dispatch:
     inputs:
@@ -22,76 +22,84 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Linux executables are linked statically against musl, so they
+          # run on any Linux, old glibc or none.
           - name: linux-x86_64
             os: ubuntu-latest
-            args: --zig --compatibility manylinux2014
+            targets: x86_64-unknown-linux-musl
+            tag: manylinux_2_17_x86_64.musllinux_1_2_x86_64
           - name: linux-aarch64
             os: ubuntu-24.04-arm
-            args: --zig --compatibility manylinux2014
+            targets: aarch64-unknown-linux-musl
+            tag: manylinux_2_17_aarch64.musllinux_1_2_aarch64
           - name: macos-universal
             os: macos-latest
-            args: --target universal2-apple-darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            tag: macosx_11_0_universal2
           - name: windows-x86_64
             os: windows-latest
-            args: ""
+            targets: x86_64-pc-windows-msvc
+            tag: win_amd64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - name: Install the pinned toolchain
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Build the executable
         shell: bash
         run: |
           rustup toolchain install
-          if [ "${{ matrix.name }}" = macos-universal ]; then
-            rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          fi
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Build
+          rustup target add ${{ matrix.targets }}
+          for t in ${{ matrix.targets }}; do
+            cargo build --locked --release --bin mogambo --target "$t"
+          done
+          mkdir -p bin
+          case "${{ matrix.name }}" in
+            macos-universal)
+              lipo -create -output bin/mogambo \
+                target/aarch64-apple-darwin/release/mogambo \
+                target/x86_64-apple-darwin/release/mogambo ;;
+            windows-x86_64)
+              cp target/${{ matrix.targets }}/release/mogambo.exe bin/ ;;
+            *)
+              cp target/${{ matrix.targets }}/release/mogambo bin/ ;;
+          esac
+      - name: Pack and test the wheel
         shell: bash
-        working-directory: python
-        run: >
-          uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' --with 'ziglang<1'
-          maturin build --release --locked ${{ matrix.args }} -o ../dist
-      - name: Test
-        shell: bash
-        working-directory: python
         run: |
-          wheel=$(ls ../dist/*.whl)
-          uv run --no-project --python 3.12 --with "$wheel" python -m unittest discover -s tests -v
-      - uses: actions/upload-artifact@v4
+          py=$(command -v python3 || command -v python)
+          exe=bin/mogambo
+          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+          "$py" python/build_backend/mogambo_build.py --binary "$exe" --platform "${{ matrix.tag }}" --out dist
+          "$py" -m venv venv
+          if [ "$RUNNER_OS" = Windows ]; then vpy=venv/Scripts/python.exe; else vpy=venv/bin/python; fi
+          "$vpy" -m pip install --no-index dist/*.whl
+          cd python
+          "../$vpy" -m unittest discover -s tests -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheel-${{ matrix.name }}
           path: dist/*.whl
           if-no-files-found: error
 
-  sdist:
-    name: Source distribution
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Build
-        working-directory: python
-        run: uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' maturin sdist -o ../dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sdist
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
   publish:
     name: Upload to PyPI
     if: inputs.publish
-    needs: [wheels, sdist]
+    needs: [wheels]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
       - name: Publish
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/

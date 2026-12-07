@@ -19,17 +19,14 @@ each point in time stays readable.
 | [0007](0007-persistent-naming-and-selection.md) | Persistent naming and selection | Accepted |
 | [0008](0008-geometry-representation.md) | Geometry representation | Accepted |
 | [0009](0009-boundary-representation.md) | The boundary representation | Accepted |
+| [0010](0010-document-source-format.md) | The document source format | Accepted |
+| [0011](0011-sketch-constraint-solver.md) | The sketch constraint solver | Accepted |
 
 ## Open questions
 
 These need a record before the code that depends on them is written. They are
 listed in the order the code will need them.
 
-1. **The document source format.** The text form of a feature history: its
-   structure, how it merges, how it stores geometry that has no history (an
-   imported STEP file), and how a file written today regenerates to the same
-   shape under a future kernel.
-2. **The sketch constraint solver.**
-3. **The verification strategy.** Test corpus, fuzzing, property tests and
+1. **The verification strategy.** Test corpus, fuzzing, property tests and
    comparison against reference systems.
-4. **The user interface technology.** Not needed before Stage 2.
+2. **The user interface technology.** Not needed before Stage 2.

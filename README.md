@@ -74,9 +74,10 @@ fix it.
 ## From Python
 
 The `python` directory holds the `mogambo` package: `mogambo.Document`
-runs the same commands from Python. Build it with
-[maturin](https://www.maturin.rs), for example
-`uv run --with maturin maturin develop` inside `python`.
+runs the same commands from Python. It is pure Python and drives the
+`mogambo` executable shipped beside it in the wheel, over the same JSON
+protocol agents use. With Rust installed, `pip install ./python` builds
+both.
 
 ## Driving it from an agent
 

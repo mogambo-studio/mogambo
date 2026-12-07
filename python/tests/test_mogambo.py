@@ -66,6 +66,12 @@ class DocumentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mogambo.Document(units="furlong")
 
+    def test_closing(self):
+        doc = mogambo.Document()
+        doc.close()
+        with self.assertRaises(RuntimeError):
+            doc.document
+
 
 class ScriptTests(unittest.TestCase):
     def test_the_golden_bracket(self):

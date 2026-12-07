@@ -23,4 +23,6 @@ Every operation is a command, the same as in scripts and for AI agents;
 and a failure raises `mogambo.CommandError` with a stable `code`, a `hint`
 and the identifiers `involved`.
 
-The project is in early development; the interface will change.
+The package is pure Python: it drives the `mogambo` executable that ships
+inside the wheel. The project is in early development; the interface will
+change.

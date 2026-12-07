@@ -8,7 +8,5 @@ Thumbs.db
 .vscode/
 *.swp
 /dist/
-/crates/mogambo-python/target/
 __pycache__/
-*.so
-*.pyd
+/python/dist/

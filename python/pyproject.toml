@@ -6,26 +6,14 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
-keywords = ["cad", "geometry", "b-rep", "3d", "modeling", "step"]
-classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
-  "Intended Audience :: Science/Research",
-  "Intended Audience :: Manufacturing",
-  "Programming Language :: Rust",
-  "Programming Language :: Python :: 3",
-  "Topic :: Scientific/Engineering",
-]
 
 [project.urls]
 Homepage = "https://github.com/mogambo-studio/mogambo"
 Repository = "https://github.com/mogambo-studio/mogambo"
 
+# Built by our own backend, with the standard library only: it compiles the
+# mogambo executable with Cargo and packs it beside the Python code.
 [build-system]
-requires = ["maturin>=1.9,<2"]
-build-backend = "maturin"
-
-[tool.maturin]
-manifest-path = "../crates/mogambo-python/Cargo.toml"
-module-name = "mogambo._mogambo"
-python-source = "src"
-features = ["extension-module"]
+requires = []
+build-backend = "mogambo_build"
+backend-path = ["build_backend"]

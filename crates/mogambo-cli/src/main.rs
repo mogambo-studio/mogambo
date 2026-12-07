@@ -7,17 +7,22 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 
 mod mcp;
+mod serve;
 
 const USAGE: &str = "\
 Usage:
   mogambo run <script.json | -> [--output <file>] [--files <dir>]
   mogambo mcp [--files <dir>]
+  mogambo serve
   mogambo --version
   mogambo --help
 
 `run` executes a command script and writes a JSON report to standard output,
 or to <file> with --output. Use `-` to read the script from standard input.
 Files the script exports are written to <dir>, or to the current directory.
+
+`serve` serves the engine to other programs, such as the Python package, one
+JSON message per line on standard input and output.
 
 `mcp` serves the engine to AI agents over the Model Context Protocol, on
 standard input and output. Files they export are written to <dir>, or to the
@@ -49,6 +54,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Some("run") => run_script(&args[1..]),
+        Some("serve") => {
+            if args.len() > 1 {
+                return Err(format!("`serve` takes no arguments\n\n{USAGE}"));
+            }
+            serve::serve()?;
+            Ok(ExitCode::SUCCESS)
+        }
         Some("mcp") => {
             let dir = match &args[1..] {
                 [] => ".",

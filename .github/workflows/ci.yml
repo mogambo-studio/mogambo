@@ -66,7 +66,7 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - name: Build the kernel crates for WebAssembly
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-engine
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-engine
 
   determinism:
     name: Identical output on every platform

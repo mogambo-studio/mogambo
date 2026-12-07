@@ -1,0 +1,20 @@
+[package]
+name = "mogambo-modeling"
+description = "Modelling operations for Mogambo: features that make and change bodies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+mogambo-math.workspace = true
+mogambo-geometry.workspace = true
+mogambo-topology.workspace = true
+mogambo-sketch.workspace = true
+
+[dev-dependencies]
+mogambo-testkit.workspace = true
+
+[lints]
+workspace = true

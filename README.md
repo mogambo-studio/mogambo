@@ -8,8 +8,7 @@ API, and everything else is a client of that API: the desktop application, the
 command line, Python and remote callers such as AI agents. Anything a person
 can do with the mouse, a program can do with the same command.
 
-The project is at the very beginning. There is no geometry kernel yet. What
-exists today is the foundation the kernel will be built on:
+The project is at the beginning. What exists today:
 
 - deterministic maths primitives and the tolerance model (`crates/mogambo-math`),
 - exact analytic curves and surfaces (`crates/mogambo-geometry`),
@@ -17,6 +16,8 @@ exists today is the foundation the kernel will be built on:
   validity check on every body (`crates/mogambo-topology`),
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
+- modelling operations, starting with extrusion of sketch profiles into
+  valid, named solids (`crates/mogambo-modeling`),
 - the engine and command API skeleton (`crates/mogambo-engine`),
 - the `mogambo` command line (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),

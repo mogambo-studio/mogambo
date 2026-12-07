@@ -145,7 +145,7 @@ pub enum NameError {
     /// A feature or pattern identifier is not 1 to 128 characters from
     /// `A-Z a-z 0-9 _ - .`.
     InvalidIdentifier(String),
-    /// A role is not dot-separated words of `a-z 0-9 _`.
+    /// A role is not dot-separated parts of identifier characters.
     InvalidRole(String),
     /// A fragment was given no new bounding entities.
     FragmentWithoutBoundary,
@@ -170,7 +170,7 @@ impl fmt::Display for NameError {
             ),
             Self::InvalidRole(s) => write!(
                 f,
-                "\"{s}\" is not a valid role: use words of a-z, 0-9 and '_' separated by '.'"
+                "\"{s}\" is not a valid role: use up to 128 characters from A-Z, a-z, 0-9, '_' and '-', in parts separated by single '.'"
             ),
             Self::FragmentWithoutBoundary => {
                 write!(f, "a fragment needs at least one new bounding entity")
@@ -560,12 +560,12 @@ fn check_identifier(s: &str) -> Result<(), NameError> {
 }
 
 fn check_role(s: &str) -> Result<(), NameError> {
-    let valid = s.split('.').all(|word| {
-        !word.is_empty()
-            && word
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    });
+    // Roles are either an operation's own vocabulary (`cap.end`) or the
+    // identifier of a sketch entity (`L1`), so they take identifier
+    // characters, with no empty dot-separated part.
+    let valid = s.len() <= 128
+        && s.split('.')
+            .all(|word| !word.is_empty() && word.bytes().all(is_identifier_byte));
     if valid {
         Ok(())
     } else {
@@ -641,9 +641,7 @@ impl<'a> Parser<'a> {
             }
             Some(b':') => {
                 self.pos += 1;
-                let role = self.take_while(|b| {
-                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.'
-                });
+                let role = self.take_while(is_identifier_byte);
                 let from = if self.peek() == Some(b'(') {
                     self.pos += 1;
                     self.list(table, b')')?
@@ -851,7 +849,7 @@ mod tests {
         let cases = [
             ("", 0),
             ("boss", 4),
-            ("boss:Cap", 0),
+            ("boss:", 0),
             ("edge(a:x)", 0),
             ("edge(a:x; a:x)", 0),
             ("edge(a:x; b:x", 13),

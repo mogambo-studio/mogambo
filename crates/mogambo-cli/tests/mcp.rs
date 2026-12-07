@@ -118,7 +118,34 @@ fn an_agent_builds_and_exports_a_bracket() {
         .iter()
         .map(|t| at(t, &["name"]).as_str().unwrap())
         .collect();
-    assert_eq!(names, ["run", "reference", "document", "new_document"]);
+    assert_eq!(
+        names,
+        [
+            "run",
+            "reference",
+            "document",
+            "new_document",
+            "build_document",
+            "document_format"
+        ]
+    );
+
+    // A document, built with its expectations checked and exported.
+    let source = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/format/examples/bracket.mog"),
+    )
+    .unwrap();
+    let (text, failed) = s.call(
+        "build_document",
+        Value::object([
+            ("source", Value::from(source.as_str())),
+            ("export", Value::from(vec!["bracket-doc.step"])),
+        ]),
+    );
+    assert!(!failed, "{text}");
+    assert!(files.join("bracket-doc.step").exists());
+    let (format, _) = s.call("document_format", j("{}"));
+    assert!(format.contains("expect volume"));
 
     let (reference, failed) = s.call("reference", j("{}"));
     assert!(!failed);

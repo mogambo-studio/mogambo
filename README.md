@@ -97,9 +97,10 @@ both.
 
 `mogambo mcp --files <dir>` serves the engine over the Model Context
 Protocol on standard input and output. Register that command with any MCP
-client. The server offers four tools: `reference` (every command),
-`run` (a batch of commands, all or nothing), `document` and
-`new_document`. Exported files are written to `<dir>` and nowhere else.
+client. The server offers tools to read the command reference and run
+batches of commands (all or nothing), to read or reset the session's
+document, and to build a whole document source with its expectations
+checked (`build_document`, with `document_format` describing the format). Exported files are written to `<dir>` and nowhere else.
 
 The command reference is
 [`crates/mogambo-engine/src/reference.md`](crates/mogambo-engine/src/reference.md).

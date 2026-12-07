@@ -20,11 +20,14 @@ const PROTOCOL: &str = "2025-06-18";
 
 const INSTRUCTIONS: &str = "\
 Mogambo is a CAD kernel. Build parts by sending commands with the `run` \
-tool: sketch on a plane, constrain and dimension the sketch, extrude it, \
-then join, cut or intersect further extrusions, measure, and export STL or \
-STEP. Read the `reference` tool once before the first `run`. Each `run` is \
-all or nothing; on failure the reply names the failing command and how to \
-fix it, and the document is unchanged.";
+tool: sketch on a plane, constrain and dimension the sketch, extrude or \
+revolve it, then join, cut or intersect further features, measure, and \
+export STEP, STL or 3MF. Read the `reference` tool once before the first \
+`run`. Each `run` is all or nothing; on failure the reply names the failing \
+command and how to fix it, and the document is unchanged. To write a part \
+as a readable source that can be kept and rebuilt, use `build_document` \
+with the format from `document_format`, and state what you meant to build \
+as `expect` lines: every build checks them.";
 
 struct Server {
     engine: Engine,
@@ -119,8 +122,38 @@ const TOOLS: &str = r#"[
                 },
                 "additionalProperties": false
             }
+        },
+        {
+            "name": "build_document",
+            "description": "Builds a Mogambo document, the readable source format with parameters, sketches, features and expectations (see the `document_format` tool), checks its expectations and returns the result. Optionally exports every body to the files named. Separate from the session's document.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "description": "The document's text."},
+                    "export": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "File names to export to, such as part.step, part.stl or part.3mf."
+                    }
+                },
+                "required": ["source"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "document_format",
+            "description": "Returns the specification of the document format, with an example.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
         }
     ]"#;
+
+/// The document format's specification and an example, for agents.
+const DOCUMENT_FORMAT: &str = concat!(
+    include_str!("../../../docs/format/document.md"),
+    "\n## Example\n\n```\n",
+    include_str!("../../../docs/format/examples/bracket.mog"),
+    "```\n"
+);
 
 fn text_result(text: String, is_error: bool) -> Value {
     Value::object([
@@ -200,6 +233,67 @@ impl Server {
                 self.engine.snapshot().to_json().to_pretty(),
                 false,
             )),
+            "document_format" => Ok(text_result(DOCUMENT_FORMAT.to_owned(), false)),
+            "build_document" => {
+                let Some(source) = args.get("source").and_then(Value::as_str) else {
+                    return Ok(text_result(
+                        String::from("`source` must be the document's text"),
+                        true,
+                    ));
+                };
+                let names: Vec<String> = args
+                    .get("export")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let bodies: Vec<String> = mogambo_document::build(source)
+                    .document
+                    .map(|d| d.bodies.keys().cloned().collect())
+                    .unwrap_or_default();
+                let mut after = Vec::new();
+                for file in names {
+                    let bodies = bodies.clone();
+                    after.push(match file.rsplit('.').next() {
+                        Some("step") => mogambo_engine::Command::ExportStep { bodies, file },
+                        Some("stl") => mogambo_engine::Command::ExportStl {
+                            bodies,
+                            file,
+                            chord: None,
+                        },
+                        Some("3mf") => mogambo_engine::Command::Export3mf {
+                            bodies,
+                            file,
+                            chord: None,
+                        },
+                        _ => {
+                            return Ok(text_result(
+                                format!("`{file}`: export to .step, .stl or .3mf"),
+                                true,
+                            ));
+                        }
+                    });
+                }
+                let report = mogambo_document::build_exporting(source, &after);
+                let mut reply = report.to_json();
+                if report.error.is_none() {
+                    let mut written = Vec::new();
+                    for (name, bytes) in &report.files {
+                        let path = self.files.join(name);
+                        std::fs::write(&path, bytes).map_err(|e| {
+                            (-32603, format!("cannot write `{}`: {e}", path.display()))
+                        })?;
+                        written.push(path.display().to_string());
+                    }
+                    if !written.is_empty() {
+                        reply.set("written", Value::from(written));
+                    }
+                }
+                Ok(text_result(reply.to_pretty(), !report.is_ok()))
+            }
             "new_document" => {
                 let units = args.get("units").and_then(Value::as_str).unwrap_or("mm");
                 let Some(unit) = LengthUnit::from_symbol(units) else {

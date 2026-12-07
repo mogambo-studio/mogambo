@@ -37,10 +37,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "mogambo-geometry"
+version = "0.0.0"
+dependencies = [
+ "mogambo-math",
+ "mogambo-testkit",
+]
+
+[[package]]
 name = "mogambo-math"
 version = "0.0.0"
 dependencies = [
  "libm",
+]
+
+[[package]]
+name = "mogambo-testkit"
+version = "0.0.0"
+dependencies = [
+ "mogambo-math",
 ]
 
 [[package]]

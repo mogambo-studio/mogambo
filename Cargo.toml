@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 mogambo-math = { path = "crates/mogambo-math" }
 mogambo-engine = { path = "crates/mogambo-engine" }
+mogambo-testkit = { path = "crates/mogambo-testkit" }
 libm = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

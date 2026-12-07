@@ -11,10 +11,12 @@ can do with the mouse, a program can do with the same command.
 The project is at the very beginning. There is no geometry kernel yet. What
 exists today is the foundation the kernel will be built on:
 
-- deterministic maths primitives (`crates/mogambo-math`),
+- deterministic maths primitives and the tolerance model (`crates/mogambo-math`),
+- exact analytic curves and surfaces (`crates/mogambo-geometry`),
 - persistent names for topology (`crates/mogambo-topology`),
 - the engine and command API skeleton (`crates/mogambo-engine`),
 - the `mogambo` command line (`crates/mogambo-cli`),
+- deterministic random inputs for property tests (`crates/mogambo-testkit`),
 - continuous integration that proves identical output on Linux, macOS and
   Windows, on both x86-64 and ARM.
 

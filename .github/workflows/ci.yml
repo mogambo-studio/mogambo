@@ -65,8 +65,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - name: Build the engine for WebAssembly
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-engine
+      - name: Build the kernel crates for WebAssembly
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-engine
 
   determinism:
     name: Identical output on every platform

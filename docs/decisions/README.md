@@ -17,23 +17,21 @@ each point in time stays readable.
 | [0005](0005-dependencies.md) | What is written here and what is used | Accepted |
 | [0006](0006-units-model-space-and-tolerance.md) | Units, model space and the tolerance model | Accepted |
 | [0007](0007-persistent-naming-and-selection.md) | Persistent naming and selection | Accepted |
+| [0008](0008-geometry-representation.md) | Geometry representation | Accepted |
 
 ## Open questions
 
 These need a record before the code that depends on them is written. They are
 listed in the order the code will need them.
 
-1. **Geometry representation.** Curve and surface types, parameterisation
-   conventions, and how computed curves carry their exact definition and a
-   certified approximation (record 0006).
-2. **The boundary representation.** The topology data structure: bodies,
+1. **The boundary representation.** The topology data structure: bodies,
    shells, faces, loops, edges, vertices, how names attach (record 0007),
    and how operations report splits and merges.
-3. **The document source format.** The text form of a feature history: its
+2. **The document source format.** The text form of a feature history: its
    structure, how it merges, how it stores geometry that has no history (an
    imported STEP file), and how a file written today regenerates to the same
    shape under a future kernel.
-4. **The sketch constraint solver.**
-5. **The verification strategy.** Test corpus, fuzzing, property tests and
+3. **The sketch constraint solver.**
+4. **The verification strategy.** Test corpus, fuzzing, property tests and
    comparison against reference systems.
-6. **The user interface technology.** Not needed before Stage 2.
+5. **The user interface technology.** Not needed before Stage 2.

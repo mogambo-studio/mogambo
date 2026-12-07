@@ -16,11 +16,15 @@
 //! - [`Tolerance`] decides when two positions or directions are the same, in
 //!   the document's [`LengthUnit`].
 
+mod elementary;
 mod frame;
 pub mod scalar;
 mod tolerance;
 mod transform;
 mod vector;
+
+#[cfg(test)]
+mod reference;
 
 pub use frame::Frame3;
 pub use tolerance::{LengthUnit, Tolerance};

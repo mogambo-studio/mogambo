@@ -70,10 +70,11 @@ Done in steps, each complete and tested, not as one rewrite:
    round-trip formatting.
 2. Python: the pure-Python package and a JSON-lines server mode of the
    `mogambo` executable; the PyO3 crate is removed.
-3. Elementary functions: our own `sin`, `cos`, `tan`, `atan2`, `asin`,
-   `acos`, `atan`, `exp`, `ln`, `pow` and `cbrt` behind `mogambo_math::scalar`,
-   with the accuracy and exactness tests of record 0004. `sqrt` comes from
-   the standard library, which rounds it correctly on every platform.
+3. Elementary functions: our own `sin`, `cos`, `atan`, `atan2`, `asin` and
+   `acos` behind `mogambo_math::scalar`, the ones the kernel uses, checked
+   against values computed to hundreds of digits. Others, such as `exp`,
+   are written when something needs them. `sqrt` comes from the standard
+   library, which rounds it correctly on every platform.
 4. CI: third-party actions pinned to commit hashes; `setup-uv` replaced by
    plain shell where it can be.
 

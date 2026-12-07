@@ -19,7 +19,6 @@ mogambo-modeling = { path = "crates/mogambo-modeling" }
 mogambo-sketch = { path = "crates/mogambo-sketch" }
 mogambo-topology = { path = "crates/mogambo-topology" }
 mogambo-testkit = { path = "crates/mogambo-testkit" }
-libm = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

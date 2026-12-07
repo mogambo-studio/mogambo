@@ -1,23 +1,97 @@
 name: Publish to PyPI
 
-# Run by hand from the Actions tab. PyPI trusts this workflow through OpenID
-# Connect, so no token is stored anywhere.
+# Run by hand from the Actions tab. It builds and tests a wheel for every
+# platform and the source distribution; only when `publish` is ticked does
+# it upload them. PyPI trusts this workflow through OpenID Connect, so no
+# token is stored anywhere.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload to PyPI after building and testing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  wheels:
+    name: Wheel (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            args: --zig --compatibility manylinux2014
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            args: --zig --compatibility manylinux2014
+          - name: macos-universal
+            os: macos-latest
+            args: --target universal2-apple-darwin
+          - name: windows-x86_64
+            os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          if [ "${{ matrix.name }}" = macos-universal ]; then
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          fi
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build
+        shell: bash
+        working-directory: python
+        run: >
+          uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' --with 'ziglang<1'
+          maturin build --release --locked ${{ matrix.args }} -o ../dist
+      - name: Test
+        shell: bash
+        working-directory: python
+        run: |
+          wheel=$(ls ../dist/*.whl)
+          uv run --no-project --python 3.12 --with "$wheel" python -m unittest discover -s tests -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build
+        working-directory: python
+        run: uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' maturin sdist -o ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   publish:
+    name: Upload to PyPI
+    if: inputs.publish
+    needs: [wheels, sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Build
-        run: uv build --directory python --out-dir ../dist
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/

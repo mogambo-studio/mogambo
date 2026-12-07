@@ -99,6 +99,12 @@ The command reference is
 | 3. Assemblies and robotics | Mates, joints, mass properties, collision geometry, URDF/MJCF/SDF/USD |
 | 4. Printing and datasets | Printability checks, fit presets, slicer handoff, parametric variation |
 | 5. Professional | Drawings, sheet metal, surfacing, configurations, branch and merge |
+| 6. Manufacturing | CAM on the same kernel |
+| 7. Simulation | Analysis on the same kernel |
+
+The goal is parity with the established mechanical CAD systems, so that a
+company can switch. [`docs/parity.md`](docs/parity.md) maps their features to
+these stages and shows what is done.
 
 ## How decisions are made
 

@@ -1,0 +1,112 @@
+# Feature parity map
+
+Mogambo aims to do what SolidWorks, Inventor, Fusion and Onshape do, so
+that a company using any of them can switch (record 0014). This map lists
+their feature categories, the stage each is planned for, and where it
+stands. It keeps gaps visible and the order of work deliberate.
+
+Stages are those in the [README](../README.md): 1 headless kernel,
+2 application, 3 assemblies and robotics, 4 printing and datasets,
+5 professional. CAM and simulation follow as stages 6 and 7.
+
+Status: **done** (built and tested), **partial** (started, with known
+limits), **planned**.
+
+## Part modelling
+
+| Feature | Stage | Status |
+|---|---|---|
+| Sketches: lines, arcs, circles, points | 1 | done |
+| Sketch constraints and dimensions, with diagnostics | 1 | done |
+| Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | planned |
+| Driven (reference) dimensions, equations, global variables | 2 | planned |
+| Extrude: new, join, cut, intersect | 1 | done |
+| Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |
+| Revolve | 1 | planned |
+| Booleans of planes and cylinders | 1 | partial: square and parallel cases |
+| Booleans of cones, spheres, tori, oblique and freeform surfaces | 1–2 | planned |
+| Sketch on a face, reference planes, axes and points | 2 | planned |
+| Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
+| Fillets and chamfers, constant and variable | 2 | planned |
+| Shell, draft, rib, thicken | 2 | planned |
+| Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | planned |
+| Sweep and loft, with guide curves | 2 | planned |
+| Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |
+| Configurations and design tables | 5 | planned |
+| Direct editing: move, offset and delete faces | 5 | planned |
+| Surfacing: fill, boundary, knit, trim, extend | 5 | planned |
+| Sheet metal: base flange, edge flange, bends, flat pattern | 5 | planned |
+| Weldments and structural members | 5 | planned |
+| Mould tools: parting lines, cores and cavities | 5 | planned |
+| Mass properties | 1 | done |
+| Measure, section views, interference checks | 2 | partial: distance, mass |
+
+## Assemblies
+
+| Feature | Stage | Status |
+|---|---|---|
+| Components, instances, sub-assemblies | 3 | planned |
+| Mates and joints, with degrees of freedom shown | 3 | planned |
+| Motion, collision detection, interference | 3 | planned |
+| Exploded views | 3 | planned |
+| Top-down design, in-context references | 3 | planned |
+| Standard parts library (fasteners, bearings) | 3 | planned |
+| Large assembly modes: lightweight loading, simplified representations | 3 | planned |
+| Bill of materials | 3 | planned |
+
+## Drawings and documentation
+
+| Feature | Stage | Status |
+|---|---|---|
+| Views: projected, section, detail, auxiliary, broken | 5 | planned |
+| Dimensions and annotations from the model | 5 | planned |
+| GD&T to ASME Y14.5 and ISO 1101; model-based definition (PMI) | 5 | planned |
+| Title blocks, sheet formats, drawing standards (ISO, ANSI, DIN, JIS) | 5 | planned |
+| BOM tables, balloons, revision tables | 5 | planned |
+| DWG/DXF and PDF output | 5 | planned |
+
+## Data exchange and switching
+
+| Feature | Stage | Status |
+|---|---|---|
+| STEP export, exact geometry and face names | 1 | done |
+| STL export | 1 | done |
+| 3MF export | 1 | planned |
+| STEP import with healing | 2 | planned |
+| IGES import and export | 2 | planned |
+| Parasolid (x_t) and ACIS (sat) import | 5 | planned |
+| Native file import from other CAD systems where formats allow | 5 | planned |
+| Feature recognition: imported solids become editable features | 5 | planned |
+| Familiar mouse, keyboard and workflow presets | 2 | planned |
+| Migration guides per system | 5 | planned |
+
+## Collaboration and data management
+
+| Feature | Stage | Status |
+|---|---|---|
+| Text document format suited to version control | 1 | decided (record 0010) |
+| History, branching and merging of designs | 5 | planned |
+| Revisions, release states, part numbers | 5 | planned |
+| Comments and review | 5 | planned |
+
+## Automation
+
+| Feature | Stage | Status |
+|---|---|---|
+| Command API with structured errors | 0 | done |
+| Scripts | 0 | done |
+| Python | 1 | done |
+| Agent interface (MCP) | 1 | done |
+| Batch variation of designs | 4 | planned |
+
+## Manufacturing and analysis
+
+| Feature | Stage | Status |
+|---|---|---|
+| 3D printing: printability checks, fit presets, slicer handoff | 4 | planned |
+| Robotics export: URDF, MJCF, SDF, USD | 3 | planned |
+| Rendering and appearances | 2 | planned |
+| CAM: 2.5-axis milling, turning, then 3- and 5-axis | 6 | planned |
+| Simulation: linear static FEA, modal, thermal | 7 | planned |
+| Simulation: motion studies, nonlinear, CFD | 7 | planned |
+| Design for manufacture checks (draft, wall thickness, undercuts) | 5 | planned |

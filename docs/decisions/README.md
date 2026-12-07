@@ -23,6 +23,7 @@ each point in time stays readable.
 | [0011](0011-sketch-constraint-solver.md) | The sketch constraint solver | Accepted |
 | [0012](0012-verification-strategy.md) | Verification strategy | Accepted |
 | [0013](0013-boolean-operations.md) | Boolean operations | Accepted |
+| [0014](0014-principles-for-growth.md) | Principles for growth | Accepted |
 
 ## Open questions
 

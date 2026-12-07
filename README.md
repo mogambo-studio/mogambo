@@ -12,6 +12,7 @@ The project is at the very beginning. There is no geometry kernel yet. What
 exists today is the foundation the kernel will be built on:
 
 - deterministic maths primitives (`crates/mogambo-math`),
+- persistent names for topology (`crates/mogambo-topology`),
 - the engine and command API skeleton (`crates/mogambo-engine`),
 - the `mogambo` command line (`crates/mogambo-cli`),
 - continuous integration that proves identical output on Linux, macOS and

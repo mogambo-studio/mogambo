@@ -16,17 +16,19 @@ each point in time stays readable.
 | [0004](0004-determinism-and-numerics.md) | Determinism and numerics | Accepted |
 | [0005](0005-dependencies.md) | What is written here and what is used | Accepted |
 | [0006](0006-units-model-space-and-tolerance.md) | Units, model space and the tolerance model | Accepted |
+| [0007](0007-persistent-naming-and-selection.md) | Persistent naming and selection | Accepted |
 
 ## Open questions
 
 These need a record before the code that depends on them is written. They are
 listed in the order the code will need them.
 
-1. **Persistent naming and topology.** How every face, edge and vertex keeps
-   its identity through edits, splits, merges and pattern changes. This shapes
-   the B-rep data structure, so it comes before it.
-2. **Selection by meaning.** How a command refers to "the top face of the
-   boss". Closely tied to naming; likely one design.
+1. **Geometry representation.** Curve and surface types, parameterisation
+   conventions, and how computed curves carry their exact definition and a
+   certified approximation (record 0006).
+2. **The boundary representation.** The topology data structure: bodies,
+   shells, faces, loops, edges, vertices, how names attach (record 0007),
+   and how operations report splits and merges.
 3. **The document source format.** The text form of a feature history: its
    structure, how it merges, how it stores geometry that has no history (an
    imported STEP file), and how a file written today regenerates to the same

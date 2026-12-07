@@ -21,12 +21,11 @@ each point in time stays readable.
 | [0009](0009-boundary-representation.md) | The boundary representation | Accepted |
 | [0010](0010-document-source-format.md) | The document source format | Accepted |
 | [0011](0011-sketch-constraint-solver.md) | The sketch constraint solver | Accepted |
+| [0012](0012-verification-strategy.md) | Verification strategy | Accepted |
 
 ## Open questions
 
 These need a record before the code that depends on them is written. They are
 listed in the order the code will need them.
 
-1. **The verification strategy.** Test corpus, fuzzing, property tests and
-   comparison against reference systems.
-2. **The user interface technology.** Not needed before Stage 2.
+1. **The user interface technology.** Not needed before Stage 2.

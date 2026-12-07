@@ -76,6 +76,21 @@ jobs:
       - name: Build the kernel crates for WebAssembly
         run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-engine
 
+  interop:
+    name: STEP read by OpenCASCADE
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Export the reference plate
+        run: |
+          mkdir -p out
+          cargo run --locked --release --bin mogambo -- run crates/mogambo-cli/tests/golden/plate.json --output out/report.json --files out
+      - name: Read it back with another kernel
+        run: uv run --no-project --python 3.12 --with 'cadquery-ocp>=7.7,<8' python tools/check_step.py out/plate-90.step out/report.json
+
   determinism:
     name: Identical output on every platform
     needs: test

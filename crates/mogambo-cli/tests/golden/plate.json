@@ -45,6 +45,7 @@
     {"op": "sketch.dimension", "sketch": "base", "constraint": "width", "value": 90},
     {"op": "sketch.dimension", "sketch": "base", "constraint": "bore", "value": 8.5},
     {"op": "measure.mass", "body": "plate"},
-    {"op": "export.stl", "bodies": ["plate"], "file": "plate-90.stl", "chord": 0.05}
+    {"op": "export.stl", "bodies": ["plate"], "file": "plate-90.stl", "chord": 0.05},
+    {"op": "export.step", "bodies": ["plate"], "file": "plate-90.step"}
   ]
 }

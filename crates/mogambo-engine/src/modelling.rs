@@ -1,6 +1,6 @@
 //! Sketches, features and measurements of bodies.
 
-use mogambo_exchange::{checksum, stl};
+use mogambo_exchange::{checksum, step, stl};
 use mogambo_math::{Frame3, Point3, Vec3};
 use mogambo_modeling::{
     ExtrudeError, MassError, MeshOptions, extrude, mass_properties, tessellate,
@@ -123,6 +123,7 @@ impl Engine {
                 file,
                 chord,
             } => self.export_stl(bodies, file, *chord),
+            Command::ExportStep { bodies, file } => self.export_step(bodies, file),
             _ => unreachable!("not a modelling command"),
         }
     }
@@ -166,12 +167,44 @@ impl Engine {
         let bytes = stl::to_binary(&meshes, self.tolerance.unit().millimetres());
         let outcome = Outcome::Exported {
             file: file.to_owned(),
-            triangles: meshes.iter().map(|m| m.triangles.len()).sum(),
+            triangles: Some(meshes.iter().map(|m| m.triangles.len()).sum()),
             bytes: bytes.len(),
             checksum: checksum(&bytes),
         };
         self.state.files.insert(file.to_owned(), bytes);
         Ok(outcome)
+    }
+
+    fn export_step(&mut self, bodies: &[String], file: &str) -> Result<Outcome, CommandError> {
+        validate_file_name(file, ".step")?;
+        if bodies.is_empty() {
+            return Err(
+                CommandError::new(ErrorCode::InvalidValue, "`bodies` is empty")
+                    .with_hint("name at least one body to export"),
+            );
+        }
+        let mut list = Vec::with_capacity(bodies.len());
+        for id in bodies {
+            list.push((id.as_str(), self.body(id)?));
+        }
+        let product = file.strip_suffix(".step").unwrap_or(file);
+        let bytes = step::to_step(product, &list, self.tolerance.unit().millimetres())
+            .map_err(|e| CommandError::new(ErrorCode::ExportFailed, e.to_string()))?;
+        let outcome = Outcome::Exported {
+            file: file.to_owned(),
+            triangles: None,
+            bytes: bytes.len(),
+            checksum: checksum(&bytes),
+        };
+        self.state.files.insert(file.to_owned(), bytes);
+        Ok(outcome)
+    }
+
+    fn body(&self, id: &str) -> Result<&mogambo_topology::Body, CommandError> {
+        self.state
+            .bodies
+            .get(id)
+            .ok_or_else(|| unknown(id, "body", self.state.bodies.keys().map(String::as_str)))
     }
 
     fn plane(&self, spec: &PlaneSpec) -> Result<Frame3, CommandError> {
@@ -568,6 +601,44 @@ mod tests {
             );
             assert!(report.files.is_empty());
         }
+    }
+
+    /// Every `#n` a STEP file refers to is defined, once.
+    #[test]
+    fn step_files_are_self_consistent() {
+        let report = run_script(&script(&format!(
+            r#"{PLATE}, {{"op": "export.step", "bodies": ["b"], "file": "b.step"}}"#
+        )));
+        assert!(report.is_ok(), "{:?}", report.error);
+        let text = String::from_utf8(report.files["b.step"].clone()).unwrap();
+        assert!(text.starts_with("ISO-10303-21;"));
+        assert!(text.ends_with("END-ISO-10303-21;\n"));
+        let data = text.split("DATA;\n").nth(1).unwrap();
+        let mut defined = std::collections::BTreeSet::new();
+        let mut used = std::collections::BTreeSet::new();
+        for line in data.lines().take_while(|l| *l != "ENDSEC;") {
+            let (id, body) = line.split_once('=').unwrap();
+            assert!(
+                defined.insert(id[1..].parse::<u32>().unwrap()),
+                "{id} twice"
+            );
+            let mut rest = body;
+            while let Some(at) = rest.find('#') {
+                let digits: String = rest[at + 1..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                used.insert(digits.parse::<u32>().unwrap());
+                rest = &rest[at + 1..];
+            }
+        }
+        assert!(used.is_subset(&defined));
+        assert_eq!(data.matches("ADVANCED_FACE(").count(), 7);
+        assert_eq!(data.matches("EDGE_CURVE(").count(), 15);
+        assert_eq!(data.matches("VERTEX_POINT(").count(), 10);
+        assert_eq!(data.matches("FACE_OUTER_BOUND(").count(), 6);
+        assert!(data.contains("ADVANCED_FACE('b:side(s:hole)'"));
+        assert!(data.contains("CYLINDRICAL_SURFACE("));
     }
 
     #[test]

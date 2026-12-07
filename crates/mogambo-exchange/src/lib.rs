@@ -4,6 +4,7 @@
 //! free of I/O and every output can be checked in memory. The same input
 //! always gives the same bytes.
 
+pub mod step;
 pub mod stl;
 
 /// A 64-bit FNV-1a checksum of `bytes`, written as 16 hexadecimal digits.

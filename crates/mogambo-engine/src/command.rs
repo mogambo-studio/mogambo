@@ -131,6 +131,20 @@ pub enum Command {
         chord: Option<f64>,
     },
 
+    /// Writes solid bodies as one STEP file (AP214) with their exact
+    /// geometry, in millimetres whatever the document's unit. Each face
+    /// carries its persistent name.
+    ///
+    /// Like every export, the file is returned with the report.
+    #[serde(rename = "export.step")]
+    ExportStep {
+        /// The bodies to write.
+        bodies: Vec<String>,
+        /// The file name, ending in `.step`. A bare name: 1 to 128
+        /// characters from `A-Z a-z 0-9 _ - .`, not starting with `.`.
+        file: String,
+    },
+
     /// Opens a transaction. Transactions nest.
     #[serde(rename = "tx.begin")]
     TxBegin {},
@@ -459,8 +473,9 @@ pub enum Outcome {
     Exported {
         /// The file name.
         file: String,
-        /// Number of triangles.
-        triangles: usize,
+        /// Number of triangles, for a mesh format.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        triangles: Option<usize>,
         /// Size of the file in bytes.
         bytes: usize,
         /// A checksum of the file's contents (64-bit FNV-1a, hexadecimal),

@@ -20,8 +20,10 @@ The project is at the beginning. What exists today:
   valid, named solids, and exact mass properties (`crates/mogambo-modeling`),
 - the engine and its command API: sketches, constraints, extrusion that
   rebuilds when a dimension changes, and measurement (`crates/mogambo-engine`),
-- meshing and binary STL export, closed meshes for 3D printing
-  (`crates/mogambo-modeling`, `crates/mogambo-exchange`),
+- meshing and binary STL export, closed meshes for 3D printing, and STEP
+  export with exact geometry and persistent face names, checked in CI by
+  reading it back with OpenCASCADE (`crates/mogambo-modeling`,
+  `crates/mogambo-exchange`),
 - the `mogambo` command line (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),
 - continuous integration that proves identical output on Linux, macOS and
@@ -38,8 +40,8 @@ cargo run --bin mogambo -- run crates/mogambo-cli/tests/golden/plate.json
 ```
 
 That script sketches a plate with two holes, constrains it fully, extrudes it,
-measures it and exports it as STL, then changes two dimensions and measures
-and exports the rebuilt solid. Exported files go to the current directory, or
+measures it and exports it as STL, then changes two dimensions, measures the
+rebuilt solid and exports it as STL and STEP. Exported files go to the current directory, or
 to the one given with `--files`.
 
 A script is a list of commands. The report says what each command produced and

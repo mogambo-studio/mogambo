@@ -44,9 +44,11 @@ dependencies = [
 name = "mogambo-exchange"
 version = "0.0.0"
 dependencies = [
+ "mogambo-geometry",
  "mogambo-math",
  "mogambo-modeling",
  "mogambo-sketch",
+ "mogambo-topology",
 ]
 
 [[package]]

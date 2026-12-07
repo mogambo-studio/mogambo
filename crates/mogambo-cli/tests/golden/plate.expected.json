@@ -105,6 +105,11 @@
       "triangles": 212,
       "bytes": 10684,
       "checksum": "6049a8e49b518755"
+    },
+    {
+      "file": "plate-90.step",
+      "bytes": 10582,
+      "checksum": "0ef72454de64b71b"
     }
   ],
   "document": {

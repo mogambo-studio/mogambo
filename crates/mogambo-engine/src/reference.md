@@ -82,8 +82,9 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 
 - `{"op": "measure.mass", "body": "b"}`: volume, area, centroid, inertia.
 - `{"op": "export.stl", "bodies": ["b"], "file": "b.stl", "chord": 0.01}`
-  (`chord` optional): a closed binary STL in millimetres. Spheres, tori and
-  faces ending in a point (cone tips, poles) cannot be meshed yet.
+  (`chord` optional): a closed binary STL in millimetres.
+- `{"op": "export.3mf", "bodies": ["b"], "file": "b.3mf", "chord": 0.01}`:
+  the same meshes as 3MF, with units and one named object per body.
 - `{"op": "export.step", "bodies": ["b"], "file": "b.step"}`: AP214 with
   exact geometry, in millimetres.
 

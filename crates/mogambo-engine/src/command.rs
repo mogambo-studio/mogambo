@@ -163,6 +163,21 @@ pub enum Command {
         chord: Option<f64>,
     },
 
+    /// Meshes bodies and writes them as one 3MF file, one object per body,
+    /// in millimetres. 3MF is the 3D-printing format most slicers prefer:
+    /// unlike STL it carries units and object names.
+    #[serde(rename = "export.3mf")]
+    Export3mf {
+        /// The bodies to write.
+        bodies: Vec<String>,
+        /// The file name, ending in `.3mf`. A bare name, as for STL.
+        file: String,
+        /// The greatest distance between a curved surface and its triangles,
+        /// in document units. Defaults to 0.01 mm.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chord: Option<f64>,
+    },
+
     /// Writes solid bodies as one STEP file (AP214) with their exact
     /// geometry, in millimetres whatever the document's unit. Each face
     /// carries its persistent name.

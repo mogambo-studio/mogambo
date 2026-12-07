@@ -92,16 +92,20 @@
       "file": "pin.step",
       "bytes": 5116,
       "checksum": "60f4ec84908a22b2"
+    },
+    {
+      "file": "pin.stl",
+      "triangles": 2126,
+      "bytes": 106384,
+      "checksum": "329bd8ae0f4a86ac"
+    },
+    {
+      "file": "pin.3mf",
+      "triangles": 2126,
+      "bytes": 199000,
+      "checksum": "23c68e9b0fd1ac6b"
     }
   ],
-  "error": {
-    "command": 5,
-    "code": "export_failed",
-    "message": "body \"pin\": face pin:side(section:head) ends in a point, such as a cone's tip, which cannot be meshed yet",
-    "involved": [
-      "pin"
-    ]
-  },
   "document": {
     "units": "mm",
     "points": {},

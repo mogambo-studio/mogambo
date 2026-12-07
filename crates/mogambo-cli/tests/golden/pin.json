@@ -20,6 +20,7 @@
     {"op": "feature.revolve", "id": "pin", "sketch": "section", "axis": "y"},
     {"op": "measure.mass", "body": "pin"},
     {"op": "export.step", "bodies": ["pin"], "file": "pin.step"},
-    {"op": "export.stl", "bodies": ["pin"], "file": "pin.stl"}
+    {"op": "export.stl", "bodies": ["pin"], "file": "pin.stl"},
+    {"op": "export.3mf", "bodies": ["pin"], "file": "pin.3mf"}
   ]
 }

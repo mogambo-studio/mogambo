@@ -74,6 +74,7 @@
     {"op": "sketch.dimension", "sketch": "base_holes", "constraint": "bore", "value": 8.5},
     {"op": "measure.mass", "body": "base"},
     {"op": "export.stl", "bodies": ["base"], "file": "bracket.stl"},
+    {"op": "export.3mf", "bodies": ["base"], "file": "bracket.3mf"},
     {"op": "export.step", "bodies": ["base"], "file": "bracket.step"}
   ]
 }

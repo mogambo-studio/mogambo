@@ -117,6 +117,7 @@ impl Engine {
             | Command::FeatureRevolve { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
+            | Command::Export3mf { .. }
             | Command::ExportStep { .. } => {
                 // These commands change several things in turn; undo them all
                 // if any step fails.

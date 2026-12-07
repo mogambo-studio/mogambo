@@ -1,6 +1,13 @@
 //! Sketches, features and measurements of bodies.
 
-use mogambo_exchange::{checksum, step, stl};
+use mogambo_exchange::{checksum, step, stl, threemf};
+
+/// The mesh file formats.
+#[derive(Clone, Copy)]
+enum MeshFormat {
+    Stl,
+    ThreeMf,
+}
 use mogambo_math::{Frame3, Point3, Vec3};
 use mogambo_modeling::{
     BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean, extrude,
@@ -137,19 +144,31 @@ impl Engine {
                 bodies,
                 file,
                 chord,
-            } => self.export_stl(bodies, file, *chord),
+            } => self.export_mesh(bodies, file, *chord, MeshFormat::Stl),
+            Command::Export3mf {
+                bodies,
+                file,
+                chord,
+            } => self.export_mesh(bodies, file, *chord, MeshFormat::ThreeMf),
             Command::ExportStep { bodies, file } => self.export_step(bodies, file),
             _ => unreachable!("not a modelling command"),
         }
     }
 
-    fn export_stl(
+    fn export_mesh(
         &mut self,
         bodies: &[String],
         file: &str,
         chord: Option<f64>,
+        format: MeshFormat,
     ) -> Result<Outcome, CommandError> {
-        validate_file_name(file, ".stl")?;
+        validate_file_name(
+            file,
+            match format {
+                MeshFormat::Stl => ".stl",
+                MeshFormat::ThreeMf => ".3mf",
+            },
+        )?;
         if bodies.is_empty() {
             return Err(
                 CommandError::new(ErrorCode::InvalidValue, "`bodies` is empty")
@@ -179,7 +198,15 @@ impl Engine {
             })?;
             meshes.push(mesh);
         }
-        let bytes = stl::to_binary(&meshes, self.tolerance.unit().millimetres());
+        let mm = self.tolerance.unit().millimetres();
+        let bytes = match format {
+            MeshFormat::Stl => stl::to_binary(&meshes, mm),
+            MeshFormat::ThreeMf => {
+                let named: Vec<(&str, &mogambo_modeling::Mesh)> =
+                    bodies.iter().map(String::as_str).zip(&meshes).collect();
+                threemf::to_3mf(&named, mm)
+            }
+        };
         let outcome = Outcome::Exported {
             file: file.to_owned(),
             triangles: Some(meshes.iter().map(|m| m.triangles.len()).sum()),

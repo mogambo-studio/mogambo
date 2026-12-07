@@ -184,6 +184,12 @@
       "checksum": "f96b5ebd95fb52f4"
     },
     {
+      "file": "bracket.3mf",
+      "triangles": 732,
+      "bytes": 61948,
+      "checksum": "b95a589662b42d1d"
+    },
+    {
       "file": "bracket.step",
       "bytes": 17786,
       "checksum": "083e39a08598e09c"

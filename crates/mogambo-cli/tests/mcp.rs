@@ -106,7 +106,7 @@ fn an_agent_builds_and_exports_a_bracket() {
     let report: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(report["document"]["bodies"]["base"]["faces"], 12);
     assert!(files.join("bracket.step").exists());
-    assert_eq!(report["written"].as_array().unwrap().len(), 2);
+    assert_eq!(report["written"].as_array().unwrap().len(), 3);
 
     // A failing batch changes nothing and says why.
     let (text, failed) = s.call(

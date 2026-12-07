@@ -70,8 +70,8 @@ limits), **planned**.
 | Feature | Stage | Status |
 |---|---|---|
 | STEP export, exact geometry and face names | 1 | done |
-| STL export | 1 | partial: not yet spheres, tori, cone tips or poles |
-| 3MF export | 1 | planned |
+| STL export | 1 | done |
+| 3MF export | 1 | done |
 | STEP import with healing | 2 | planned |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |

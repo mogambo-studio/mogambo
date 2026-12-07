@@ -6,9 +6,12 @@
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
+mod mcp;
+
 const USAGE: &str = "\
 Usage:
   mogambo run <script.json | -> [--output <file>] [--files <dir>]
+  mogambo mcp [--files <dir>]
   mogambo --version
   mogambo --help
 
@@ -16,7 +19,11 @@ Usage:
 or to <file> with --output. Use `-` to read the script from standard input.
 Files the script exports are written to <dir>, or to the current directory.
 
-Exit status: 0 if every command succeeded, 1 if a command failed (the report
+`mcp` serves the engine to AI agents over the Model Context Protocol, on
+standard input and output. Files they export are written to <dir>, or to the
+current directory.
+
+Exit status of `run`: 0 if every command succeeded, 1 if a command failed (the report
 is still written and says why), 2 if the tool could not run at all.
 ";
 
@@ -42,6 +49,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Some("run") => run_script(&args[1..]),
+        Some("mcp") => {
+            let dir = match &args[1..] {
+                [] => ".",
+                [flag, dir] if flag == "--files" => dir.as_str(),
+                _ => return Err(format!("`mcp` takes only `--files <dir>`\n\n{USAGE}")),
+            };
+            mcp::serve(std::path::Path::new(dir))?;
+            Ok(ExitCode::SUCCESS)
+        }
         Some(other) => Err(format!("unknown command `{other}`\n\n{USAGE}")),
         None => Err(format!("no command given\n\n{USAGE}")),
     }

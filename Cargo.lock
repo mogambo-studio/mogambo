@@ -25,6 +25,9 @@ name = "mogambo-cli"
 version = "0.0.0"
 dependencies = [
  "mogambo-engine",
+ "mogambo-math",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

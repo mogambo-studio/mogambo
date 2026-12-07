@@ -1,0 +1,84 @@
+# Mogambo command reference
+
+A document is changed only by commands. Each command is a JSON object whose
+`op` field names it. Unknown fields are errors. Lengths are in the
+document's unit (millimetres unless declared); angles are in degrees.
+Identifiers are 1 to 128 characters from `A-Z a-z 0-9 _ - .`.
+
+Every failure says which command failed, a stable `code`, a `message`, often
+a `hint`, and sometimes `involved`: the identifiers concerned.
+
+## Points
+
+- `{"op": "point.create", "id": "a", "at": [x, y, z]}`; `id` may be omitted.
+- `{"op": "entity.transform", "targets": ["a"], "transform": T}` where `T` is
+  `{"kind": "translate", "by": [x, y, z]}` or
+  `{"kind": "rotate", "axis": [x, y, z], "angle_deg": 90, "about": [x, y, z]}`.
+- `{"op": "measure.distance", "from": "a", "to": "b"}`
+
+## Sketches
+
+`{"op": "sketch.create", "id": "s", "plane": P}` where `P` is `"xy"` (the
+default; normal +Z), `"yz"` (normal +X, sketch x along +Y), `"zx"` (normal
++Y, sketch x along +Z, sketch y along +X), or
+`{"origin": [x, y, z], "normal": [x, y, z], "x_axis": [x, y, z]}`. A
+custom plane's sketch y axis is `normal × x_axis`.
+
+`{"op": "sketch.add", "sketch": "s", "entities": [...], "constraints": [...]}`
+adds geometry and constraints, then solves. Entities:
+
+- `{"kind": "point", "id": "p1", "at": [x, y]}`
+- `{"kind": "line", "id": "l1", "from": "p1", "to": "p2"}`
+- `{"kind": "circle", "id": "c1", "center": "p1", "radius": 5}`
+- `{"kind": "arc", "id": "a1", "center": "o", "from": "p1", "to": "p2"}`,
+  anticlockwise from `from` to `to`.
+
+Constraints (each may have an `id`; give one to any dimension you will
+change):
+
+- `fixed` (`point`, `at`), `coincident` (`a`, `b`), `horizontal` (`line`),
+  `vertical` (`line`), `parallel` (`a`, `b`), `perpendicular` (`a`, `b`),
+  `equal_length` (`a`, `b`), `equal_radius` (`a`, `b`), `point_on_line`
+  (`point`, `line`), `point_on_circle` (`point`, `curve`), `midpoint`
+  (`point`, `line`), `symmetric` (`a`, `b`, `about`), `tangent` (`line`,
+  `curve`)
+- dimensions: `distance` (`a`, `b`, `value`), `point_line_distance`
+  (`point`, `line`, `value`), `radius` (`curve`, `value`), `diameter`
+  (`curve`, `value`), `angle` (`a`, `b`, `degrees`)
+
+The result reports the degrees of freedom left, entities still free, and
+redundant constraints. A conflict changes nothing and names the
+constraints involved.
+
+- `{"op": "sketch.dimension", "sketch": "s", "constraint": "w", "value": 50}`
+- `{"op": "sketch.remove", "sketch": "s", "constraints": ["c-1"]}`
+
+Changing a sketch rebuilds every feature from the first one that uses it.
+
+## Features
+
+`{"op": "feature.extrude", "id": "f", "sketch": "s", "distance": 10}` sweeps
+the sketch's closed loops along the plane normal (negative goes the other
+way) into a new body called `f`. Loops inside loops are holes; separate
+regions become separate lumps.
+
+Add `"operation": "join" | "cut" | "intersect"` and `"body": "b"` to combine
+the swept solid with an existing body `b`, which keeps its identifier. Cuts
+that go right through should start before and end after the material.
+Booleans handle planes and cylinders meeting square or parallel; other
+configurations are refused with code `unsupported`.
+
+Faces are named after the features and sketch curves that made them, for
+example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
+
+## Measuring and exporting
+
+- `{"op": "measure.mass", "body": "b"}`: volume, area, centroid, inertia.
+- `{"op": "export.stl", "bodies": ["b"], "file": "b.stl", "chord": 0.01}`
+  (`chord` optional): a closed binary STL in millimetres.
+- `{"op": "export.step", "bodies": ["b"], "file": "b.step"}`: AP214 with
+  exact geometry, in millimetres.
+
+## Transactions
+
+`tx.begin`, `tx.commit`, `tx.rollback` group commands. Transactions nest.

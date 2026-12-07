@@ -26,7 +26,8 @@ The project is at the beginning. What exists today:
   export with exact geometry and persistent face names, checked in CI by
   reading it back with OpenCASCADE (`crates/mogambo-modeling`,
   `crates/mogambo-exchange`),
-- the `mogambo` command line (`crates/mogambo-cli`),
+- the `mogambo` command line, which also serves the engine over the Model
+  Context Protocol (`crates/mogambo-cli`),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),
 - continuous integration that proves identical output on Linux, macOS and
   Windows, on both x86-64 and ARM.
@@ -69,6 +70,24 @@ example `"units": "in"`.
 The same script produces the same report, byte for byte, on every supported
 platform. When a command fails, the report says which one, why, and what would
 fix it.
+
+## From Python
+
+The `python` directory holds the `mogambo` package: `mogambo.Document`
+runs the same commands from Python. Build it with
+[maturin](https://www.maturin.rs), for example
+`uv run --with maturin maturin develop` inside `python`.
+
+## Driving it from an agent
+
+`mogambo mcp --files <dir>` serves the engine over the Model Context
+Protocol on standard input and output. Register that command with any MCP
+client. The server offers four tools: `reference` (every command),
+`run` (a batch of commands, all or nothing), `document` and
+`new_document`. Exported files are written to `<dir>` and nowhere else.
+
+The command reference is
+[`crates/mogambo-engine/src/reference.md`](crates/mogambo-engine/src/reference.md).
 
 ## Where this is going
 

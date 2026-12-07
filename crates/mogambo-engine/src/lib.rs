@@ -34,4 +34,8 @@ pub use command::{
 };
 pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};
 pub use error::{CommandError, ErrorCode};
-pub use script::{Failure, PROTOCOL_VERSION, Report, run_script};
+pub use script::{BatchReport, Failure, PROTOCOL_VERSION, Report, run_batch, run_script};
+
+/// A concise reference to every command, written for people and for
+/// programs such as AI agents that drive the engine.
+pub const COMMAND_REFERENCE: &str = include_str!("reference.md");

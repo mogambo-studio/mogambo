@@ -72,6 +72,68 @@ pub struct Failure {
     pub error: CommandError,
 }
 
+/// The result of running a batch of commands on an existing document.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BatchReport {
+    /// One outcome per command that succeeded, in order.
+    pub results: Vec<Outcome>,
+    /// The failure that stopped the batch, if any. When there is one, the
+    /// document is exactly as it was before the batch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Failure>,
+    /// The document after the batch.
+    pub document: DocumentSnapshot,
+}
+
+/// Runs commands, given as JSON values, on a document, all or nothing: if
+/// any fails, or transactions are left open, every change the batch made
+/// is undone.
+pub fn run_batch(engine: &mut Engine, commands: &[Value]) -> BatchReport {
+    let before = engine.clone();
+    let mut results = Vec::with_capacity(commands.len());
+    let mut error = None;
+    for (index, raw) in commands.iter().enumerate() {
+        let command: Command = match serde_json::from_value(raw.clone()) {
+            Ok(c) => c,
+            Err(e) => {
+                error = Some(Failure {
+                    command: Some(index),
+                    error: CommandError::new(ErrorCode::InvalidCommand, e.to_string()),
+                });
+                break;
+            }
+        };
+        match engine.execute(&command) {
+            Ok(outcome) => results.push(outcome),
+            Err(e) => {
+                error = Some(Failure {
+                    command: Some(index),
+                    error: e,
+                });
+                break;
+            }
+        }
+    }
+    if error.is_none() && engine.open_transactions() > before.open_transactions() {
+        error = Some(Failure {
+            command: None,
+            error: CommandError::new(
+                ErrorCode::OpenTransaction,
+                "the batch ended with a transaction still open",
+            )
+            .with_hint("end each `tx.begin` with `tx.commit` or `tx.rollback`"),
+        });
+    }
+    if error.is_some() {
+        *engine = before;
+    }
+    BatchReport {
+        results,
+        error,
+        document: engine.snapshot(),
+    }
+}
+
 /// Runs a script: a JSON object of the form
 /// `{"mogambo": 0, "units": "mm", "commands": [...]}`.
 ///

@@ -76,6 +76,35 @@ jobs:
       - name: Build the kernel crates for WebAssembly
         run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-engine
 
+  python:
+    name: Python (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Format and lint the bindings
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --manifest-path crates/mogambo-python/Cargo.toml --check
+          cargo clippy --manifest-path crates/mogambo-python/Cargo.toml --locked --features extension-module
+      - name: Build the wheel
+        shell: bash
+        working-directory: python
+        run: uv run --no-project --python 3.12 --with 'maturin>=1.9,<2' maturin build --release --locked -o dist
+      - name: Test the wheel
+        shell: bash
+        working-directory: python
+        run: |
+          wheel=$(ls dist/*.whl)
+          uv run --no-project --python 3.12 --with "$wheel" python -m unittest discover -s tests -v
+          uv run --no-project --python 3.12 --with "$wheel" python -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
+
   interop:
     name: STEP read by OpenCASCADE
     runs-on: ubuntu-latest

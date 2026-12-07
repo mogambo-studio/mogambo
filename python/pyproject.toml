@@ -1,16 +1,18 @@
 [project]
 name = "mogambo"
-version = "0.0.0"
-description = "Python package for Mogambo, an open-source 3D CAD system. Early development; no functionality yet."
+dynamic = ["version"]
+description = "Python interface to Mogambo, an open-source 3D CAD system written in Rust."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
-keywords = ["cad", "geometry", "b-rep", "3d", "modeling"]
+keywords = ["cad", "geometry", "b-rep", "3d", "modeling", "step"]
 classifiers = [
-  "Development Status :: 1 - Planning",
+  "Development Status :: 2 - Pre-Alpha",
   "Intended Audience :: Science/Research",
   "Intended Audience :: Manufacturing",
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering",
 ]
 
@@ -19,5 +21,11 @@ Homepage = "https://github.com/mogambo-studio/mogambo"
 Repository = "https://github.com/mogambo-studio/mogambo"
 
 [build-system]
-requires = ["uv_build>=0.8,<1"]
-build-backend = "uv_build"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+manifest-path = "../crates/mogambo-python/Cargo.toml"
+module-name = "mogambo._mogambo"
+python-source = "src"
+features = ["extension-module"]

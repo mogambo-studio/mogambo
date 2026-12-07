@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Built by maturin with its own lock file; see its manifest.
+exclude = ["crates/mogambo-python"]
 
 [workspace.package]
 version = "0.0.0"

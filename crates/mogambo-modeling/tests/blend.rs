@@ -1,0 +1,164 @@
+//! Chamfers and fillets, checked against closed forms.
+
+use mogambo_geometry::Curve;
+use mogambo_math::{Frame3, Point3, Tolerance, scalar::PI};
+use mogambo_modeling::{
+    Blend, BooleanOp, MeshOptions, blend, boolean, extrude, mass_properties, tessellate,
+};
+use mogambo_sketch::Sketch;
+use mogambo_topology::{Body, EdgeId};
+
+fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Sketch {
+    let mut sk = Sketch::new(Tolerance::default());
+    for (p, x, y) in [
+        ("p1", x0, y0),
+        ("p2", x1, y0),
+        ("p3", x1, y1),
+        ("p4", x0, y1),
+    ] {
+        sk.add_point(p, x, y).unwrap();
+    }
+    for (l, a, b) in [
+        ("l1", "p1", "p2"),
+        ("l2", "p2", "p3"),
+        ("l3", "p3", "p4"),
+        ("l4", "p4", "p1"),
+    ] {
+        sk.add_line(l, a, b).unwrap();
+    }
+    sk
+}
+
+/// A 40 × 20 × 10 block with its corner at the origin.
+fn block() -> Body {
+    extrude(
+        "block",
+        "s",
+        &rectangle(0.0, 0.0, 40.0, 20.0),
+        Frame3::WORLD,
+        10.0,
+    )
+    .unwrap()
+}
+
+fn volume(b: &Body) -> f64 {
+    mass_properties(b).unwrap().volume
+}
+
+/// The edge whose middle is nearest `p`.
+fn edge_at(b: &Body, p: Point3) -> EdgeId {
+    b.edge_ids()
+        .min_by(|&x, &y| {
+            let m = |e: EdgeId| {
+                let ed = b.edge(e);
+                let [t0, t1] = ed.interval();
+                b.curve(ed.curve()).point(0.5 * (t0 + t1)).distance(p)
+            };
+            m(x).total_cmp(&m(y))
+        })
+        .unwrap()
+}
+
+/// The result must be valid (blend checks it) and mesh to a closed shell.
+fn checked(b: Body) -> Body {
+    let mesh = tessellate(&b, &MeshOptions::for_tolerance(b.tolerance())).unwrap();
+    assert!(mesh.is_closed());
+    b
+}
+
+fn close(what: &str, got: f64, want: f64) {
+    assert!(
+        (got - want).abs() <= 1e-8 * want.abs(),
+        "{what}: {got} vs {want}"
+    );
+}
+
+#[test]
+fn a_convex_edge_filleted_and_chamfered() {
+    let b = block();
+    let v = volume(&b);
+    // The vertical edge at (40, 20).
+    let e = edge_at(&b, Point3::new(40.0, 20.0, 5.0));
+    let r = 3.0;
+    let f = checked(blend("round", &b, &[e], Blend::Fillet(r)).unwrap());
+    close("fillet", volume(&f), v - (1.0 - PI / 4.0) * r * r * 10.0);
+    // The top front edge, along X.
+    let e = edge_at(&b, Point3::new(20.0, 0.0, 10.0));
+    let d = 2.0;
+    let c = checked(blend("bevel", &b, &[e], Blend::Chamfer(d)).unwrap());
+    close("chamfer", volume(&c), v - d * d / 2.0 * 40.0);
+}
+
+#[test]
+fn a_concave_edge_gains_material() {
+    // An L: the block with a step cut from its top, leaving a concave edge
+    // along X at (y = 10, z = 5).
+    let b = block();
+    let step = extrude(
+        "step",
+        "t",
+        &rectangle(-1.0, 10.0, 41.0, 21.0),
+        Frame3::new(
+            Point3::new(0.0, 0.0, 5.0),
+            mogambo_math::Vec3::Z,
+            mogambo_math::Vec3::X,
+        )
+        .unwrap(),
+        6.0,
+    )
+    .unwrap();
+    let l = boolean(&b, &step, BooleanOp::Subtract).unwrap().unwrap();
+    let v = volume(&l);
+    let e = edge_at(&l, Point3::new(20.0, 10.0, 5.0));
+    let r = 2.0;
+    let f = checked(blend("round", &l, &[e], Blend::Fillet(r)).unwrap());
+    close(
+        "concave fillet",
+        volume(&f),
+        v + (1.0 - PI / 4.0) * r * r * 40.0,
+    );
+    let c = checked(blend("bevel", &l, &[e], Blend::Chamfer(r)).unwrap());
+    close("concave chamfer", volume(&c), v + r * r / 2.0 * 40.0);
+}
+
+#[test]
+fn a_hole_rim_rounded_and_countersunk() {
+    let b = block();
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("o", 20.0, 10.0).unwrap();
+    sk.add_circle("h", "o", 4.0).unwrap();
+    let hole = extrude("hole", "c", &sk, Frame3::WORLD, 10.0).unwrap();
+    let plate = boolean(&b, &hole, BooleanOp::Subtract).unwrap().unwrap();
+    let v = volume(&plate);
+    let rim = plate
+        .edge_ids()
+        .find(|&e| {
+            let ed = plate.edge(e);
+            matches!(plate.curve(ed.curve()), Curve::Circle(_))
+                && plate.vertex(ed.start()).point().z > 9.0
+        })
+        .unwrap();
+    let (big, r) = (4.0, 1.5);
+    let f = checked(blend("round", &plate, &[rim], Blend::Fillet(r)).unwrap());
+    // Pappus: the corner's area times the path of its centroid.
+    let area = (1.0 - PI / 4.0) * r * r;
+    let centroid = big + r * (10.0 - 3.0 * PI) / (3.0 * (4.0 - PI));
+    close("rim fillet", volume(&f), v - 2.0 * PI * centroid * area);
+    let c = checked(blend("sink", &plate, &[rim], Blend::Chamfer(r)).unwrap());
+    let area = r * r / 2.0;
+    let centroid = big + r / 3.0;
+    close("rim chamfer", volume(&c), v - 2.0 * PI * centroid * area);
+}
+
+#[test]
+fn chamfers_meet_at_a_corner() {
+    // Three chamfered edges meeting at one corner of the block.
+    let b = block();
+    let edges = [
+        edge_at(&b, Point3::new(20.0, 0.0, 10.0)),
+        edge_at(&b, Point3::new(0.0, 10.0, 10.0)),
+        edge_at(&b, Point3::new(0.0, 0.0, 5.0)),
+    ];
+    let c = checked(blend("bevel", &b, &edges, Blend::Chamfer(1.0)).unwrap());
+    assert!(volume(&c) < volume(&b));
+}

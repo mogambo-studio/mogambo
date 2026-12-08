@@ -88,6 +88,15 @@ defaults to 360; a full turn spaces them evenly, a smaller angle puts the
 last copy at it). The pattern rebuilds with the feature it repeats. Copy
 `k` is named as a feature `p.k` would be: `p.2:side(spot:h)`.
 
+`{"op": "feature.fillet", "id": "f", "body": "b", "edges": [{"between": ["b:cap.end", "b:side(s:l1)"]}], "radius": 2}`
+rounds edges, and `feature.chamfer` with `"distance"` bevels them. `edges`
+is a list of queries, each `{"between": [face, face]}`, `{"of": face}` or
+`{"name": edge}`, naming faces as below; a name also matches the pieces it
+was split into, and a query that matches nothing is an error. Straight
+edges between flat faces and circles where a flat face meets a cylinder
+square to it are handled; a convex edge loses material, a concave one gains
+it.
+
 Faces are named after the features and sketch curves that made them, for
 example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 

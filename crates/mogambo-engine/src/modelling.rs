@@ -11,14 +11,14 @@ enum MeshFormat {
 }
 use mogambo_math::{Frame3, Point3, Transform3, Vec3};
 use mogambo_modeling::{
-    BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean, extrude,
-    mass_properties, revolve, tessellate_parts,
+    Blend, BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean,
+    extrude, mass_properties, revolve, tessellate_parts,
 };
 use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
 
 use crate::command::{
-    AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
-    NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec,
+    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec,
+    FreeEntity, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec,
 };
 use crate::engine::{Engine, Feature, Shape, SketchState, finite};
 use crate::error::{CommandError, ErrorCode};
@@ -127,6 +127,40 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::FeatureBlend {
+                id,
+                body,
+                edges,
+                blend,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                if edges.is_empty() {
+                    return Err(
+                        CommandError::new(ErrorCode::InvalidValue, "`edges` is empty")
+                            .with_hint("select at least one edge"),
+                    );
+                }
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Blend {
+                        edges: edges.clone(),
+                        blend: *blend,
+                    },
+                    operation: Operation::Join,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[body];
+                Ok(Outcome::BodyCreated {
+                    body: body.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::MeasureMass { body } => {
                 let b = self.state.bodies.get(body).ok_or_else(|| {
                     unknown(body, "body", self.state.bodies.keys().map(String::as_str))
@@ -483,7 +517,9 @@ impl Engine {
                 angle,
             } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
                 .map_err(|e| revolve_error(id, e)),
-            Shape::Pattern { .. } => unreachable!("a pattern has no tool of its own"),
+            Shape::Pattern { .. } | Shape::Blend { .. } => {
+                unreachable!("only sketch features have a tool of their own")
+            }
         }
     }
 
@@ -496,6 +532,20 @@ impl Engine {
             operation,
             body,
         } = feature;
+        if let Shape::Blend { edges, blend } = shape {
+            let target = body.as_deref().expect("a blend acts on a body");
+            let current = self.body(target)?;
+            let chosen = select_edges(current, edges)?;
+            let spec = match blend {
+                BlendSpec::Fillet(r) => Blend::Fillet(finite(*r, "radius")?),
+                BlendSpec::Chamfer(d) => Blend::Chamfer(finite(*d, "distance")?),
+            };
+            let result = mogambo_modeling::blend(id, current, &chosen, spec).map_err(|e| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+            })?;
+            self.state.bodies.insert(target.to_owned(), result);
+            return Ok(());
+        }
         if let Shape::Pattern { source, motions } = shape {
             let original = self
                 .state
@@ -569,6 +619,63 @@ fn revolve_error(feature: &str, e: RevolveError) -> CommandError {
         }
         _ => CommandError::new(ErrorCode::FeatureFailed, message),
     }
+}
+
+/// The edges of `body` that `queries` select, each once, in the body's
+/// order. A query that selects nothing is an error: a reference never
+/// silently comes to mean nothing (record 0007).
+fn select_edges(
+    body: &mogambo_topology::Body,
+    queries: &[EdgeQuery],
+) -> Result<Vec<mogambo_topology::EdgeId>, CommandError> {
+    let names = body.names();
+    let faces_of = |e: mogambo_topology::EdgeId| -> Vec<mogambo_topology::NameId> {
+        body.edge(e)
+            .coedges()
+            .iter()
+            .map(|&c| body.face(body.loop_(body.coedge(c).owner()).face()).name())
+            .collect()
+    };
+    let refers = |entity: mogambo_topology::NameId, reference: &str| {
+        names
+            .lookup(reference)
+            .is_some_and(|r| names.matches(entity, r).is_some())
+    };
+    let mut chosen = std::collections::BTreeSet::new();
+    for q in queries {
+        let mut any = false;
+        for e in body.edge_ids() {
+            let hit = match q {
+                EdgeQuery::Between(a, b) => {
+                    let f = faces_of(e);
+                    f.len() == 2
+                        && ((refers(f[0], a) && refers(f[1], b))
+                            || (refers(f[0], b) && refers(f[1], a)))
+                }
+                EdgeQuery::Of(face) => faces_of(e).iter().any(|&f| refers(f, face)),
+                EdgeQuery::Named(n) => refers(body.edge(e).name(), n),
+            };
+            if hit {
+                any = true;
+                chosen.insert(e);
+            }
+        }
+        if !any {
+            let what = match q {
+                EdgeQuery::Between(a, b) => format!("no edge lies between {a} and {b}"),
+                EdgeQuery::Of(f) => format!("no face matches {f}"),
+                EdgeQuery::Named(n) => format!("no edge matches {n}"),
+            };
+            let mut faces: Vec<&str> = body
+                .face_ids()
+                .map(|f| names.text(body.face(f).name()))
+                .collect();
+            faces.truncate(12);
+            return Err(CommandError::new(ErrorCode::UnknownEntity, what)
+                .with_hint(format!("faces of the body include: {}", faces.join(", "))));
+        }
+    }
+    Ok(chosen.into_iter().collect())
 }
 
 /// The motion of each copy of a pattern, the original excluded.

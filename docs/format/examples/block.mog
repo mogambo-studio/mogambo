@@ -1,0 +1,58 @@
+mogambo 0
+units mm
+kernel 1
+
+# A mounting block: rounded vertical corners and a through hole with a
+# chamfered top edge. Edges are chosen by the faces they join, so they
+# stay chosen when dimensions change.
+param width = 60 mm
+param depth = 40 mm
+param height = 20 mm
+param corner = 5 mm
+param bore = 10 mm
+param bevel = 1 mm
+
+sketch outline on xy {
+  point a at (0, 0)
+  point b at (width, 0)
+  point c at (width, depth)
+  point d at (0, depth)
+  line front from a to b
+  line right from b to c
+  line back from c to d
+  line left from d to a
+}
+
+extrude block {
+  sketch = outline
+  distance = height
+}
+
+sketch spot on xy {
+  point o at (width / 2, depth / 2)
+  circle h centre o diameter bore
+}
+
+extrude hole {
+  sketch = spot
+  distance = height
+  operation = cut
+  body = block
+}
+
+fillet corners {
+  body = block
+  edges = all(edge(side(block, front), side(block, right)), edge(side(block, right), side(block, back)), edge(side(block, back), side(block, left)), edge(side(block, left), side(block, front)))
+  radius = corner
+}
+
+chamfer countersink {
+  body = block
+  edges = edge(end(block), side(hole, h))
+  distance = bevel
+}
+
+# Block, less the four corners' (1 − π/4)·r² and the bore, less the
+# chamfer's ring turned about the hole's axis (Pappus).
+expect volume(block) = width * depth * height - 4 * (1 - 3.141592653589793 / 4) * corner * corner * height - 3.141592653589793 * bore * bore / 4 * height - 2 * 3.141592653589793 * (bore / 2 + bevel / 3) * bevel * bevel / 2
+expect faces(block) = 12

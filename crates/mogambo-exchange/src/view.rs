@@ -4,8 +4,9 @@
 //!
 //! Each face is a triangle mesh of its own, with a normal at every vertex
 //! taken from the exact surface, so curved faces shade smoothly and edges
-//! between faces stay sharp. Each edge is a polyline, for drawing crisp
-//! lines. Faces and edges carry their persistent names, so a pick in the
+//! between faces stay sharp. Each edge between two faces is a polyline, for
+//! drawing crisp lines; seams, where a closed face meets itself, are left
+//! out. Faces and edges carry their persistent names, so a pick in the
 //! viewport maps straight back to the model.
 //!
 //! Layout, little-endian throughout; a string is a `u32` byte count and
@@ -111,8 +112,22 @@ pub fn to_view(bodies: &[(&str, &Body, &MeshParts)], mm: f64) -> Vec<u8> {
                 }
             }
         }
-        count(&mut out, parts.edges.len());
-        for (e, samples) in &parts.edges {
+        // A seam, where a closed face meets itself, is not drawn.
+        let shown: Vec<&(mogambo_topology::EdgeId, Vec<u32>)> = parts
+            .edges
+            .iter()
+            .filter(|(e, _)| {
+                let faces: Vec<_> = body
+                    .edge(*e)
+                    .coedges()
+                    .iter()
+                    .map(|&c| body.loop_(body.coedge(c).owner()).face())
+                    .collect();
+                !(faces.len() == 2 && faces[0] == faces[1])
+            })
+            .collect();
+        count(&mut out, shown.len());
+        for (e, samples) in shown {
             string(&mut out, names.text(body.edge(*e).name()));
             count(&mut out, samples.len());
             for &i in samples {

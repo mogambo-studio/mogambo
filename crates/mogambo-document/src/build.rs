@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use mogambo_engine::{
-    AxisSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot, Engine,
-    EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec,
+    AxisSpec, BlendSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot,
+    EdgeQuery, Engine, EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout,
+    PlaneSpec,
 };
 use mogambo_json::Value;
 use mogambo_math::{LengthUnit, scalar};
@@ -229,6 +230,8 @@ struct Q {
 
 struct Builder {
     engine: Engine,
+    /// The sketch each sketch feature swept, for naming its side faces.
+    swept: BTreeMap<String, String>,
     /// One document unit in millimetres.
     unit_mm: f64,
     params: BTreeMap<String, Q>,
@@ -280,6 +283,7 @@ impl Builder {
         })?;
         Ok(Self {
             engine: Engine::with_unit(unit),
+            swept: BTreeMap::new(),
             unit_mm: unit.millimetres(),
             params: BTreeMap::new(),
         })
@@ -840,6 +844,8 @@ impl Builder {
         let allowed: &[&str] = match f.op.as_str() {
             "extrude" => &["sketch", "distance", "operation", "body"],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
+            "fillet" => &["body", "edges", "radius"],
+            "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
         };
         for a in &f.args {
@@ -864,6 +870,11 @@ impl Builder {
         };
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
+        if f.op == "fillet" || f.op == "chamfer" {
+            let command = self.blend(f, pos, &args)?;
             self.exec(&command, pos)?;
             return Ok(());
         }
@@ -919,7 +930,101 @@ impl Builder {
             }
         };
         self.exec(&command, pos)?;
+        if let Command::FeatureExtrude { id, sketch, .. }
+        | Command::FeatureRevolve { id, sketch, .. } = &command
+        {
+            self.swept.insert(id.clone(), sketch.clone());
+        }
         Ok(())
+    }
+
+    /// A fillet's or chamfer's command from its arguments.
+    fn blend(&self, f: &Feature, pos: Pos, args: &BTreeMap<&str, (&Expr, Pos)>) -> R<Command> {
+        let body = match args.get("body") {
+            Some((Expr::Name(n), _)) => n.clone(),
+            Some((_, p)) => return Err(invalid(*p, "`body` must be a name")),
+            None => return Err(invalid(pos, format!("`{}` needs `body = ...`", f.op))),
+        };
+        let (edges, ep) = args
+            .get("edges")
+            .copied()
+            .ok_or_else(|| invalid(pos, format!("`{}` needs `edges = ...`", f.op)))?;
+        let mut queries = Vec::new();
+        self.edge_query(edges, ep, &mut queries)?;
+        let size_name = if f.op == "fillet" {
+            "radius"
+        } else {
+            "distance"
+        };
+        let (size, sp) = args
+            .get(size_name)
+            .copied()
+            .ok_or_else(|| invalid(pos, format!("`{}` needs `{size_name} = ...`", f.op)))?;
+        let size = self.length(size, sp)?;
+        Ok(Command::FeatureBlend {
+            id: f.id.clone(),
+            body,
+            edges: queries,
+            blend: if f.op == "fillet" {
+                BlendSpec::Fillet(size)
+            } else {
+                BlendSpec::Chamfer(size)
+            },
+        })
+    }
+
+    /// Edge queries: `edge(face, face)`, `edges(face)` or
+    /// `all(query, ...)`.
+    fn edge_query(&self, e: &Expr, p: Pos, out: &mut Vec<EdgeQuery>) -> R<()> {
+        let shape =
+            "an edge selection is edge(<face>, <face>), edges(<face>) or all(<selection>, ...)";
+        let Expr::Call { name, args } = e else {
+            return Err(invalid(p, shape));
+        };
+        match (name.as_str(), args.len()) {
+            ("edge", 2) => out.push(EdgeQuery::Between(
+                self.face_ref(&args[0], p)?,
+                self.face_ref(&args[1], p)?,
+            )),
+            ("edges", 1) => out.push(EdgeQuery::Of(self.face_ref(&args[0], p)?)),
+            ("all", n) if n > 0 => {
+                for a in args {
+                    self.edge_query(a, p, out)?;
+                }
+            }
+            _ => return Err(invalid(p, shape)),
+        }
+        Ok(())
+    }
+
+    /// A face by where it came from: `end(f)` and `start(f)` are the caps
+    /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
+    fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
+        let shape = "a face is end(<feature>), start(<feature>) or side(<feature>, <sketch curve>)";
+        let Expr::Call { name, args } = e else {
+            return Err(invalid(p, shape));
+        };
+        let feature = match args.first() {
+            Some(Expr::Name(n)) => n.clone(),
+            _ => return Err(invalid(p, shape)),
+        };
+        match (name.as_str(), args.len()) {
+            ("end", 1) => Ok(format!("{feature}:cap.end")),
+            ("start", 1) => Ok(format!("{feature}:cap.start")),
+            ("side", 2) => {
+                let Expr::Name(curve) = &args[1] else {
+                    return Err(invalid(p, shape));
+                };
+                let sketch = self.swept.get(&feature).ok_or_else(|| {
+                    invalid(
+                        p,
+                        format!("`{feature}` is not an extrusion or revolution before this point"),
+                    )
+                })?;
+                Ok(format!("{feature}:side({sketch}:{curve})"))
+            }
+            _ => Err(invalid(p, shape)),
+        }
     }
 
     /// A pattern's command from its arguments.

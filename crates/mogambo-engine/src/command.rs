@@ -132,6 +132,22 @@ pub enum Command {
         layout: PatternLayout,
     },
 
+    /// Rounds or bevels edges of a body, chosen by queries that are
+    /// evaluated afresh at every rebuild (record 0007). A convex edge loses
+    /// material, a concave one gains it. Handles straight edges between
+    /// flat faces and circles where a flat face meets a cylinder square
+    /// to it.
+    FeatureBlend {
+        /// Identifier for the feature.
+        id: String,
+        /// The body changed, which keeps its name.
+        body: String,
+        /// Which edges: every edge any query selects, each once.
+        edges: Vec<EdgeQuery>,
+        /// A fillet or a chamfer, and its size.
+        blend: BlendSpec,
+    },
+
     /// Measures the volume, area, centroid and inertia of a solid body,
     /// taking its density as one. Does not change the document.
     MeasureMass {
@@ -250,6 +266,29 @@ pub enum AxisSpec {
         /// Its direction; any non-zero length.
         direction: [f64; 2],
     },
+}
+
+/// A selection of edges, by meaning rather than by number. Faces are named
+/// by the features that made them, such as `plate:cap.end` or
+/// `plate:side(outline:front)`; a reference also matches the pieces a
+/// face was later split into.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EdgeQuery {
+    /// The edges where two faces meet.
+    Between(String, String),
+    /// Every edge of a face.
+    Of(String),
+    /// The edge with this name, or the pieces it was split into.
+    Named(String),
+}
+
+/// A fillet or a chamfer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BlendSpec {
+    /// A round of this radius, in document units.
+    Fillet(f64),
+    /// A bevel setting back this distance along both faces.
+    Chamfer(f64),
 }
 
 /// Where a pattern's copies go.

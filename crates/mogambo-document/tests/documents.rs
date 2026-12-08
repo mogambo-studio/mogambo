@@ -259,3 +259,36 @@ fn pattern_mistakes_are_explained() {
         );
     }
 }
+
+#[test]
+fn blend_mistakes_are_explained() {
+    let base = plate_with("");
+    for (statement, needle) in [
+        (
+            "fillet r {\n  body = plate\n  edges = edge(end(plate), side(plate, nowhere))\n  radius = 1\n}\n",
+            "no edge lies between",
+        ),
+        (
+            "chamfer c {\n  body = plate\n  edges = edge(end(plate))\n  distance = 1\n}\n",
+            "an edge selection is",
+        ),
+        (
+            "fillet r {\n  body = plate\n  edges = edges(end(spot))\n  radius = 1\n}\n",
+            "no face matches",
+        ),
+        (
+            "fillet r {\n  body = plate\n  edges = edge(end(plate), side(plate, s1))\n}\n",
+            "needs `radius",
+        ),
+    ] {
+        let report = build(&format!("{base}\n{statement}"));
+        let e = report
+            .error
+            .unwrap_or_else(|| panic!("no error for {statement}"));
+        assert!(
+            e.message.contains(needle),
+            "{} does not mention {needle}",
+            e.message
+        );
+    }
+}

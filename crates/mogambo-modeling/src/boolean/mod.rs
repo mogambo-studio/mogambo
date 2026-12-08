@@ -116,6 +116,7 @@ pub fn boolean(a: &Body, b: &Body, op: BooleanOp) -> Result<Option<Body>, Boolea
         .collect::<Result<_, _>>()?;
     w.boxes();
     w.edge_face()?;
+    w.split_contained();
     w.face_face()?;
     w.split_edges();
     w.merge_overlaps();
@@ -525,6 +526,35 @@ impl Work {
         Ok(())
     }
 
+    /// Edges lying in a face of the other solid pass through the vertices
+    /// already found on that face, such as where its seam crosses the
+    /// other solid; they are split there so the face's loops can join them.
+    fn split_contained(&mut self) {
+        let res = self.res();
+        for (e, f) in self.contained.clone() {
+            let on = self.vertices_on(f);
+            let edge = self.edges[e].clone();
+            let slack = 10.0 * res / edge.speed();
+            for v in on {
+                if v == edge.v0 || v == edge.v1 || edge.splits.iter().any(|&(_, x)| x == v) {
+                    continue;
+                }
+                let p = self.verts[v];
+                let t = edge.curve.closest_parameter(p);
+                if edge.curve.point(t).distance(p) > 10.0 * res {
+                    continue;
+                }
+                let t = match edge.curve.period() {
+                    Some(period) => edge.t0 + (t - edge.t0).rem_euclid(period),
+                    None => t,
+                };
+                if t > edge.t0 + slack && t < edge.t1 - slack {
+                    self.edges[e].splits.push((t, v));
+                }
+            }
+        }
+    }
+
     /// Every vertex known to lie on face `f`.
     fn vertices_on(&self, f: usize) -> BTreeSet<usize> {
         let mut set = self.on_face[f].clone();
@@ -576,6 +606,16 @@ impl Work {
                 };
                 let mut candidates = self.vertices_on(fa);
                 candidates.extend(self.vertices_on(fb));
+                // Ends of new edges already on either face: where two face
+                // pairs meet along one curve, as tangent and transverse
+                // faces of a tool can, the second finds the first's vertex
+                // and the two edges merge.
+                for &f in &[fa, fb] {
+                    for &e in &self.faces[f].extra {
+                        candidates.insert(self.edges[e].v0);
+                        candidates.insert(self.edges[e].v1);
+                    }
+                }
                 for curve in curves {
                     let mut on: Vec<(f64, usize)> = candidates
                         .iter()
@@ -626,6 +666,23 @@ impl Work {
                         if self.contains(fa, mid) != Containment::Inside
                             || self.contains(fb, mid) != Containment::Inside
                         {
+                            continue;
+                        }
+                        // The same edge, found from another pair of faces
+                        // meeting along it, is used again rather than made
+                        // twice.
+                        let same = (0..self.edges.len()).find(|&x| {
+                            let o = &self.edges[x];
+                            o.solid == Solid::New
+                                && ((o.v0, o.v1) == (v0, v1) || (o.v0, o.v1) == (v1, v0))
+                                && o.curve.point((o.t0 + o.t1) / 2.0).distance(mid) <= 10.0 * res
+                        });
+                        if let Some(x) = same {
+                            for f in [fa, fb] {
+                                if !self.faces[f].extra.contains(&x) {
+                                    self.faces[f].extra.push(x);
+                                }
+                            }
                             continue;
                         }
                         let e = self.edges.len();

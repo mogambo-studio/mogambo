@@ -56,6 +56,11 @@ pub(crate) enum Shape {
         source: String,
         motions: Vec<Transform3>,
     },
+    /// Fillets or chamfers of the edges the queries select.
+    Blend {
+        edges: Vec<crate::command::EdgeQuery>,
+        blend: crate::command::BlendSpec,
+    },
 }
 
 impl Feature {
@@ -120,6 +125,7 @@ impl Engine {
             | Command::FeatureExtrude { .. }
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
+            | Command::FeatureBlend { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
             | Command::Export3mf { .. }

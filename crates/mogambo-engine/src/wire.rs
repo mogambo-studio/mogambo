@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use mogambo_json::Value;
 
 use crate::command::{
-    AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
-    NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
+    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec,
+    FreeEntity, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
 };
 use crate::engine::{BodySnapshot, DocumentSnapshot, SketchSnapshot};
 use crate::error::{CommandError, ErrorCode};
@@ -236,6 +236,18 @@ impl Command {
                     layout,
                 }
             }
+            "feature.fillet" => Self::FeatureBlend {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                edges: f.req("edges", edge_queries)?,
+                blend: BlendSpec::Fillet(f.req("radius", number)?),
+            },
+            "feature.chamfer" => Self::FeatureBlend {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                edges: f.req("edges", edge_queries)?,
+                blend: BlendSpec::Chamfer(f.req("distance", number)?),
+            },
             "measure.mass" => Self::MeasureMass {
                 body: f.req("body", string)?,
             },
@@ -324,6 +336,27 @@ fn plane(v: &Value, at: &str) -> Result<PlaneSpec, String> {
     };
     f.finish()?;
     Ok(p)
+}
+
+fn edge_queries(v: &Value, at: &str) -> Result<Vec<EdgeQuery>, String> {
+    array(v, at)?
+        .iter()
+        .map(|q| {
+            let mut f = Fields::new(q, "an edge query")?;
+            let between = f.opt("between", strings)?;
+            let of = f.opt("of", string)?;
+            let name = f.opt("name", string)?;
+            f.finish()?;
+            match (between, of, name) {
+                (Some(b), None, None) if b.len() == 2 => Ok(EdgeQuery::Between(b[0].clone(), b[1].clone())),
+                (None, Some(o), None) => Ok(EdgeQuery::Of(o)),
+                (None, None, Some(n)) => Ok(EdgeQuery::Named(n)),
+                _ => Err(format!(
+                    "{at}: an edge query is {{\"between\": [face, face]}}, {{\"of\": face}} or {{\"name\": edge}}"
+                )),
+            }
+        })
+        .collect()
 }
 
 fn linear(v: &Value, _: &str) -> Result<PatternLayout, String> {

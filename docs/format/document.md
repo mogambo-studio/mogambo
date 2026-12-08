@@ -143,6 +143,18 @@ revolve <name> {
   body = <body>
 }
 
+fillet <name> {
+  body = <body>
+  edges = <edges>
+  radius = <length>
+}
+
+chamfer <name> {
+  body = <body>
+  edges = <edges>
+  distance = <length>
+}
+
 pattern <name> {
   feature = <feature>                          # one that joins, cuts or intersects
   count = <number>                             # places in all, the original included
@@ -156,6 +168,25 @@ pattern <name> {
 A new body takes the feature's name; `join`, `cut` and `intersect` change
 the body named, which keeps its name. Arguments may come in any order; the
 canonical form keeps the order written.
+
+Fillets and chamfers change the body named. Edges are chosen by the faces
+they join, never by number, so they stay chosen when dimensions change:
+
+```
+edge(<face>, <face>)        the edge where two faces meet
+edges(<face>)               every edge of a face
+all(<edges>, <edges>, ...)  any of these
+```
+
+A face is named by the feature that made it: `end(<feature>)` and
+`start(<feature>)` are an extrusion's or revolution's caps, `side(<feature>,
+<curve>)` the face it swept from a sketch curve. A face later split by other
+features still answers to its name, and every piece is chosen. A selection
+that finds nothing is an error. A convex edge loses material and a concave
+one gains it. Edges handled so far are straight edges between flat faces,
+and circles where a flat face meets a cylinder square to it, such as the
+rim of a hole; where rounded edges meet at a corner, each is cut on its own
+rather than blended into the corner.
 
 A pattern repeats a feature's tool and combines each copy with the same
 body in the same way; it follows the feature when that changes. Around a

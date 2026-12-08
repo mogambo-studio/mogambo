@@ -150,6 +150,12 @@ sweep <name> {
   body = <body>
 }
 
+shell <name> {
+  feature = <extrusion>                        # one that made a body
+  thickness = <length>
+  open = end | start | none                    # optional, end by default
+}
+
 mirror <name> {
   feature = <feature>                          # one that joins, cuts or intersects
   across = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
@@ -204,6 +210,11 @@ A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.
 Lines and arcs keep the result exact: planes, cylinders, cones, spheres and
 tori.
+
+A shell hollows the body an extrusion made, leaving walls of the given
+thickness and one cap open, or none. Its profile is offset inward exactly,
+so each inner wall is the same kind of surface as the outer one and is
+named after it.
 
 A mirror repeats a feature reflected in a plane, its profile mirrored so
 every surface keeps its kind; it follows the feature when that changes.

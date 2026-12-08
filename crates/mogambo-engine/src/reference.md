@@ -93,6 +93,11 @@ moves the profile along a chain of lines and arcs in another sketch,
 tangent where they meet, with the profile square to the path at its start.
 `operation` and `body` work as for extrusions.
 
+`{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
+hollows the body an extrusion made, leaving walls `thickness` thick and the
+`open` cap (`end`, `start` or `none`) removed; the profile is offset inward
+exactly, and inner walls are named after the outer ones.
+
 `{"op": "feature.mirror", "id": "m", "feature": "boss", "origin": [0, 0, 0], "normal": [1, 0, 0]}`
 repeats an earlier join, cut or intersect feature reflected in a plane,
 its profile mirrored so every surface keeps its kind.

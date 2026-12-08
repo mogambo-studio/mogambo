@@ -386,3 +386,101 @@ expect volume(pipe) = {}
     let e = build(&sharp).error.unwrap();
     assert!(e.message.contains("sharply"), "{}", e.message);
 }
+
+#[test]
+fn shells_hollow_boxes_and_cups() {
+    let pi = core::f64::consts::PI;
+    let boxed = format!(
+        "{HEAD}sketch outline on xy {{
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 40)
+  point d at (0, 40)
+  line front from a to b
+  line right from b to c
+  line back from c to d
+  line left from d to a
+}}
+
+extrude tray {{
+  sketch = outline
+  distance = 20
+}}
+
+shell hollow {{
+  feature = tray
+  thickness = 2
+}}
+
+expect volume(tray) = {}
+expect faces(tray) = 11
+",
+        60.0 * 40.0 * 20.0 - 56.0 * 36.0 * 18.0
+    );
+    let r = build(&boxed);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let cup = format!(
+        "{HEAD}sketch disc on xy {{
+  point o at (0, 0)
+  circle rim centre o radius 10
+}}
+
+extrude cup {{
+  sketch = disc
+  distance = 15
+}}
+
+shell hollow {{
+  feature = cup
+  thickness = 1
+  open = start
+}}
+
+expect volume(cup) = {}
+",
+        pi * (100.0 * 15.0 - 81.0 * 14.0)
+    );
+    let r = build(&cup);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}
+
+#[test]
+fn a_shell_follows_arcs_in_the_profile() {
+    // An obround: two straight sides joined by half circles.
+    let pi = core::f64::consts::PI;
+    let (l, r, h, t) = (30.0, 10.0, 20.0, 2.0);
+    let area = |r: f64| 2.0 * r * l + pi * r * r;
+    let text = format!(
+        "{HEAD}sketch slot on xy {{
+  point a at (0, -10)
+  point b at (30, -10)
+  point c at (30, 10)
+  point d at (0, 10)
+  point e at (30, 0)
+  point f at (0, 0)
+  line low from a to b
+  arc east centre e from b to c
+  line high from c to d
+  arc west centre f from d to a
+}}
+
+extrude box {{
+  sketch = slot
+  distance = 20
+}}
+
+shell hollow {{
+  feature = box
+  thickness = 2
+}}
+
+expect volume(box) = {}
+",
+        area(r) * h - area(r - t) * (h - t)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

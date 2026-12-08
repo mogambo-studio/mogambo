@@ -56,6 +56,12 @@ pub(crate) enum Shape {
         source: String,
         motions: Vec<Transform3>,
     },
+    /// The body an extrusion made, hollowed.
+    Shell {
+        source: String,
+        thickness: f64,
+        open: String,
+    },
     /// The profile swept along the path in another sketch.
     Sweep {
         path: String,
@@ -144,6 +150,7 @@ impl Engine {
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
             | Command::FeatureSweep { .. }
+            | Command::FeatureShell { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }

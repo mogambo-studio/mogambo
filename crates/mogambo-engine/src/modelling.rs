@@ -133,6 +133,69 @@ impl Engine {
                 origin,
                 normal,
             } => self.add_mirror(id, feature, *origin, *normal),
+            Command::FeatureShell {
+                id,
+                feature,
+                thickness,
+                open,
+            } => {
+                self.fresh_id(id)?;
+                let original = self
+                    .state
+                    .features
+                    .iter()
+                    .find(|f| &f.id == feature)
+                    .cloned()
+                    .ok_or_else(|| {
+                        unknown(
+                            feature,
+                            "feature",
+                            self.state.features.iter().map(|f| f.id.as_str()),
+                        )
+                    })?;
+                if !matches!(original.shape, Shape::Extrude { .. })
+                    || original.operation != Operation::New
+                {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("\"{feature}\" is not an extrusion that makes a body"),
+                    )
+                    .with_hint("shell the extrusion that made the body"));
+                }
+                if !matches!(open.as_str(), "end" | "start" | "none") {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`open` is end, start or none",
+                    ));
+                }
+                let t = finite(*thickness, "thickness")?;
+                if t <= self.tolerance.resolution() {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`thickness` must be positive",
+                    ));
+                }
+                let f = Feature {
+                    id: id.clone(),
+                    sketch: original.sketch.clone(),
+                    shape: Shape::Shell {
+                        source: feature.clone(),
+                        thickness: t,
+                        open: open.clone(),
+                    },
+                    operation: Operation::Cut,
+                    body: Some(feature.clone()),
+                };
+                self.build(&f)?;
+                self.state.features.push(f);
+                let b = &self.state.bodies[feature];
+                Ok(Outcome::BodyCreated {
+                    body: feature.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::FeatureSweep {
                 id,
                 sketch,
@@ -815,6 +878,7 @@ impl Engine {
             Shape::Pattern { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
+            | Shape::Shell { .. }
             | Shape::Mirror { .. } => {
                 unreachable!("only sketch features have a tool of their own")
             }
@@ -849,6 +913,48 @@ impl Engine {
             })?;
             self.state.bodies.insert(target.to_owned(), result);
             return Ok(());
+        }
+        if let Shape::Shell {
+            source,
+            thickness,
+            open,
+        } = shape
+        {
+            let original = self
+                .state
+                .features
+                .iter()
+                .find(|f| &f.id == source)
+                .cloned()
+                .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            let Shape::Extrude { distance } = original.shape else {
+                unreachable!("checked when the shell was made");
+            };
+            let s = self.sketch_state(sketch)?;
+            let inner = mogambo_modeling::offset_sketch(&s.sketch, *thickness).map_err(|e| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+            })?;
+            // Along the extrusion: from a wall in from the start, or past it
+            // if open, to a wall short of the end, or past it if open.
+            let t = *thickness;
+            let from = if open == "start" { -t } else { t };
+            let to = if open == "end" {
+                distance.abs() + t
+            } else {
+                distance.abs() - t
+            };
+            if to <= from {
+                return Err(CommandError::new(
+                    ErrorCode::FeatureFailed,
+                    format!("feature \"{id}\": the walls are thicker than the extrusion is long"),
+                ));
+            }
+            let along = s.plane.z() * distance.signum();
+            let frame = Frame3::new(s.plane.origin() + along * from, s.plane.z(), s.plane.x())
+                .expect("the sketch plane's own axes");
+            let tool = extrude(id, sketch, &inner, frame, (to - from) * distance.signum())
+                .map_err(|e| extrude_error(id, e))?;
+            return self.combine(id, Operation::Cut, body.as_deref(), tool);
         }
         if let Shape::Mirror {
             source,

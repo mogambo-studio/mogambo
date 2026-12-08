@@ -165,6 +165,21 @@ pub enum Command {
         normal: [f64; 3],
     },
 
+    /// Hollows the body an extrusion made, leaving walls `thickness` thick
+    /// and the chosen end open. The profile is offset inward exactly, so
+    /// inner walls are the same kinds of surface as the outer ones and
+    /// are named after them.
+    FeatureShell {
+        /// Identifier for the feature.
+        id: String,
+        /// The extrusion whose body is hollowed.
+        feature: String,
+        /// The wall thickness, in document units.
+        thickness: f64,
+        /// Which cap is left open: `"end"`, `"start"` or `"none"`.
+        open: String,
+    },
+
     /// Rounds or bevels edges of a body, chosen by queries that are
     /// evaluated afresh at every rebuild (record 0007). A convex edge loses
     /// material, a concave one gains it. Handles straight edges between

@@ -243,6 +243,14 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "feature.shell" => Self::FeatureShell {
+                id: f.req("id", string)?,
+                feature: f.req("feature", string)?,
+                thickness: f.req("thickness", number)?,
+                open: f
+                    .opt("open", string)?
+                    .unwrap_or_else(|| String::from("end")),
+            },
             "feature.mirror" => Self::FeatureMirror {
                 id: f.req("id", string)?,
                 feature: f.req("feature", string)?,

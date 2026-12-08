@@ -845,6 +845,7 @@ impl Builder {
             "extrude" => &["sketch", "distance", "operation", "body"],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
+            "shell" => &["feature", "thickness", "open"],
             "sweep" => &["sketch", "path", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
@@ -872,6 +873,32 @@ impl Builder {
         };
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
+        if f.op == "shell" {
+            let feature = match args.get("feature") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`feature` must be a name")),
+                None => return Err(invalid(pos, "`shell` needs `feature = ...`")),
+            };
+            let (t, tp) = args
+                .get("thickness")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`shell` needs `thickness = ...`"))?;
+            let open = match args.get("open") {
+                None => String::from("end"),
+                Some((Expr::Name(n), _)) if matches!(n.as_str(), "end" | "start" | "none") => {
+                    n.clone()
+                }
+                Some((_, p)) => return Err(invalid(*p, "`open` is end, start or none")),
+            };
+            let command = Command::FeatureShell {
+                id: f.id.clone(),
+                feature,
+                thickness: self.length(t, tp)?,
+                open,
+            };
             self.exec(&command, pos)?;
             return Ok(());
         }

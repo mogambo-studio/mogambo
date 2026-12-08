@@ -1,5 +1,7 @@
 # Mogambo
 
+[![CI](https://github.com/mogambo-studio/mogambo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mogambo-studio/mogambo/actions/workflows/ci.yml)
+
 Mogambo is an open-source 3D CAD system for macOS, Windows and Linux, written
 from scratch in Rust. It is built for the community.
 

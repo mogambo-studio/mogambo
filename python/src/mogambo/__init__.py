@@ -32,7 +32,7 @@ import sys
 from typing import Any, Dict, Iterable, List, Optional
 
 __all__ = ["CommandError", "Document", "executable", "reference", "run_script"]
-__version__ = "0.0.0"
+__version__ = "0.1.0"
 
 
 class CommandError(Exception):

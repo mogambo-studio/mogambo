@@ -8,7 +8,11 @@ API, and everything else is a client of that API: the desktop application, the
 command line, Python and remote callers such as AI agents. Anything a person
 can do with the mouse, a program can do with the same command.
 
-The project is at the beginning. What exists today:
+Stage 1, the headless kernel, is complete: an agent builds a bracket with
+countersunk holes from a text prompt in about 50 ms and exports STEP that
+another kernel reads as a valid solid
+([the done test](docs/done-test-stage-1.md), run on every change). What
+exists today:
 
 - deterministic maths primitives and the tolerance model (`crates/mogambo-math`),
 - exact analytic curves and surfaces (`crates/mogambo-geometry`),
@@ -17,12 +21,13 @@ The project is at the beginning. What exists today:
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
 - modelling operations: extrusion and revolution of sketch profiles into
-  valid, named solids; union, subtraction and intersection of solids bounded by planes
-  and cylinders; and exact mass properties (`crates/mogambo-modeling`),
+  valid, named solids; union, subtraction and intersection of solids bounded by
+  planes, cylinders at any angle, cones, spheres and tori; and exact mass
+  properties (`crates/mogambo-modeling`),
 - the engine and its command API: sketches, constraints, extrusions that
   make, join, cut or intersect bodies and rebuild when a dimension changes,
   and measurement (`crates/mogambo-engine`),
-- meshing and binary STL export, closed meshes for 3D printing, and STEP
+- meshing and binary STL and 3MF export, closed meshes for 3D printing, and STEP
   export with exact geometry and persistent face names, checked in CI by
   reading it back with OpenCASCADE (`crates/mogambo-modeling`,
   `crates/mogambo-exchange`),
@@ -90,8 +95,9 @@ fix it.
 The `python` directory holds the `mogambo` package: `mogambo.Document`
 runs the same commands from Python. It is pure Python and drives the
 `mogambo` executable shipped beside it in the wheel, over the same JSON
-protocol agents use. With Rust installed, `pip install ./python` builds
-both.
+protocol agents use. `pip install mogambo` installs both on Linux, macOS
+and Windows; with Rust installed, `pip install ./python` builds them from
+this repository.
 
 ## Driving it from an agent
 

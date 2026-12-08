@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "mogambo-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-document",
  "mogambo-engine",
@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "mogambo-document"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-engine",
  "mogambo-json",
@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "mogambo-engine"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-exchange",
  "mogambo-json",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "mogambo-exchange"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-geometry",
  "mogambo-math",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "mogambo-geometry"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-math",
  "mogambo-testkit",
@@ -56,18 +56,18 @@ dependencies = [
 
 [[package]]
 name = "mogambo-json"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-testkit",
 ]
 
 [[package]]
 name = "mogambo-math"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "mogambo-modeling"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-geometry",
  "mogambo-math",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "mogambo-sketch"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-math",
  "mogambo-testkit",
@@ -86,14 +86,14 @@ dependencies = [
 
 [[package]]
 name = "mogambo-testkit"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-math",
 ]
 
 [[package]]
 name = "mogambo-topology"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "mogambo-geometry",
  "mogambo-math",

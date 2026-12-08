@@ -236,6 +236,12 @@ impl Command {
                     layout,
                 }
             }
+            "feature.mirror" => Self::FeatureMirror {
+                id: f.req("id", string)?,
+                feature: f.req("feature", string)?,
+                origin: f.req("origin", numbers::<3>)?,
+                normal: f.req("normal", numbers::<3>)?,
+            },
             "feature.fillet" => Self::FeatureBlend {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

@@ -143,6 +143,11 @@ revolve <name> {
   body = <body>
 }
 
+mirror <name> {
+  feature = <feature>                          # one that joins, cuts or intersects
+  across = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
+}
+
 fillet <name> {
   body = <body>
   edges = <edges>
@@ -187,6 +192,9 @@ one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the
 rim of a hole; where rounded edges meet at a corner, each is cut on its own
 rather than blended into the corner.
+
+A mirror repeats a feature reflected in a plane, its profile mirrored so
+every surface keeps its kind; it follows the feature when that changes.
 
 A pattern repeats a feature's tool and combines each copy with the same
 body in the same way; it follows the feature when that changes. Around a

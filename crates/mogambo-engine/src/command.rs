@@ -132,6 +132,21 @@ pub enum Command {
         layout: PatternLayout,
     },
 
+    /// Repeats an earlier feature that joins, cuts or intersects a body,
+    /// reflected in a plane: its profile is mirrored and swept again, so
+    /// every surface keeps its kind. Rebuilds with the feature it
+    /// reflects; the copy is named as a feature `<id>` would be.
+    FeatureMirror {
+        /// Identifier for the mirror.
+        id: String,
+        /// The feature reflected.
+        feature: String,
+        /// A point on the mirror plane, in model space.
+        origin: [f64; 3],
+        /// The mirror plane's normal; any non-zero length.
+        normal: [f64; 3],
+    },
+
     /// Rounds or bevels edges of a body, chosen by queries that are
     /// evaluated afresh at every rebuild (record 0007). A convex edge loses
     /// material, a concave one gains it. Handles straight edges between

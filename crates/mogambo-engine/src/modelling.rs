@@ -127,6 +127,12 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::FeatureMirror {
+                id,
+                feature,
+                origin,
+                normal,
+            } => self.add_mirror(id, feature, *origin, *normal),
             Command::ImportStep { id, text } => {
                 self.fresh_id(id)?;
                 let read = mogambo_exchange::step_read::from_step(text, id, &self.tolerance)
@@ -539,6 +545,146 @@ impl Engine {
         })
     }
 
+    /// Adds a mirror of the earlier feature `source`.
+    fn add_mirror(
+        &mut self,
+        id: &str,
+        source: &str,
+        origin: [f64; 3],
+        normal: [f64; 3],
+    ) -> Result<Outcome, CommandError> {
+        self.fresh_id(id)?;
+        let Some(original) = self.state.features.iter().find(|f| f.id == source).cloned() else {
+            return Err(unknown(
+                source,
+                "feature",
+                self.state.features.iter().map(|f| f.id.as_str()),
+            ));
+        };
+        if !matches!(
+            original.shape,
+            Shape::Extrude { .. } | Shape::Revolve { .. }
+        ) {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!("\"{source}\" is not an extrusion or revolution"),
+            )
+            .with_hint("mirror a feature that sweeps a sketch"));
+        }
+        let Some(target) = original.body.clone() else {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!("\"{source}\" makes a new body, which a mirror cannot repeat"),
+            )
+            .with_hint("mirror a feature that joins, cuts or intersects a body"));
+        };
+        let o = Point3::from_array(origin);
+        let n = Vec3::from_array(normal)
+            .normalized()
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| {
+                CommandError::new(
+                    ErrorCode::InvalidValue,
+                    "the mirror's `normal` has no length",
+                )
+            })?;
+        if !o.is_finite() {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                "the mirror's `origin` is not finite",
+            ));
+        }
+        let feature = Feature {
+            id: id.to_owned(),
+            sketch: original.sketch.clone(),
+            shape: Shape::Mirror {
+                source: source.to_owned(),
+                origin: o,
+                normal: n,
+            },
+            operation: original.operation,
+            body: Some(target.clone()),
+        };
+        self.build(&feature)?;
+        self.state.features.push(feature);
+        let body = &self.state.bodies[&target];
+        Ok(Outcome::BodyCreated {
+            body: target,
+            faces: body.face_ids().len(),
+            edges: body.edge_ids().len(),
+            vertices: body.vertex_ids().len(),
+        })
+    }
+
+    /// A sketch feature's tool reflected in a plane. The reflected profile
+    /// lies on a right-handed frame whose X axis is the mirror image of the
+    /// original's reversed, so sketch X coordinates change sign and arcs
+    /// run the other way.
+    fn mirrored_tool(
+        &self,
+        id: &str,
+        sketch: &str,
+        shape: &Shape,
+        origin: Point3,
+        normal: Vec3,
+    ) -> Result<mogambo_topology::Body, CommandError> {
+        let s = self.sketch_state(sketch)?;
+        let reflect_v = |v: Vec3| v - normal * (2.0 * v.dot(normal));
+        let reflect_p = |p: Point3| p - normal * (2.0 * (p - origin).dot(normal));
+        let f = s.plane;
+        let x = -reflect_v(f.x());
+        let y = reflect_v(f.y());
+        let frame = Frame3::new(reflect_p(f.origin()), x.cross(y), x).ok_or_else(|| {
+            CommandError::new(
+                ErrorCode::FeatureFailed,
+                "the mirrored sketch plane is degenerate",
+            )
+        })?;
+        let fail = |e: SketchError| {
+            CommandError::new(ErrorCode::FeatureFailed, format!("mirroring \"{id}\": {e}"))
+        };
+        let mut mirrored = Sketch::new(self.tolerance);
+        for (name, e) in s.sketch.entities() {
+            if let mogambo_sketch::Entity::Point { x, y } = e {
+                mirrored.add_point(name, -x, *y).map_err(fail)?;
+            }
+        }
+        for (name, e) in s.sketch.entities() {
+            match e {
+                mogambo_sketch::Entity::Point { .. } => {}
+                mogambo_sketch::Entity::Line { start, end } => {
+                    mirrored.add_line(name, start, end).map_err(fail)?
+                }
+                mogambo_sketch::Entity::Circle { center, radius } => {
+                    mirrored.add_circle(name, center, *radius).map_err(fail)?
+                }
+                mogambo_sketch::Entity::Arc { center, start, end } => {
+                    mirrored.add_arc(name, center, end, start).map_err(fail)?
+                }
+            }
+        }
+        match shape {
+            Shape::Extrude { distance } => {
+                extrude(id, sketch, &mirrored, frame, *distance).map_err(|e| extrude_error(id, e))
+            }
+            Shape::Revolve {
+                origin: a,
+                direction: d,
+                angle,
+            } => revolve(
+                id,
+                sketch,
+                &mirrored,
+                frame,
+                [-a[0], a[1]],
+                [-d[0], d[1]],
+                -*angle,
+            )
+            .map_err(|e| revolve_error(id, e)),
+            _ => unreachable!("checked when the mirror was made"),
+        }
+    }
+
     /// The solid a sketch-based feature sweeps, named as feature `id`.
     fn tool(
         &self,
@@ -557,7 +703,10 @@ impl Engine {
                 angle,
             } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
                 .map_err(|e| revolve_error(id, e)),
-            Shape::Pattern { .. } | Shape::Blend { .. } | Shape::Import { .. } => {
+            Shape::Pattern { .. }
+            | Shape::Blend { .. }
+            | Shape::Import { .. }
+            | Shape::Mirror { .. } => {
                 unreachable!("only sketch features have a tool of their own")
             }
         }
@@ -591,6 +740,22 @@ impl Engine {
             })?;
             self.state.bodies.insert(target.to_owned(), result);
             return Ok(());
+        }
+        if let Shape::Mirror {
+            source,
+            origin,
+            normal,
+        } = shape
+        {
+            let original = self
+                .state
+                .features
+                .iter()
+                .find(|f| &f.id == source)
+                .cloned()
+                .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            let tool = self.mirrored_tool(id, sketch, &original.shape, *origin, *normal)?;
+            return self.combine(id, *operation, body.as_deref(), tool);
         }
         if let Shape::Pattern { source, motions } = shape {
             let original = self

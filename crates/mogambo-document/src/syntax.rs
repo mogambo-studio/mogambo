@@ -601,7 +601,7 @@ impl Parser {
                     let e = self.expect()?;
                     (ItemKind::Expect(e), self.end_line()?)
                 }
-                "extrude" | "revolve" | "pattern" | "fillet" | "chamfer" => {
+                "extrude" | "revolve" | "pattern" | "mirror" | "fillet" | "chamfer" => {
                     let (f, note) = self.feature(word)?;
                     (ItemKind::Feature(Box::new(f)), note)
                 }
@@ -609,7 +609,7 @@ impl Parser {
                     return Err(SyntaxError {
                         pos,
                         message: format!(
-                            "`{other}` is not a statement; expected param, sketch, extrude, revolve, pattern, fillet, chamfer or expect"
+                            "`{other}` is not a statement; expected param, sketch, extrude, revolve, pattern, mirror, fillet, chamfer or expect"
                         ),
                     });
                 }

@@ -292,3 +292,58 @@ fn blend_mistakes_are_explained() {
         );
     }
 }
+
+#[test]
+fn a_mirror_reflects_a_feature_and_follows_it() {
+    // An off-centre hole mirrored across the plate's middle, x = 50.
+    let pi = core::f64::consts::PI;
+    let text = plate_with(&format!(
+        "mirror other {{\n  feature = hole\n  across = plane(50, 0, 0, 1, 0, 0)\n}}\n\nexpect volume(plate) = {}\nexpect faces(plate) = 8\n",
+        100.0 * 40.0 * 5.0 - 2.0 * pi * 9.0 * 5.0
+    ));
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // Mirroring onto the original would leave the solid unchanged... a
+    // mirror of something that makes a body is refused.
+    let bad = plate_with("mirror m {\n  feature = plate\n  across = yz\n}\n");
+    let e = build(&bad).error.unwrap();
+    assert!(e.message.contains("new body"), "{}", e.message);
+}
+
+#[test]
+fn a_mirrored_profile_keeps_its_arcs() {
+    // A D-shaped boss on the plate, its round side facing +x, mirrored to
+    // face -x across x = 50.
+    let pi = core::f64::consts::PI;
+    let text = plate_with(&format!(
+        "sketch d on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point c at (25, 20)
+  point a at (25, 15)
+  point b at (25, 25)
+  point m at (22, 20)
+  arc round centre c from a to b
+  line upper from b to m
+  line lower from m to a
+}}
+
+extrude boss {{
+  sketch = d
+  distance = 3
+  operation = join
+  body = plate
+}}
+
+mirror twin {{
+  feature = boss
+  across = plane(50, 0, 0, 1, 0, 0)
+}}
+
+expect volume(plate) = {}
+",
+        100.0 * 40.0 * 5.0 - pi * 9.0 * 5.0 + 2.0 * ((pi * 25.0 / 2.0 + 15.0) * 3.0)
+    ));
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

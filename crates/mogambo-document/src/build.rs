@@ -844,6 +844,7 @@ impl Builder {
         let allowed: &[&str] = match f.op.as_str() {
             "extrude" => &["sketch", "distance", "operation", "body"],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
+            "mirror" => &["feature", "across"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
@@ -870,6 +871,44 @@ impl Builder {
         };
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
+        if f.op == "mirror" {
+            let feature = match args.get("feature") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`feature` must be a name")),
+                None => return Err(invalid(pos, "`mirror` needs `feature = ...`")),
+            };
+            let (across, ap) = args
+                .get("across")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`mirror` needs `across = ...`"))?;
+            let shape = "`across` is xy, yz, zx or plane(x, y, z, nx, ny, nz)";
+            let (origin, normal) = match across {
+                Expr::Name(n) if n == "xy" => ([0.0; 3], [0.0, 0.0, 1.0]),
+                Expr::Name(n) if n == "yz" => ([0.0; 3], [1.0, 0.0, 0.0]),
+                Expr::Name(n) if n == "zx" => ([0.0; 3], [0.0, 1.0, 0.0]),
+                Expr::Call { name, args: a } if name == "plane" && a.len() == 6 => (
+                    [
+                        self.length(&a[0], ap)?,
+                        self.length(&a[1], ap)?,
+                        self.length(&a[2], ap)?,
+                    ],
+                    [
+                        self.as_dim(&a[3], ap, NONE)?,
+                        self.as_dim(&a[4], ap, NONE)?,
+                        self.as_dim(&a[5], ap, NONE)?,
+                    ],
+                ),
+                _ => return Err(invalid(ap, shape)),
+            };
+            let command = Command::FeatureMirror {
+                id: f.id.clone(),
+                feature,
+                origin,
+                normal,
+            };
             self.exec(&command, pos)?;
             return Ok(());
         }

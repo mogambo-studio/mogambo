@@ -56,6 +56,13 @@ pub(crate) enum Shape {
         source: String,
         motions: Vec<Transform3>,
     },
+    /// Another feature's tool, reflected in the plane through `origin`
+    /// with unit `normal`.
+    Mirror {
+        source: String,
+        origin: Point3,
+        normal: Vec3,
+    },
     /// Bodies read from a file, kept as read.
     Import {
         bodies: Vec<(String, Body)>,
@@ -130,6 +137,7 @@ impl Engine {
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
             | Command::FeatureBlend { .. }
+            | Command::FeatureMirror { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }

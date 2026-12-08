@@ -30,7 +30,7 @@ limits), **planned**.
 | Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |
 | Shell, draft, rib, thicken | 2 | planned |
-| Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns of features |
+| Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |
 | Sweep and loft, with guide curves | 2 | planned |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |
 | Configurations and design tables | 5 | planned |

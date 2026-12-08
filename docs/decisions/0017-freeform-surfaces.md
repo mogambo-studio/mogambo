@@ -134,3 +134,17 @@ asked about.
 
 Approximated surfaces are honest about it: they carry their error bound,
 and exchange writes them as the B-splines they are.
+
+## Progress
+
+Step 1 is done: mirrors, sweeps along tangent paths of lines and arcs, and
+shells of extrusions, all exact. Sweep pieces are glued face to face rather
+than united, since their surfaces meet tangentially at every joint.
+
+Step 2 has begun: `NurbsCurve` and `NurbsSurface` exist with validated
+construction, evaluation with derivatives, and projection. Projection
+refines every local minimum of a sample grid that includes the knots,
+within each knot span (and both spans at a knot), with Newton's method
+falling back to Gauss–Newton and a line search, and a coordinate held at a
+span's edge when the descent pushes it out. They are not yet variants of
+`Curve` and `Surface`; that integration, touching every algorithm, is next.

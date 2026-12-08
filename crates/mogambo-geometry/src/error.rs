@@ -30,6 +30,8 @@ pub enum GeometryError {
         /// The minor radius given.
         minor: f64,
     },
+    /// A NURBS curve's or surface's data does not define one.
+    BadNurbs(&'static str),
     /// An intersection curve's points do not make a curve.
     BadIntersection(&'static str),
     /// A torus's major radius does not exceed its minor radius by more than
@@ -65,6 +67,7 @@ impl fmt::Display for GeometryError {
                 f,
                 "ellipse major radius {major} is smaller than minor radius {minor}"
             ),
+            Self::BadNurbs(why) => write!(f, "NURBS {why}"),
             Self::BadIntersection(why) => write!(f, "intersection curve {why}"),
             Self::TorusSelfIntersects { major, minor } => write!(
                 f,

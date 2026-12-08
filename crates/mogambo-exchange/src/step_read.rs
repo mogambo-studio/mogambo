@@ -601,6 +601,11 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
             for bound in refs(&f[1]) {
                 let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
                 let (lk, la) = r.get(&bd[1])?;
+                // A loop of one vertex marks a pole, which in Mogambo is
+                // simply where the seam ends.
+                if lk == "VERTEX_LOOP" {
+                    continue;
+                }
                 if lk != "EDGE_LOOP" {
                     return fail(format!("{lk} face bounds are not read yet"));
                 }
@@ -632,7 +637,10 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
             for bound in refs(&f[1]) {
                 let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
                 let forward = flag(&bd[2]);
-                let (_, la) = r.get(&bd[1])?;
+                let (lk, la) = r.get(&bd[1])?;
+                if lk == "VERTEX_LOOP" {
+                    continue;
+                }
                 let mut uses = Vec::new();
                 for oe in refs(&la[1]) {
                     let o = r.expect(oe, &["ORIENTED_EDGE"])?;

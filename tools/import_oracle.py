@@ -59,10 +59,10 @@ REQUIRED = {
     "filleted_box": filleted_box,
     "cylinder": lambda: BRepPrimAPI_MakeCylinder(10.0, 25.0).Shape(),
     "frustum": lambda: BRepPrimAPI_MakeCone(12.0, 5.0, 20.0).Shape(),
+    "torus": lambda: BRepPrimAPI_MakeTorus(20.0, 5.0).Shape(),
 }
 INFORMATIONAL = {
     "sphere": lambda: BRepPrimAPI_MakeSphere(15.0).Shape(),
-    "torus": lambda: BRepPrimAPI_MakeTorus(20.0, 5.0).Shape(),
 }
 
 

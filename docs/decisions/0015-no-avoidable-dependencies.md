@@ -33,6 +33,14 @@ plainly unreasonable.** Today that means:
 Everything else is written here: elementary functions, JSON, ZIP, hashing,
 encodings, file formats, language bindings.
 
+**Security code is the exception.** Cryptography, signing, TLS and
+password handling are never written here, however small the need looks.
+Getting them subtly wrong is easy, invisible in testing and costly to
+users, and the audited implementations already exist. They come from the
+operating system: CryptoKit and the Security framework on macOS, CNG on
+Windows, and the system's audited libraries on Linux. If a need arises
+that the operating systems do not meet, it is decided in its own record.
+
 **Tools that are not shipped are held to a lighter but real standard.**
 Programs used only to build or test, such as continuous-integration actions
 and the reference kernels run as test oracles (record 0005), are not part
@@ -59,7 +67,8 @@ crate, are the upgrade path.
 **Later layers decide in their own records.** Graphics and windowing reach
 the GPU and the screen through operating-system interfaces (Metal, Vulkan,
 Direct3D; Cocoa, Win32, Wayland, X11). Whether a portable layer over them is
-written here or used is decided when that work starts, against this rule.
+written here or used is decided when that work starts, in a record of its
+own that weighs control against the time to a usable product.
 
 ## Migration
 

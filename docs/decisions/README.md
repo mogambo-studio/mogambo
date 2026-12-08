@@ -25,10 +25,9 @@ each point in time stays readable.
 | [0013](0013-boolean-operations.md) | Boolean operations | Accepted |
 | [0014](0014-principles-for-growth.md) | Principles for growth | Accepted |
 | [0015](0015-no-avoidable-dependencies.md) | No avoidable dependencies | Accepted |
+| [0016](0016-the-application-shell-and-viewport.md) | The application shell and viewport | Accepted |
 
 ## Open questions
 
-These need a record before the code that depends on them is written. They are
-listed in the order the code will need them.
-
-1. **The user interface technology.** Not needed before Stage 2.
+None at present. A question that needs a record before its code is
+written is listed here when it comes up.

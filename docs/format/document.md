@@ -143,6 +143,13 @@ revolve <name> {
   body = <body>
 }
 
+sweep <name> {
+  sketch = <sketch>                            # the profile
+  path = <sketch>                              # one chain of lines and arcs
+  operation = ...                              # as for extrude
+  body = <body>
+}
+
 mirror <name> {
   feature = <feature>                          # one that joins, cuts or intersects
   across = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
@@ -192,6 +199,11 @@ one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the
 rim of a hole; where rounded edges meet at a corner, each is cut on its own
 rather than blended into the corner.
+
+A sweep moves its profile along the path, which must be tangent where its
+lines and arcs meet; the profile lies square to the path at its start.
+Lines and arcs keep the result exact: planes, cylinders, cones, spheres and
+tori.
 
 A mirror repeats a feature reflected in a plane, its profile mirrored so
 every surface keeps its kind; it follows the feature when that changes.

@@ -456,6 +456,22 @@ impl BodyBuilder {
         id
     }
 
+    /// Gives an edge already added a new name.
+    pub fn rename_edge(&mut self, edge: EdgeId, name: NameId) {
+        self.body.edges[edge.index()].name = name;
+    }
+
+    /// Gives a vertex already added a new name.
+    pub fn rename_vertex(&mut self, vertex: VertexId, name: NameId) {
+        self.body.vertices[vertex.index()].name = name;
+    }
+
+    /// The start and end vertices of an edge already added.
+    pub fn edge_ends(&self, edge: EdgeId) -> [VertexId; 2] {
+        let e = &self.body.edges[edge.index()];
+        [e.start, e.end]
+    }
+
     /// Adds a face on `surface`. Its loops are added with
     /// [`BodyBuilder::add_loop`].
     pub fn add_face(&mut self, surface: SurfaceId, sense: Sense, name: NameId) -> FaceId {

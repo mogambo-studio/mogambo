@@ -347,3 +347,42 @@ expect volume(plate) = {}
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn a_pipe_swept_along_lines_and_an_arc() {
+    let pi = core::f64::consts::PI;
+    let length = 20.0 + pi / 2.0 * 10.0 + 20.0;
+    let text = format!(
+        "{HEAD}sketch section on plane(origin: (0, 0, 0), normal: (1, 0, 0), x: (0, 1, 0)) {{
+  point o at (0, 0)
+  circle bore centre o radius 2
+}}
+
+sketch route on xy {{
+  point a at (0, 0)
+  point b at (20, 0)
+  point c at (20, 10)
+  point d at (30, 10)
+  point e at (30, 30)
+  line run from a to b
+  arc bend centre c from b to d
+  line rise from d to e
+}}
+
+sweep pipe {{
+  sketch = section
+  path = route
+}}
+
+expect volume(pipe) = {}
+",
+        pi * 4.0 * length
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // A sharp corner is refused with a reason.
+    let sharp = text.replace("arc bend centre c from b to d", "line bend from b to d");
+    let e = build(&sharp).error.unwrap();
+    assert!(e.message.contains("sharply"), "{}", e.message);
+}

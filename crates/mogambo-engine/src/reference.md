@@ -88,6 +88,11 @@ defaults to 360; a full turn spaces them evenly, a smaller angle puts the
 last copy at it). The pattern rebuilds with the feature it repeats. Copy
 `k` is named as a feature `p.k` would be: `p.2:side(spot:h)`.
 
+`{"op": "feature.sweep", "id": "pipe", "sketch": "profile", "path": "route"}`
+moves the profile along a chain of lines and arcs in another sketch,
+tangent where they meet, with the profile square to the path at its start.
+`operation` and `body` work as for extrusions.
+
 `{"op": "feature.mirror", "id": "m", "feature": "boss", "origin": [0, 0, 0], "normal": [1, 0, 0]}`
 repeats an earlier join, cut or intersect feature reflected in a plane,
 its profile mirrored so every surface keeps its kind.

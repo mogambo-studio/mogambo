@@ -56,6 +56,10 @@ pub(crate) enum Shape {
         source: String,
         motions: Vec<Transform3>,
     },
+    /// The profile swept along the path in another sketch.
+    Sweep {
+        path: String,
+    },
     /// Another feature's tool, reflected in the plane through `origin`
     /// with unit `normal`.
     Mirror {
@@ -81,6 +85,7 @@ impl Feature {
 
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
         self.sketch == sketch_id
+            || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
     }
 }
 
@@ -138,6 +143,7 @@ impl Engine {
             | Command::FeaturePattern { .. }
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
+            | Command::FeatureSweep { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }

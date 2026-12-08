@@ -236,6 +236,13 @@ impl Command {
                     layout,
                 }
             }
+            "feature.sweep" => Self::FeatureSweep {
+                id: f.req("id", string)?,
+                sketch: f.req("sketch", string)?,
+                path: f.req("path", string)?,
+                operation: f.opt("operation", operation)?.unwrap_or_default(),
+                body: f.opt("body", string)?,
+            },
             "feature.mirror" => Self::FeatureMirror {
                 id: f.req("id", string)?,
                 feature: f.req("feature", string)?,

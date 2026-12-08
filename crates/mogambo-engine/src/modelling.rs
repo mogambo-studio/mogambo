@@ -133,6 +133,17 @@ impl Engine {
                 origin,
                 normal,
             } => self.add_mirror(id, feature, *origin, *normal),
+            Command::FeatureSweep {
+                id,
+                sketch,
+                path,
+                operation,
+                body,
+            } => {
+                self.sketch_state(path)?;
+                let shape = Shape::Sweep { path: path.clone() };
+                self.add_feature(id, sketch, shape, *operation, body.as_deref())
+            }
             Command::ImportStep { id, text } => {
                 self.fresh_id(id)?;
                 let read = mogambo_exchange::step_read::from_step(text, id, &self.tolerance)
@@ -545,6 +556,98 @@ impl Engine {
         })
     }
 
+    /// The lines and arcs of sketch `path` as one chain in model space,
+    /// starting from the end nearest `near`.
+    fn path_segments(
+        &self,
+        path: &str,
+        near: Point3,
+    ) -> Result<Vec<mogambo_modeling::PathSegment>, CommandError> {
+        use mogambo_modeling::PathSegment;
+        use mogambo_sketch::Entity;
+        let s = self.sketch_state(path)?;
+        let bad = |why: &str| {
+            CommandError::new(ErrorCode::FeatureFailed, format!("path \"{path}\": {why}"))
+        };
+        let at = |id: &str| -> Result<Point3, CommandError> {
+            match s.sketch.entities().find(|(n, _)| *n == id) {
+                Some((_, Entity::Point { x, y })) => Ok(s.plane.to_world(*x, *y, 0.0)),
+                _ => Err(bad("a curve's end is not a point")),
+            }
+        };
+        // Each curve with its end points.
+        let mut curves: Vec<(&Entity, String, String)> = Vec::new();
+        for (_, e) in s.sketch.entities() {
+            match e {
+                Entity::Line { start, end } | Entity::Arc { start, end, .. } => {
+                    curves.push((e, start.clone(), end.clone()));
+                }
+                Entity::Circle { .. } => {
+                    return Err(bad("a whole circle cannot be a path; use arcs"));
+                }
+                Entity::Point { .. } => {}
+            }
+        }
+        if curves.is_empty() {
+            return Err(bad("it has no lines or arcs"));
+        }
+        let mut count: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        for (_, a, b) in &curves {
+            *count.entry(a).or_default() += 1;
+            *count.entry(b).or_default() += 1;
+        }
+        let ends: Vec<&str> = count
+            .iter()
+            .filter(|(_, n)| **n == 1)
+            .map(|(p, _)| *p)
+            .collect();
+        if ends.len() != 2 || count.values().any(|&n| n > 2) {
+            return Err(bad("its curves must form one open chain"));
+        }
+        let mut here = if at(ends[0])?.distance(near) <= at(ends[1])?.distance(near) {
+            ends[0].to_owned()
+        } else {
+            ends[1].to_owned()
+        };
+        let mut used = vec![false; curves.len()];
+        let mut out = Vec::with_capacity(curves.len());
+        for _ in 0..curves.len() {
+            let k = (0..curves.len())
+                .find(|&k| !used[k] && (curves[k].1 == here || curves[k].2 == here))
+                .ok_or_else(|| bad("its curves must form one open chain"))?;
+            used[k] = true;
+            let (e, a, b) = &curves[k];
+            let forward = *a == here;
+            let next = if forward { b.clone() } else { a.clone() };
+            out.push(match e {
+                Entity::Line { .. } => PathSegment::Line {
+                    start: at(&here)?,
+                    end: at(&next)?,
+                },
+                Entity::Arc { center, start, end } => {
+                    let c = at(center)?;
+                    let (u, v) = (at(start)? - c, at(end)? - c);
+                    let n = s.plane.z();
+                    let mut angle = mogambo_math::scalar::atan2(u.cross(v).dot(n), u.dot(v))
+                        * 180.0
+                        / mogambo_math::scalar::PI;
+                    if angle <= 0.0 {
+                        angle += 360.0;
+                    }
+                    PathSegment::Arc {
+                        centre: c,
+                        axis: if forward { n } else { -n },
+                        start: at(&here)?,
+                        angle,
+                    }
+                }
+                _ => unreachable!("only lines and arcs are collected"),
+            });
+            here = next;
+        }
+        Ok(out)
+    }
+
     /// Adds a mirror of the earlier feature `source`.
     fn add_mirror(
         &mut self,
@@ -703,6 +806,12 @@ impl Engine {
                 angle,
             } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
                 .map_err(|e| revolve_error(id, e)),
+            Shape::Sweep { path } => {
+                let segments = self.path_segments(path, s.plane.origin())?;
+                mogambo_modeling::sweep(id, sketch, &s.sketch, s.plane, &segments).map_err(|e| {
+                    CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+                })
+            }
             Shape::Pattern { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }

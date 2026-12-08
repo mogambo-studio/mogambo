@@ -104,6 +104,11 @@ async function build() {
     /** @type {BuildReply} */
     const reply = await request("build", { source: source.value });
     showReport(reply);
+    if (!reply.view && snapshotWanted) {
+      // Nothing to show: take the picture anyway, so a test run ends.
+      snapshotWanted = false;
+      request("snapshot", { png: viewport.snapshot() });
+    }
     if (reply.view) {
       const response = await fetch(reply.view);
       if (response.ok) {

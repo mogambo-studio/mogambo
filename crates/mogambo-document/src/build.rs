@@ -845,6 +845,7 @@ impl Builder {
             "extrude" => &["sketch", "distance", "operation", "body"],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
+            "sweep" => &["sketch", "path", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
@@ -935,7 +936,20 @@ impl Builder {
             },
         };
         let body = word("body")?.map(|(b, _)| b);
-        let command = if f.op == "extrude" {
+        let command = if f.op == "sweep" {
+            let path = match args.get("path") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`path` must be a sketch's name")),
+                None => return Err(invalid(pos, "`sweep` needs `path = ...`")),
+            };
+            Command::FeatureSweep {
+                id: f.id.clone(),
+                sketch,
+                path,
+                operation,
+                body,
+            }
+        } else if f.op == "extrude" {
             let (d, p) = required("distance")?;
             Command::FeatureExtrude {
                 id: f.id.clone(),

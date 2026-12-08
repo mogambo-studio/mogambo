@@ -12,6 +12,7 @@ mod mass;
 mod mesh;
 mod profile;
 mod revolve;
+mod sweep;
 
 pub use blend::{Blend, BlendError, blend};
 pub use boolean::{BooleanError, BooleanOp, boolean};
@@ -20,3 +21,4 @@ pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};
 pub use revolve::{RevolveError, revolve};
+pub use sweep::{PathSegment, SweepError, sweep};

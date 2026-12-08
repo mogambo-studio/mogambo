@@ -1,0 +1,61 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "section", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "section",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [0, 0]},
+       {"kind": "point", "id": "b", "at": [6, 0]},
+       {"kind": "point", "id": "c", "at": [6, 30]},
+       {"kind": "point", "id": "d", "at": [4, 30]},
+       {"kind": "point", "id": "e", "at": [4, 40]},
+       {"kind": "point", "id": "o", "at": [0, 40]},
+       {"kind": "point", "id": "f", "at": [0, 44]},
+       {"kind": "line", "id": "base", "from": "a", "to": "b"},
+       {"kind": "line", "id": "shank", "from": "b", "to": "c"},
+       {"kind": "line", "id": "shoulder", "from": "c", "to": "d"},
+       {"kind": "line", "id": "neck", "from": "d", "to": "e"},
+       {"kind": "arc", "id": "dome", "center": "o", "from": "e", "to": "f"},
+       {"kind": "line", "id": "core", "from": "f", "to": "a"}
+     ]},
+    {"op": "feature.revolve", "id": "shaft", "sketch": "section", "axis": "y"},
+    {"op": "measure.mass", "body": "shaft"},
+
+    {"op": "sketch.create", "id": "slant",
+     "plane": {"origin": [0, 4, 0], "normal": [-0.3, -1, 0], "x_axis": [1, -0.3, 0]}},
+    {"op": "sketch.add", "sketch": "slant",
+     "entities": [
+       {"kind": "point", "id": "p1", "at": [-20, -20]},
+       {"kind": "point", "id": "p2", "at": [20, -20]},
+       {"kind": "point", "id": "p3", "at": [20, 20]},
+       {"kind": "point", "id": "p4", "at": [-20, 20]},
+       {"kind": "line", "id": "l1", "from": "p1", "to": "p2"},
+       {"kind": "line", "id": "l2", "from": "p2", "to": "p3"},
+       {"kind": "line", "id": "l3", "from": "p3", "to": "p4"},
+       {"kind": "line", "id": "l4", "from": "p4", "to": "p1"}
+     ]},
+    {"op": "feature.extrude", "id": "slant_cut", "sketch": "slant", "distance": 20,
+     "operation": "cut", "body": "shaft"},
+    {"op": "measure.mass", "body": "shaft"},
+
+    {"op": "sketch.create", "id": "flat",
+     "plane": {"origin": [0, 42, 0], "normal": [0, 1, 0], "x_axis": [1, 0, 0]}},
+    {"op": "sketch.add", "sketch": "flat",
+     "entities": [
+       {"kind": "point", "id": "q1", "at": [-10, -10]},
+       {"kind": "point", "id": "q2", "at": [10, -10]},
+       {"kind": "point", "id": "q3", "at": [10, 10]},
+       {"kind": "point", "id": "q4", "at": [-10, 10]},
+       {"kind": "line", "id": "m1", "from": "q1", "to": "q2"},
+       {"kind": "line", "id": "m2", "from": "q2", "to": "q3"},
+       {"kind": "line", "id": "m3", "from": "q3", "to": "q4"},
+       {"kind": "line", "id": "m4", "from": "q4", "to": "q1"}
+     ]},
+    {"op": "feature.extrude", "id": "flat_cut", "sketch": "flat", "distance": 5,
+     "operation": "cut", "body": "shaft"},
+    {"op": "measure.mass", "body": "shaft"},
+    {"op": "export.step", "bodies": ["shaft"], "file": "shaft.step"},
+    {"op": "export.stl", "bodies": ["shaft"], "file": "shaft.stl"}
+  ]
+}

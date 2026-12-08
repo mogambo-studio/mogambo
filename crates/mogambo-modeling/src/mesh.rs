@@ -214,6 +214,38 @@ fn face_triangles(
             (outer, t.minor_radius(), Some((outer, t.minor_radius())))
         }
     };
+    // Cylinders and cones curve only around their axis. A face bounded by
+    // generators and circles across the axis is meshed well from its
+    // boundary alone; one bounded by anything else, such as the ellipse of
+    // an oblique cut, needs points inside too, or its triangles would
+    // span the curve and cut through the solid.
+    let slanted = |curve: &mogambo_geometry::Curve, axis: &mogambo_math::Frame3| match curve {
+        mogambo_geometry::Curve::Line(_) => false,
+        mogambo_geometry::Curve::Circle(k) => {
+            let [x, y, _] = axis.to_local(k.frame().origin());
+            k.frame().z().cross(axis.z()).norm() > 1e-9
+                || scalar::sqrt(x * x + y * y) > res_of(body)
+        }
+        mogambo_geometry::Curve::Ellipse(_) => true,
+    };
+    let curves = || {
+        face.loops()
+            .iter()
+            .flat_map(|&l| body.loop_(l).coedges().iter())
+            .map(|&c| body.curve(body.edge(body.coedge(c).edge()).curve()))
+    };
+    let radii = match surface {
+        Surface::Cylinder(c) if curves().any(|k| slanted(k, c.frame())) => Some((c.radius(), 0.0)),
+        Surface::Cone(c) if curves().any(|k| slanted(k, c.frame())) => {
+            let mut most: f64 = 0.0;
+            for p in loops.iter().flatten() {
+                let [a, b, _] = c.frame().to_local(positions[*p as usize]);
+                most = most.max(scalar::sqrt(a * a + b * b));
+            }
+            Some((most.max(su), 0.0))
+        }
+        _ => radii,
+    };
     // Mirror faces that point against their surface, so that every loop
     // runs anticlockwise round the region in the plane.
     let flip = match face.sense() {
@@ -320,6 +352,43 @@ fn face_triangles(
                 }
                 placed.push(row);
             }
+            if placed.len() == 2 {
+                // The rule above can be fooled when a stretch runs along the
+                // seam; the placement that matters is the one enclosing a
+                // region the right way round, the smallest such.
+                let tau = up.expect("checked above");
+                let pole_v = |i: usize| {
+                    surface
+                        .closest_parameters(positions[ring[poles[i]] as usize])
+                        .1
+                };
+                let (pv0, pv1) = (pole_v(0), pole_v(1));
+                let area_with = |shift: f64| {
+                    let mut poly: Vec<(f64, f64)> = vec![(placed[0][0].0, pv0)];
+                    poly.extend(placed[0].iter().copied());
+                    poly.push((placed[0][placed[0].len() - 1].0, pv1));
+                    poly.push((placed[1][0].0 + shift, pv1));
+                    poly.extend(placed[1].iter().map(|&(u, v)| (u + shift, v)));
+                    poly.push((placed[1][placed[1].len() - 1].0 + shift, pv0));
+                    let n = poly.len();
+                    (0..n)
+                        .map(|i| {
+                            let (a, b) = (poly[i], poly[(i + 1) % n]);
+                            a.0 * b.1 - a.1 * b.0
+                        })
+                        .sum::<f64>()
+                        * flip
+                };
+                let best = (-2..=2)
+                    .map(|m| f64::from(m) * tau)
+                    .filter(|&s| area_with(s) > 1e-12 * tau)
+                    .min_by(|&a, &b| area_with(a).total_cmp(&area_with(b)));
+                if let Some(shift) = best {
+                    for p in &mut placed[1] {
+                        p.0 += shift;
+                    }
+                }
+            }
             for (i, sec) in sections.iter().enumerate() {
                 let pole = ring[poles[i]];
                 let (_, pv) = surface.closest_parameters(positions[pole as usize]);
@@ -346,7 +415,7 @@ fn face_triangles(
         rings.push(local);
     }
 
-    let area = |r: &[usize]| -> f64 {
+    let area = |points: &[[f64; 2]], r: &[usize]| -> f64 {
         (0..r.len())
             .map(|i| {
                 let (a, b) = (points[r[i]], points[r[(i + 1) % r.len()]]);
@@ -355,13 +424,42 @@ fn face_triangles(
             .sum::<f64>()
             / 2.0
     };
+    // On a closed surface a hole may have been drawn a period away from the
+    // loop around it: move it within that loop's span.
+    if let Some(tau) = up {
+        let period = tau * su;
+        let outer_span = rings
+            .iter()
+            .filter(|r| area(&points, r) > 0.0)
+            .flat_map(|r| r.iter().map(|&k| points[k][0]))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                (lo.min(x), hi.max(x))
+            });
+        for r in &rings {
+            if area(&points, r) > 0.0 || r.is_empty() || !(outer_span.1 - outer_span.0).is_finite()
+            {
+                continue;
+            }
+            let mean = r.iter().map(|&k| points[k][0]).sum::<f64>() / r.len() as f64;
+            let mut shift = 0.0;
+            while mean + shift < outer_span.0 {
+                shift += period;
+            }
+            while mean + shift > outer_span.1 && mean + shift - period >= outer_span.0 {
+                shift -= period;
+            }
+            for &k in r {
+                points[k][0] += shift;
+            }
+        }
+    }
     let constrained = constrained_sides(rings.iter());
     let all_sides: Vec<([f64; 2], [f64; 2])> = rings
         .iter()
         .flat_map(|r| (0..r.len()).map(|i| (points[r[i]], points[r[(i + 1) % r.len()]])))
         .collect();
     let (outer, holes): (Vec<Vec<usize>>, Vec<Vec<usize>>) =
-        rings.into_iter().partition(|r| area(r) > 0.0);
+        rings.into_iter().partition(|r| area(&points, r) > 0.0);
     let [outer] = <[Vec<usize>; 1]>::try_from(outer).map_err(|_| fail())?;
     let ring = bridge(&points, outer, holes).ok_or_else(fail)?;
     let mut triangles = clip_ears(&points, ring).ok_or_else(fail)?;
@@ -377,8 +475,14 @@ fn face_triangles(
             ..*options
         };
         let step_u = TAU / segments(TAU, ru, &fine) as f64;
-        let step_v = TAU / segments(TAU, rv, &fine) as f64;
-        let (gx, gy) = (step_u * su, step_v * sv);
+        let gx = step_u * su;
+        // A radius of zero across means the surface is straight that way:
+        // square cells are enough.
+        let gy = if rv > 0.0 {
+            TAU / segments(TAU, rv, &fine) as f64 * sv
+        } else {
+            gx
+        };
         let margin = 0.3 * gx.min(gy);
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for p in &points {
@@ -414,6 +518,18 @@ fn face_triangles(
         };
         let cols = ((hi[0] - lo[0]) / gx).ceil() as usize;
         let rows = ((hi[1] - lo[1]) / gy).ceil() as usize;
+        // Each triangle by its sides, so that a point can be found by
+        // walking from the last one placed rather than by searching all.
+        let mut sides: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        let register = |sides: &mut BTreeMap<(usize, usize), usize>, t: usize, tri: [usize; 3]| {
+            for k in 0..3 {
+                sides.insert((tri[k], tri[(k + 1) % 3]), t);
+            }
+        };
+        for (t, &tri) in triangles.iter().enumerate() {
+            register(&mut sides, t, tri);
+        }
+        let mut last = 0;
         for j in 1..rows {
             for i in 1..cols {
                 let q = [
@@ -423,18 +539,7 @@ fn face_triangles(
                 if !inside(q) || near_boundary(q) {
                     continue;
                 }
-
-                let Some((t, on)) = triangles.iter().enumerate().find_map(|(t, tri)| {
-                    let (a, b, c) = (points[tri[0]], points[tri[1]], points[tri[2]]);
-                    let eps = scale(a, b, c);
-                    let o = [orient(a, b, q), orient(b, c, q), orient(c, a, q)];
-                    if o.iter().any(|&x| x < -eps) {
-                        return None;
-                    }
-                    // Which side, if any, the point lies on.
-                    let on: Vec<usize> = (0..3).filter(|&k| o[k] <= eps).collect();
-                    Some((t, on))
-                }) else {
+                let Some((t, on)) = locate(&points, &triangles, &sides, last, q) else {
                     continue;
                 };
                 let (u, v) = (q[0] / su, q[1] / (sv * flip));
@@ -442,31 +547,41 @@ fn face_triangles(
                 match on[..] {
                     [] => {
                         let [a, b, c] = triangles[t];
+                        let n = triangles.len();
                         triangles[t] = [a, b, k];
                         triangles.push([b, c, k]);
                         triangles.push([c, a, k]);
+                        for x in [t, n, n + 1] {
+                            register(&mut sides, x, triangles[x]);
+                        }
                     }
                     [side] => {
                         // On a side shared with another triangle: split both.
                         let tri = triangles[t];
                         let (a, b, c) = (tri[side], tri[(side + 1) % 3], tri[(side + 2) % 3]);
-                        let Some(other) = triangles
-                            .iter()
-                            .position(|x| (0..3).any(|m| x[m] == b && x[(m + 1) % 3] == a))
-                        else {
+                        let Some(&other) = sides.get(&(b, a)) else {
                             continue;
                         };
                         let ot = triangles[other];
-                        let m = (0..3).find(|&m| ot[m] == b).expect("found above");
+                        let m = (0..3)
+                            .find(|&m| ot[m] == b)
+                            .expect("a side of the triangle");
                         let d = ot[(m + 2) % 3];
+                        let n = triangles.len();
                         triangles[t] = [a, k, c];
                         triangles.push([k, b, c]);
                         triangles[other] = [b, k, d];
                         triangles.push([k, a, d]);
+                        sides.remove(&(a, b));
+                        sides.remove(&(b, a));
+                        for x in [t, n, other, n + 1] {
+                            register(&mut sides, x, triangles[x]);
+                        }
                     }
                     // On a corner: already a point there.
                     _ => continue,
                 }
+                last = t;
                 positions.push(surface.point(u, v));
                 points.push(q);
                 ids.push((positions.len() - 1) as u32);
@@ -482,6 +597,48 @@ fn face_triangles(
         .map(|t| t.map(|i| ids[i]))
         .filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
         .collect())
+}
+
+/// The triangle containing `q`, and the sides `q` lies on: found by
+/// walking from triangle `start` towards `q`, across the side `q` lies
+/// beyond, or by searching every triangle if the walk meets the boundary
+/// or goes on too long.
+fn locate(
+    points: &[[f64; 2]],
+    triangles: &[[usize; 3]],
+    sides: &BTreeMap<(usize, usize), usize>,
+    start: usize,
+    q: [f64; 2],
+) -> Option<(usize, Vec<usize>)> {
+    let test = |tri: &[usize; 3]| {
+        let (a, b, c) = (points[tri[0]], points[tri[1]], points[tri[2]]);
+        let eps = scale(a, b, c);
+        let o = [orient(a, b, q), orient(b, c, q), orient(c, a, q)];
+        (o, eps)
+    };
+    let mut t = start.min(triangles.len().saturating_sub(1));
+    for _ in 0..4 * triangles.len().min(4096) + 16 {
+        let tri = triangles.get(t)?;
+        let (o, eps) = test(tri);
+        match (0..3).find(|&k| o[k] < -eps) {
+            None => return Some((t, (0..3).filter(|&k| o[k] <= eps).collect())),
+            Some(k) => match sides.get(&(tri[(k + 1) % 3], tri[k])) {
+                Some(&n) => t = n,
+                None => break,
+            },
+        }
+    }
+    triangles.iter().enumerate().find_map(|(t, tri)| {
+        let (o, eps) = test(tri);
+        if o.iter().any(|&x| x < -eps) {
+            return None;
+        }
+        Some((t, (0..3).filter(|&k| o[k] <= eps).collect()))
+    })
+}
+
+fn res_of(body: &Body) -> f64 {
+    body.tolerance().resolution()
 }
 
 fn unwrap(raw: f64, previous: f64, period: Option<f64>) -> f64 {

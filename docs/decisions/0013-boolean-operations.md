@@ -148,6 +148,27 @@ motions, and agreement with meshes.
    parallel.
 5. The general case, through intersection curves.
 
+### Progress
+
+Steps 1 to 4 are done. Two parts of the implementation are general rather
+than a table of cases, so later surfaces need little new code:
+
+- **Curves meeting surfaces.** Each surface's equation, written along the
+  curve, is a polynomial in one parameter (conics use the half-angle
+  substitution, in two charts so the parameter stays bounded). Its real
+  roots are isolated exactly by the roots of its derivatives and found by
+  bisection, then refined by Newton's method on the true distance. Where
+  the curve touches without crossing, the derivative's roots find it.
+- **Faces as regions.** A face's loops are drawn in its surface's
+  parameters. Lines and arcs on planes are drawn exactly; every other curve
+  is drawn by its parameter and refined where a question needs it, and
+  distances to it are measured in space. On closed surfaces a point's
+  winding number is summed over its copies a period apart, and a loop
+  through a sphere's or cone's pole runs along the pole's line.
+
+Surface pairs with no closed form, step 5, are still refused with an error
+naming both faces.
+
 ## Consequences
 
 The kernel can make real parts as soon as steps 1 and 2 exist, and every

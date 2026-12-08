@@ -388,13 +388,95 @@ fn coedge_moments(
     };
     let max = curve.period().map(|_| MAX_ANGLE);
     let mut here = start;
-    for (t, w) in nodes(from, to, max) {
-        let d = curve.derivatives(t);
-        here = it.uv(d.point, here);
-        let dv = it.dv_dt(here.0, here.1, d.first);
-        if dv != 0.0 {
-            total.add_scaled(&it.inner(here.0, here.1), w * dv);
+    // Each Gauss rule must see the surface parameters change smoothly. A
+    // curve passing close to a pole sweeps through `u` quickly there, so
+    // pieces are halved until neither parameter turns by more than
+    // `MAX_ANGLE` across one.
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    let pieces = match max {
+        Some(m) => (((to - from).abs() / m).ceil() as usize).max(1),
+        None => 1,
+    };
+    let step = (to - from) / pieces as f64;
+    for k in 0..pieces {
+        let a = from + step * k as f64;
+        split(curve, it, a, a + step, here, 0, &mut spans);
+    }
+    // Where nothing needed splitting, the nodes are computed exactly as
+    // over the whole stretch, so results do not change by a rounding.
+    let all: Vec<(f64, f64)> = if spans.len() == pieces {
+        nodes(from, to, max).collect()
+    } else {
+        spans.iter().flat_map(|&(a, b)| nodes(a, b, None)).collect()
+    };
+    {
+        for (t, w) in all {
+            let d = curve.derivatives(t);
+            here = it.uv(d.point, here);
+            let dv = it.dv_dt(here.0, here.1, d.first);
+            if dv != 0.0 {
+                total.add_scaled(&it.inner(here.0, here.1), w * dv);
+            }
         }
     }
     it.uv(body.vertex(body.coedge_end(c)).point(), here)
+}
+
+/// Appends to `out` pieces of `[a, b]` across which the curve's surface
+/// parameters, followed from `near`, turn by at most `MAX_ANGLE`.
+fn split(
+    curve: &mogambo_geometry::Curve,
+    it: &FaceIntegrator<'_>,
+    a: f64,
+    b: f64,
+    near: (f64, f64),
+    depth: u32,
+    out: &mut Vec<(f64, f64)>,
+) {
+    // At a pole `u` means nothing, so poles are left out of the measure.
+    let pole = |p: (f64, f64)| {
+        let d = it.surface.derivatives(p.0, p.1);
+        d.du.norm() <= 1e-9 * d.dv.norm()
+    };
+    let mut here = it.uv(curve.point(a), near);
+    let (mut lo, mut hi) = (
+        (f64::INFINITY, f64::INFINITY),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY),
+    );
+    let mut mid = here;
+    for k in 0..=8 {
+        if k > 0 {
+            here = it.uv(curve.point(a + (b - a) * f64::from(k) / 8.0), here);
+        }
+        if !pole(here) {
+            lo = (lo.0.min(here.0), lo.1.min(here.1));
+            hi = (hi.0.max(here.0), hi.1.max(here.1));
+        }
+        if k == 4 {
+            mid = here;
+        }
+    }
+    if lo.0 > hi.0 {
+        out.push((a, b));
+        return;
+    }
+    let periodic_turn = |lo: f64, hi: f64, period: Option<f64>| {
+        if period.is_some() { hi - lo } else { 0.0 }
+    };
+    let turn = periodic_turn(lo.0, hi.0, it.u_period)
+        .max(periodic_turn(lo.1, hi.1, it.v_period))
+        .max(if matches!(it.surface, Surface::Sphere(_)) {
+            hi.1 - lo.1
+        } else {
+            0.0
+        });
+    // The allowance keeps pieces that turn by exactly `MAX_ANGLE`, as
+    // circles across the axis do, whole despite rounding.
+    if depth >= 24 || turn <= MAX_ANGLE * (1.0 + 1e-9) {
+        out.push((a, b));
+        return;
+    }
+    let m = (a + b) / 2.0;
+    split(curve, it, a, m, near, depth + 1, out);
+    split(curve, it, m, b, mid, depth + 1, out);
 }

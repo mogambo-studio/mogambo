@@ -4,8 +4,10 @@
 //! Every answer is exact for the analytic cases handled. Cases not yet
 //! handled say so; nothing is approximated.
 
-use mogambo_geometry::{Curve, Surface};
+use mogambo_geometry::{Curve, Surface, TAU};
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar};
+
+use super::poly;
 
 /// Where a curve meets a surface.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,8 +16,6 @@ pub(crate) enum CurveSurface {
     Points(Vec<f64>),
     /// The curve lies in the surface.
     Contained,
-    /// Not handled yet.
-    Unsupported,
 }
 
 /// Where two surfaces meet.
@@ -34,7 +34,15 @@ fn parallel(u: Vec3, v: Vec3) -> bool {
 }
 
 /// The parameters at which `curve` meets `surface`.
-pub(crate) fn curve_surface(tol: &Tolerance, curve: &Curve, surface: &Surface) -> CurveSurface {
+///
+/// `range` is the part of a line that matters; closed curves are searched
+/// whole.
+pub(crate) fn curve_surface(
+    tol: &Tolerance,
+    curve: &Curve,
+    range: (f64, f64),
+    surface: &Surface,
+) -> CurveSurface {
     let res = tol.resolution();
     match (curve, surface) {
         (Curve::Line(l), Surface::Plane(p)) => {
@@ -90,7 +98,7 @@ pub(crate) fn curve_surface(tol: &Tolerance, curve: &Curve, surface: &Surface) -
             let kf = k.frame();
             let f = c.frame();
             if !parallel(kf.z(), f.z()) {
-                return CurveSurface::Unsupported;
+                return general_curve_surface(curve, range, surface, res);
             }
             // Both circles lie in planes across the axis: compare them in the
             // circle's plane.
@@ -114,7 +122,7 @@ pub(crate) fn curve_surface(tol: &Tolerance, curve: &Curve, surface: &Surface) -
                     .collect(),
             )
         }
-        _ => CurveSurface::Unsupported,
+        _ => general_curve_surface(curve, range, surface, res),
     }
 }
 
@@ -171,7 +179,7 @@ fn sinusoid_roots(a: f64, b: f64, h: f64, res: f64) -> Vec<f64> {
     if ratio.abs() > 1.0 + res / amp {
         return Vec::new();
     }
-    let wrap = |t: f64| t.rem_euclid(mogambo_geometry::TAU);
+    let wrap = |t: f64| t.rem_euclid(TAU);
     if (ratio.abs() - 1.0).abs() * amp <= res {
         let base = if ratio > 0.0 { 0.0 } else { scalar::PI };
         return vec![wrap(phi + base)];
@@ -228,9 +236,19 @@ pub(crate) fn surface_surface(tol: &Tolerance, a: &Surface, b: &Surface) -> Surf
                     Err(_) => SurfaceSurface::Curves(Vec::new()),
                 };
             }
-            if n.dot(f.z()).abs() > Tolerance::ANGULAR * 10.0 {
-                // An ellipse.
-                return SurfaceSurface::Unsupported;
+            let cos = n.dot(f.z());
+            if cos.abs() > Tolerance::ANGULAR * 10.0 {
+                // An ellipse, centred where the axis meets the plane, with
+                // its major axis along the axis's shadow on the plane.
+                let height = (p.frame().origin() - f.origin()).dot(n) / cos;
+                let centre = f.origin() + f.z() * height;
+                let Some(frame) = Frame3::new(centre, n, f.z() - n * cos) else {
+                    return SurfaceSurface::Unsupported;
+                };
+                return match Curve::ellipse(tol, frame, r / cos.abs(), r) {
+                    Ok(e) => SurfaceSurface::Curves(vec![e]),
+                    Err(_) => SurfaceSurface::Unsupported,
+                };
             }
             // The axis is parallel to the plane: lines along the axis.
             let foot = f.origin() - n * (f.origin() - p.frame().origin()).dot(n);
@@ -275,23 +293,501 @@ pub(crate) fn surface_surface(tol: &Tolerance, a: &Surface, b: &Surface) -> Surf
                     .collect(),
             )
         }
-        _ => SurfaceSurface::Unsupported,
+        (Surface::Plane(p), s) | (s, Surface::Plane(p)) => plane_revolution(tol, p, s),
+        _ => revolution_pair(tol, a, b),
     }
 }
 
-/// Distances `t > 0` along the ray from `o` in unit direction `d` at which
-/// it meets `surface`, with the cosine of the angle to the surface normal
-/// at each. `None` if the surface type is not handled.
-pub(crate) fn ray_surface(o: Point3, d: Vec3, surface: &Surface) -> Option<Vec<(f64, f64)>> {
+/// A surface's meridian: its section by a half-plane through its axis,
+/// in coordinates `(ρ, z)` of distance from the axis and height along it.
+#[derive(Debug, Clone, Copy)]
+enum Meridian {
+    /// The line through `p` in unit direction `d`.
+    Line { p: [f64; 2], d: [f64; 2] },
+    /// The circle about `c` of radius `r`.
+    Circle { c: [f64; 2], r: f64 },
+}
+
+/// A surface of revolution's axis, as its frame's Z, and meridian.
+fn revolution(s: &Surface) -> Option<(Frame3, Meridian)> {
+    match s {
+        Surface::Plane(_) => None,
+        Surface::Cylinder(c) => Some((
+            *c.frame(),
+            Meridian::Line {
+                p: [c.radius(), 0.0],
+                d: [0.0, 1.0],
+            },
+        )),
+        Surface::Cone(c) => {
+            let (sin, cos) = scalar::sin_cos(c.half_angle());
+            Some((
+                *c.frame(),
+                Meridian::Line {
+                    p: [c.radius(), 0.0],
+                    d: [sin, cos],
+                },
+            ))
+        }
+        Surface::Sphere(s) => Some((
+            *s.frame(),
+            Meridian::Circle {
+                c: [0.0, 0.0],
+                r: s.radius(),
+            },
+        )),
+        Surface::Torus(t) => Some((
+            *t.frame(),
+            Meridian::Circle {
+                c: [t.major_radius(), 0.0],
+                r: t.minor_radius(),
+            },
+        )),
+    }
+}
+
+/// Where two meridians in one half-plane meet, off the axis; `None` if
+/// they coincide.
+fn meet(a: Meridian, b: Meridian, res: f64) -> Option<Vec<[f64; 2]>> {
+    let points = match (a, b) {
+        (Meridian::Line { p, d }, Meridian::Line { p: q, d: e }) => {
+            let cross = d[0] * e[1] - d[1] * e[0];
+            let w = [q[0] - p[0], q[1] - p[1]];
+            if cross.abs() <= Tolerance::ANGULAR * 10.0 {
+                if (w[0] * d[1] - w[1] * d[0]).abs() <= res {
+                    return None;
+                }
+                Vec::new()
+            } else {
+                let t = (w[0] * e[1] - w[1] * e[0]) / cross;
+                vec![[p[0] + t * d[0], p[1] + t * d[1]]]
+            }
+        }
+        (Meridian::Line { p, d }, Meridian::Circle { c, r })
+        | (Meridian::Circle { c, r }, Meridian::Line { p, d }) => {
+            let w = [p[0] - c[0], p[1] - c[1]];
+            quadratic(
+                1.0,
+                2.0 * (w[0] * d[0] + w[1] * d[1]),
+                w[0] * w[0] + w[1] * w[1] - r * r,
+                res,
+            )
+            .into_iter()
+            .map(|t| [p[0] + t * d[0], p[1] + t * d[1]])
+            .collect()
+        }
+        (Meridian::Circle { c, r }, Meridian::Circle { c: k, r: s }) => {
+            let (dx, dy) = (k[0] - c[0], k[1] - c[1]);
+            let d = scalar::sqrt(dx * dx + dy * dy);
+            if d <= res {
+                if (r - s).abs() <= res {
+                    return None;
+                }
+                Vec::new()
+            } else if d > r + s + res || d < (r - s).abs() - res {
+                Vec::new()
+            } else {
+                let (ex, ey) = (dx / d, dy / d);
+                let along = (d * d + r * r - s * s) / (2.0 * d);
+                let h2 = r * r - along * along;
+                let (bx, by) = (c[0] + ex * along, c[1] + ey * along);
+                if h2 <= res * res {
+                    vec![[bx, by]]
+                } else {
+                    let h = scalar::sqrt(h2);
+                    vec![[bx - ey * h, by + ex * h], [bx + ey * h, by - ex * h]]
+                }
+            }
+        }
+    };
+    Some(points.into_iter().filter(|q| q[0] > res).collect())
+}
+
+/// The circles about the axis of `f` through the meridian points `points`.
+fn circles(tol: &Tolerance, f: &Frame3, points: Option<Vec<[f64; 2]>>) -> SurfaceSurface {
+    let Some(points) = points else {
+        return SurfaceSurface::Coincident;
+    };
+    SurfaceSurface::Curves(
+        points
+            .into_iter()
+            .filter_map(|[rho, z]| {
+                let frame = Frame3::new(f.origin() + f.z() * z, f.z(), f.x())?;
+                Curve::circle(tol, frame, rho).ok()
+            })
+            .collect(),
+    )
+}
+
+fn any_perpendicular(n: Vec3) -> Vec3 {
+    let helper = if n.x.abs() < 0.6 { Vec3::X } else { Vec3::Y };
+    n.cross(helper).normalized().expect("not parallel")
+}
+
+/// Where a plane meets a cone, sphere or torus.
+fn plane_revolution(tol: &Tolerance, p: &mogambo_geometry::Plane, s: &Surface) -> SurfaceSurface {
+    let res = tol.resolution();
+    let (n, o) = (p.frame().z(), p.frame().origin());
+    if let Surface::Sphere(sp) = s {
+        // Every plane is across some axis of a sphere.
+        let c = sp.frame().origin();
+        let h = (c - o).dot(n);
+        let rho = scalar::sqrt((sp.radius() * sp.radius() - h * h).max(0.0));
+        if h.abs() >= sp.radius() || rho <= res {
+            return SurfaceSurface::Curves(Vec::new());
+        }
+        let Some(frame) = Frame3::new(c - n * h, n, any_perpendicular(n)) else {
+            return SurfaceSurface::Unsupported;
+        };
+        return match Curve::circle(tol, frame, rho) {
+            Ok(k) => SurfaceSurface::Curves(vec![k]),
+            Err(_) => SurfaceSurface::Curves(Vec::new()),
+        };
+    }
+    let Some((f, m)) = revolution(s) else {
+        return SurfaceSurface::Unsupported;
+    };
+    let z = f.z();
+    if parallel(n, z) {
+        let h = (o - f.origin()).dot(z);
+        let across = Meridian::Line {
+            p: [0.0, h],
+            d: [1.0, 0.0],
+        };
+        return circles(tol, &f, meet(m, across, res));
+    }
+    if n.dot(z).abs() <= Tolerance::ANGULAR * 10.0 && (f.origin() - o).dot(n).abs() <= res {
+        // The plane holds the axis: the meridian lies in it on either side.
+        let e = n.cross(z).normalized().expect("perpendicular unit vectors");
+        let mut curves = Vec::new();
+        for side in [1.0, -1.0] {
+            let at = |rho: f64, h: f64| f.origin() + e * (side * rho) + z * h;
+            let made = match m {
+                Meridian::Line { p, d } => {
+                    Curve::line(tol, at(p[0], p[1]), e * (side * d[0]) + z * d[1])
+                }
+                Meridian::Circle { c, r } => match Frame3::new(at(c[0], c[1]), n, e) {
+                    Some(frame) => Curve::circle(tol, frame, r),
+                    None => return SurfaceSurface::Unsupported,
+                },
+            };
+            if let Ok(curve) = made {
+                curves.push(curve);
+            }
+        }
+        return SurfaceSurface::Curves(curves);
+    }
+    SurfaceSurface::Unsupported
+}
+
+/// Where two curved surfaces that share an axis meet. A sphere shares any
+/// axis through its centre.
+fn revolution_pair(tol: &Tolerance, a: &Surface, b: &Surface) -> SurfaceSurface {
+    let res = tol.resolution();
+    let (base, other) = match (a, b) {
+        (Surface::Sphere(_), x) if !matches!(x, Surface::Sphere(_)) => (b, a),
+        _ => (a, b),
+    };
+    let (f, m) = match (base, other) {
+        (Surface::Sphere(x), Surface::Sphere(y)) => {
+            let (ca, cb) = (x.frame().origin(), y.frame().origin());
+            if ca.distance(cb) <= res {
+                return if (x.radius() - y.radius()).abs() <= res {
+                    SurfaceSurface::Coincident
+                } else {
+                    SurfaceSurface::Curves(Vec::new())
+                };
+            }
+            let dir = (cb - ca).normalized().expect("distinct centres");
+            let Some(frame) = Frame3::new(ca, dir, any_perpendicular(dir)) else {
+                return SurfaceSurface::Unsupported;
+            };
+            (
+                frame,
+                Meridian::Circle {
+                    c: [0.0, 0.0],
+                    r: x.radius(),
+                },
+            )
+        }
+        _ => match revolution(base) {
+            Some(r) => r,
+            None => return SurfaceSurface::Unsupported,
+        },
+    };
+    let on_axis = |p: Point3| {
+        let [x, y, h] = f.to_local(p);
+        (scalar::sqrt(x * x + y * y) <= res).then_some(h)
+    };
+    let theirs = if let Surface::Sphere(s) = other {
+        let Some(h) = on_axis(s.frame().origin()) else {
+            return SurfaceSurface::Unsupported;
+        };
+        Meridian::Circle {
+            c: [0.0, h],
+            r: s.radius(),
+        }
+    } else {
+        let Some((g, mo)) = revolution(other) else {
+            return SurfaceSurface::Unsupported;
+        };
+        let Some(h) = on_axis(g.origin()).filter(|_| parallel(f.z(), g.z())) else {
+            return SurfaceSurface::Unsupported;
+        };
+        let sign = f.z().dot(g.z()).signum();
+        match mo {
+            Meridian::Line { p, d } => Meridian::Line {
+                p: [p[0], h + sign * p[1]],
+                d: [d[0], sign * d[1]],
+            },
+            Meridian::Circle { c, r } => Meridian::Circle {
+                c: [c[0], h + sign * c[1]],
+                r,
+            },
+        }
+    };
+    circles(tol, &f, meet(m, theirs, res))
+}
+
+/// Signed distance from `p` to the surface, positive on the side its
+/// natural normal points to.
+pub(crate) fn signed_distance(p: Point3, surface: &Surface) -> f64 {
+    match surface {
+        Surface::Plane(pl) => pl.frame().to_local(p)[2],
+        Surface::Cylinder(c) => {
+            let [x, y, _] = c.frame().to_local(p);
+            scalar::sqrt(x * x + y * y) - c.radius()
+        }
+        Surface::Cone(c) => {
+            let [x, y, z] = c.frame().to_local(p);
+            let rho = scalar::sqrt(x * x + y * y);
+            let (sin, cos) = scalar::sin_cos(c.half_angle());
+            let h = z - c.apex_v();
+            if rho * sin + h * cos >= 0.0 {
+                rho * cos - h * sin
+            } else {
+                // Beyond the apex, which is the nearest point.
+                scalar::sqrt(rho * rho + h * h)
+            }
+        }
+        Surface::Sphere(s) => {
+            let [x, y, z] = s.frame().to_local(p);
+            scalar::sqrt(x * x + y * y + z * z) - s.radius()
+        }
+        Surface::Torus(t) => {
+            let [x, y, z] = t.frame().to_local(p);
+            let rho = scalar::sqrt(x * x + y * y) - t.major_radius();
+            scalar::sqrt(rho * rho + z * z) - t.minor_radius()
+        }
+    }
+}
+
+/// The surface's frame, and a length that brings its size to about one so
+/// that the polynomials below are well scaled.
+fn local(surface: &Surface) -> (Frame3, f64) {
+    match surface {
+        Surface::Plane(p) => (*p.frame(), 1.0),
+        Surface::Cylinder(c) => (*c.frame(), c.radius()),
+        Surface::Cone(c) => (*c.frame(), if c.radius() > 0.0 { c.radius() } else { 1.0 }),
+        Surface::Sphere(s) => (*s.frame(), s.radius()),
+        Surface::Torus(t) => (*t.frame(), t.major_radius()),
+    }
+}
+
+/// The surface's equation with each local coordinate, divided by `l`,
+/// given as a ratio of polynomials `x/w`, `y/w`, `z/w`: zero where the
+/// curve those coordinates trace meets the surface. The cone's equation
+/// includes its other nappe, and the caller discards points there.
+fn implicit(surface: &Surface, l: f64, [x, y, z, w]: &[Vec<f64>; 4]) -> Vec<f64> {
+    let sq = |a: &[f64]| poly::mul(a, a);
+    let rho2 = poly::add(&sq(x), &sq(y));
+    match surface {
+        Surface::Plane(_) => z.clone(),
+        Surface::Cylinder(c) => {
+            let r = c.radius() / l;
+            poly::sub(&rho2, &poly::scale(&sq(w), r * r))
+        }
+        Surface::Cone(c) => {
+            let (sin, cos) = scalar::sin_cos(c.half_angle());
+            let g = poly::add(&poly::scale(w, c.radius() / l), &poly::scale(z, sin / cos));
+            poly::sub(&rho2, &sq(&g))
+        }
+        Surface::Sphere(s) => {
+            let r = s.radius() / l;
+            poly::sub(&poly::add(&rho2, &sq(z)), &poly::scale(&sq(w), r * r))
+        }
+        Surface::Torus(t) => {
+            let (big, a) = (t.major_radius() / l, t.minor_radius() / l);
+            let s = poly::add(
+                &poly::add(&rho2, &sq(z)),
+                &poly::scale(&sq(w), big * big - a * a),
+            );
+            poly::sub(
+                &sq(&s),
+                &poly::scale(&poly::mul(&sq(w), &rho2), 4.0 * big * big),
+            )
+        }
+    }
+}
+
+/// A stretch of a curve written as polynomials in a parameter `s` on
+/// `[lo, hi]`. Lines use their own parameter. Conics use `s = tan(θ/2)`
+/// with `θ = t − offset`, in two charts each covering half a turn, so `s`
+/// stays within `[-1, 1]` and nothing runs off to infinity.
+struct Chart {
+    coords: [Vec<f64>; 4],
+    lo: f64,
+    hi: f64,
+    offset: Option<f64>,
+}
+
+impl Chart {
+    fn param(&self, s: f64) -> f64 {
+        match self.offset {
+            None => s,
+            Some(o) => 2.0 * scalar::atan(s) + o,
+        }
+    }
+}
+
+fn charts(curve: &Curve, range: (f64, f64), f: &Frame3, l: f64) -> Vec<Chart> {
+    let point = |p: Point3| f.to_local(p).map(|k| k / l);
+    let vector = |v: Vec3| f.vector_to_local(v).map(|k| k / l);
+    let (frame, a, b) = match curve {
+        Curve::Line(line) => {
+            let (o, d) = (point(line.origin()), vector(line.direction()));
+            let coord = |k: usize| vec![o[k], d[k]];
+            return vec![Chart {
+                coords: [coord(0), coord(1), coord(2), vec![1.0]],
+                lo: range.0,
+                hi: range.1,
+                offset: None,
+            }];
+        }
+        Curve::Circle(c) => (c.frame(), c.radius(), c.radius()),
+        Curve::Ellipse(e) => (e.frame(), e.major_radius(), e.minor_radius()),
+    };
+    let c = point(frame.origin());
+    let ax = vector(frame.x() * a);
+    let by = vector(frame.y() * b);
+    [(0.0, 1.0), (scalar::PI, -1.0)]
+        .into_iter()
+        .map(|(offset, sign)| {
+            let coord =
+                |k: usize| vec![c[k] + sign * ax[k], 2.0 * sign * by[k], c[k] - sign * ax[k]];
+            Chart {
+                coords: [coord(0), coord(1), coord(2), vec![1.0, 0.0, 1.0]],
+                lo: -1.0,
+                hi: 1.0,
+                offset: Some(offset),
+            }
+        })
+        .collect()
+}
+
+/// Newton's method on the distance to the surface, from a root of the
+/// polynomial, for full precision. Steps are kept only while they help.
+fn polish(curve: &Curve, surface: &Surface, mut t: f64) -> f64 {
+    for _ in 0..8 {
+        let d = curve.derivatives(t);
+        let g = signed_distance(d.point, surface);
+        let (u, v) = surface.closest_parameters(d.point);
+        let slope = surface.normal(u, v).dot(d.first);
+        if g == 0.0 || slope == 0.0 {
+            break;
+        }
+        let next = t - g / slope;
+        if !next.is_finite() || signed_distance(curve.point(next), surface).abs() >= g.abs() {
+            break;
+        }
+        t = next;
+    }
+    t
+}
+
+/// The parameters in `range` (for a line; a closed curve is searched
+/// whole) at which the curve meets the surface, each point once.
+fn curve_roots(curve: &Curve, range: (f64, f64), surface: &Surface, res: f64) -> Vec<f64> {
+    let (f, l) = local(surface);
+    let g = |t: f64| signed_distance(curve.point(t), surface);
+    let mut found = Vec::new();
+    for chart in charts(curve, range, &f, l) {
+        let p = implicit(surface, l, &chart.coords);
+        let (roots, turns) = poly::crossings_and_turns(&p, chart.lo, chart.hi);
+        for s in roots {
+            let t = polish(curve, surface, chart.param(s));
+            if g(t).abs() <= 10.0 * res {
+                found.push(t);
+            }
+        }
+        // Where the curve touches the surface without crossing it.
+        for s in turns {
+            let t = chart.param(s);
+            if g(t).abs() <= res {
+                found.push(t);
+            }
+        }
+    }
+    if curve.period().is_some() {
+        for t in &mut found {
+            *t = t.rem_euclid(TAU);
+        }
+    }
+    found.sort_by(f64::total_cmp);
+    let mut out: Vec<f64> = Vec::new();
+    for t in found {
+        let p = curve.point(t);
+        if out.iter().all(|&u| curve.point(u).distance(p) > 10.0 * res) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// Where any curve meets any surface: from the roots of the surface's
+/// equation along the curve.
+fn general_curve_surface(
+    curve: &Curve,
+    range: (f64, f64),
+    surface: &Surface,
+    res: f64,
+) -> CurveSurface {
+    let (lo, hi) = match curve.period() {
+        Some(p) => (0.0, p),
+        None => {
+            let pad = 1e-3 * (range.1 - range.0).abs() + 10.0 * res;
+            (range.0.min(range.1) - pad, range.0.max(range.1) + pad)
+        }
+    };
+    let lies_in = (0..=8).all(|k| {
+        let t = lo + (hi - lo) * f64::from(k) / 8.0;
+        signed_distance(curve.point(t), surface).abs() <= res
+    });
+    if lies_in {
+        return CurveSurface::Contained;
+    }
+    CurveSurface::Points(curve_roots(curve, (lo, hi), surface, res))
+}
+
+/// Distances `t` in `(0, max_t]` along the ray from `o` in unit direction
+/// `d` at which it meets `surface`, with the cosine of the angle to the
+/// surface normal at each.
+pub(crate) fn ray_surface(
+    o: Point3,
+    d: Vec3,
+    surface: &Surface,
+    max_t: f64,
+    res: f64,
+) -> Vec<(f64, f64)> {
     match surface {
         Surface::Plane(p) => {
             let n = p.frame().z();
             let along = d.dot(n);
             if along == 0.0 {
-                return Some(Vec::new());
+                return Vec::new();
             }
             let t = (p.frame().origin() - o).dot(n) / along;
-            Some(vec![(t, along)])
+            vec![(t, along)]
         }
         Surface::Cylinder(c) => {
             let f = c.frame();
@@ -299,13 +795,13 @@ pub(crate) fn ray_surface(o: Point3, d: Vec3, surface: &Surface) -> Option<Vec<(
             let [dx, dy, _] = f.vector_to_local(d);
             let a = dx * dx + dy * dy;
             if a == 0.0 {
-                return Some(Vec::new());
+                return Vec::new();
             }
             let b = 2.0 * (ox * dx + oy * dy);
             let cc = ox * ox + oy * oy - c.radius() * c.radius();
             let disc = b * b - 4.0 * a * cc;
             if disc < 0.0 {
-                return Some(Vec::new());
+                return Vec::new();
             }
             let s = scalar::sqrt(disc);
             let mut hits = Vec::new();
@@ -314,27 +810,27 @@ pub(crate) fn ray_surface(o: Point3, d: Vec3, surface: &Surface) -> Option<Vec<(
                 let cos = (px * dx + py * dy) / c.radius();
                 hits.push((t, cos));
             }
-            Some(hits)
+            hits
         }
-        _ => None,
+        _ => {
+            let Ok(line) = Curve::line(&Tolerance::default(), o, d) else {
+                return Vec::new();
+            };
+            curve_roots(&line, (0.0, max_t), surface, res)
+                .into_iter()
+                .map(|t| {
+                    let p = line.point(t);
+                    let (u, v) = surface.closest_parameters(p);
+                    (t, surface.normal(u, v).dot(d))
+                })
+                .collect()
+        }
     }
 }
 
-/// Distance from `p` to `surface`, for the surfaces booleans handle.
-pub(crate) fn surface_distance(p: Point3, surface: &Surface) -> Option<f64> {
-    match surface {
-        Surface::Plane(pl) => Some(pl.frame().to_local(p)[2].abs()),
-        Surface::Cylinder(c) => {
-            let [x, y, _] = c.frame().to_local(p);
-            Some((scalar::sqrt(x * x + y * y) - c.radius()).abs())
-        }
-        _ => None,
-    }
-}
-
-/// True if the surface type is one booleans handle.
-pub(crate) fn supported(surface: &Surface) -> bool {
-    matches!(surface, Surface::Plane(_) | Surface::Cylinder(_))
+/// Distance from `p` to `surface`.
+pub(crate) fn surface_distance(p: Point3, surface: &Surface) -> f64 {
+    signed_distance(p, surface).abs()
 }
 
 #[cfg(test)]
@@ -355,7 +851,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let CurveSurface::Points(ts) = curve_surface(&tol, &circle, &plane) else {
+        let CurveSurface::Points(ts) = curve_surface(&tol, &circle, (0.0, TAU), &plane) else {
             panic!()
         };
         assert_eq!(ts.len(), 2);

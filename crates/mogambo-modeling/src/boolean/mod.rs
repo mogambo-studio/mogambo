@@ -10,6 +10,7 @@
 
 mod domain;
 mod geom;
+mod poly;
 
 use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
@@ -110,7 +111,7 @@ pub fn boolean(a: &Body, b: &Body, op: BooleanOp) -> Result<Option<Body>, Boolea
     w.import(a, Solid::A)?;
     w.import(b, Solid::B)?;
     w.domains = (0..w.faces.len())
-        .map(|f| w.domain_of(f, &w.faces[f].loops))
+        .map(|f| w.domain_of(f, false, &w.faces[f].loops))
         .collect::<Result<_, _>>()?;
     w.boxes();
     w.edge_face()?;
@@ -225,6 +226,9 @@ impl BBox {
 struct Work {
     tol: Tolerance,
     verts: Vec<Point3>,
+    /// The names vertices had in their solids, for those used by only one
+    /// face, such as a sphere's poles.
+    vert_names: BTreeMap<usize, String>,
     edges: Vec<WEdge>,
     faces: Vec<WFace>,
     domains: Vec<Domain>,
@@ -245,6 +249,7 @@ impl Work {
         Self {
             tol,
             verts: Vec::new(),
+            vert_names: BTreeMap::new(),
             edges: Vec::new(),
             faces: Vec::new(),
             domains: Vec::new(),
@@ -276,6 +281,9 @@ impl Work {
         let mut vmap = BTreeMap::new();
         for v in body.vertex_ids() {
             let i = self.vertex(body.vertex(v).point());
+            self.vert_names
+                .entry(i)
+                .or_insert_with(|| names.text(body.vertex(v).name()).to_owned());
             vmap.insert(v, i);
         }
         let mut emap = BTreeMap::new();
@@ -299,13 +307,6 @@ impl Work {
             let face = body.face(f);
             let surface = *body.surface(face.surface());
             let name = names.text(face.name()).to_owned();
-            if !geom::supported(&surface) {
-                return Err(BooleanError::Unsupported {
-                    a: name,
-                    b: String::from("the other body"),
-                    what: "booleans handle planes and cylinders so far",
-                });
-            }
             let loops = face
                 .loops()
                 .iter()
@@ -350,13 +351,39 @@ impl Work {
             .collect()
     }
 
-    fn domain_of(&self, f: usize, loops: &[Vec<(usize, Sense)>]) -> Result<Domain, BooleanError> {
+    /// The region of face `f` bounded by `loops`, facing the other way if
+    /// `flip`.
+    fn domain_of(
+        &self,
+        f: usize,
+        flip: bool,
+        loops: &[Vec<(usize, Sense)>],
+    ) -> Result<Domain, BooleanError> {
         let uses: Vec<Vec<Use<'_>>> = loops.iter().map(|l| self.uses(l)).collect();
-        Domain::new(&self.faces[f].surface, &uses).ok_or_else(|| BooleanError::Unsupported {
-            a: self.faces[f].name.clone(),
-            b: String::from("its own boundary"),
-            what: "a face bounded by curves not handled yet",
+        let outer = if (self.faces[f].sense == Sense::Same) != flip {
+            1.0
+        } else {
+            -1.0
+        };
+        Domain::new(&self.faces[f].surface, &uses, self.res(), outer).ok_or_else(|| {
+            BooleanError::Unsupported {
+                a: self.faces[f].name.clone(),
+                b: String::from("its own boundary"),
+                what: "a face bounded by curves not handled yet",
+            }
         })
+    }
+
+    /// How far a ray from `p` must look to leave both solids.
+    fn reach(&self, p: Point3) -> f64 {
+        let mut b = BBox::empty();
+        for fb in &self.face_boxes {
+            b.add(Point3::from_array(fb.lo), 0.0);
+            b.add(Point3::from_array(fb.hi), 0.0);
+        }
+        b.add(p, 0.0);
+        let d = Vec3::new(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]);
+        2.0 * d.norm() + 1.0
     }
 
     fn contains(&self, f: usize, p: Point3) -> Containment {
@@ -392,6 +419,19 @@ impl Work {
                     b.add(Point3::from_array(eb.lo), 0.0);
                     b.add(Point3::from_array(eb.hi), 0.0);
                 }
+                // Planes, cylinders and cones lie within the box of their
+                // edges; spheres and tori can bulge beyond it, so they
+                // take the box of the whole surface.
+                let bulge = match &f.surface {
+                    Surface::Sphere(s) => Some((s.frame().origin(), s.radius())),
+                    Surface::Torus(t) => {
+                        Some((t.frame().origin(), t.major_radius() + t.minor_radius()))
+                    }
+                    _ => None,
+                };
+                if let Some((c, r)) = bulge {
+                    b.add(c, r + margin);
+                }
                 b
             })
             .collect();
@@ -416,14 +456,12 @@ impl Work {
                     continue;
                 }
                 let edge = self.edges[e].clone();
-                match geom::curve_surface(&self.tol, &edge.curve, &self.faces[f].surface) {
-                    CurveSurface::Unsupported => {
-                        return Err(self.unsupported(
-                            &edge.name,
-                            &self.faces[f].name,
-                            "this curve and surface",
-                        ));
-                    }
+                match geom::curve_surface(
+                    &self.tol,
+                    &edge.curve,
+                    (edge.t0, edge.t1),
+                    &self.faces[f].surface,
+                ) {
                     CurveSurface::Contained => self.contained.push((e, f)),
                     CurveSurface::Points(ts) => {
                         let slack = 10.0 * res / edge.speed();
@@ -842,7 +880,7 @@ impl Work {
         flip: bool,
         loops: Vec<Vec<(usize, Sense)>>,
     ) -> Result<Vec<Loops>, BooleanError> {
-        let d = self.domain_of(f, &loops)?;
+        let d = self.domain_of(f, flip, &loops)?;
         let same = (self.faces[f].sense == Sense::Same) != flip;
         let sign = if same { 1.0 } else { -1.0 };
         let areas: Vec<f64> = (0..loops.len()).map(|i| d.area(i) * sign).collect();
@@ -885,8 +923,7 @@ impl Work {
             .filter(|&g| self.faces[g].solid == other)
             .collect();
         for &g in &others {
-            let on_surface =
-                geom::surface_distance(q, &self.faces[g].surface).is_some_and(|d| d <= 10.0 * res);
+            let on_surface = geom::surface_distance(q, &self.faces[g].surface) <= 10.0 * res;
             if on_surface && self.contains(g, q) != Containment::Outside {
                 let same = self.normal(f, q).dot(self.normal(g, q)) > 0.0;
                 return Ok(Class::On { same, face: g });
@@ -897,10 +934,7 @@ impl Work {
             let mut count = 0;
             let mut clean = true;
             for &g in &others {
-                let Some(hits) = geom::ray_surface(q, d, &self.faces[g].surface) else {
-                    clean = false;
-                    break;
-                };
+                let hits = geom::ray_surface(q, d, &self.faces[g].surface, self.reach(q), res);
                 for (t, cos) in hits {
                     if t <= 10.0 * res {
                         continue;
@@ -943,7 +977,7 @@ impl Work {
         f: usize,
         loops: &[Vec<(usize, Sense)>],
     ) -> Result<Point3, BooleanError> {
-        let d = self.domain_of(f, loops)?;
+        let d = self.domain_of(f, false, loops)?;
         let outer = &loops[0];
         let &(e, s) = outer
             .iter()
@@ -968,13 +1002,9 @@ impl Work {
         })?;
         let mut delta = 0.05 * edge.length();
         for _ in 0..24 {
-            let mut q = m + inward * delta;
-            if let Surface::Cylinder(c) = &self.faces[f].surface {
-                let fr = c.frame();
-                let [x, y, z] = fr.to_local(q);
-                let rho = scalar::sqrt(x * x + y * y);
-                q = fr.to_world(x * c.radius() / rho, y * c.radius() / rho, z);
-            }
+            let surface = &self.faces[f].surface;
+            let (u, v) = surface.closest_parameters(m + inward * delta);
+            let q = surface.point(u, v);
             if d.contains(q, 10.0 * self.res()) == Containment::Inside {
                 return Ok(q);
             }
@@ -1039,7 +1069,20 @@ impl Work {
         self.check_closed(&faces, &self.edges)?;
         let mut faces = self.merge_faces(faces)?;
         let mut edges = self.edges.clone();
-        merge_edges(&mut faces, &mut edges, self.res());
+        // A pole must stay a vertex: meshing and integration rely on it.
+        let mut poles = BTreeSet::new();
+        for rf in &faces {
+            let surface = &self.faces[rf.face].surface;
+            for &(e, _) in rf.loops.iter().flatten() {
+                for v in [edges[e].v0, edges[e].v1] {
+                    let (u, w) = surface.closest_parameters(self.verts[v]);
+                    if surface.derivatives(u, w).du.norm() <= self.res() {
+                        poles.insert(v);
+                    }
+                }
+            }
+        }
+        merge_edges(&mut faces, &mut edges, &poles, self.res());
         self.check_closed(&faces, &edges)?;
         let users = users(&faces);
 
@@ -1068,7 +1111,11 @@ impl Work {
         let mut vertex_names = BTreeMap::new();
         for (&v, fs) in &vertex_faces {
             let names: Vec<_> = fs.iter().map(|&k| face_names[k]).collect();
-            vertex_names.insert(v, b.names().vertex(&names)?);
+            let name = match (&names[..], self.vert_names.get(&v)) {
+                ([_], Some(text)) => parse(&mut b, text)?,
+                _ => b.names().vertex(&names)?,
+            };
+            vertex_names.insert(v, name);
         }
         let edge_names = unique(&mut b, edge_names)?;
         let vertex_names = unique(&mut b, vertex_names)?;
@@ -1339,13 +1386,20 @@ fn same_curve(a: &Curve, b: &Curve, res: f64) -> bool {
                 && (c.radius() - d.radius()).abs() <= 10.0 * res
                 && c.frame().z().cross(d.frame().z()).norm() <= 1e-9
         }
+        (Curve::Ellipse(e), Curve::Ellipse(g)) => {
+            e.frame().origin().distance(g.frame().origin()) <= 10.0 * res
+                && (e.major_radius() - g.major_radius()).abs() <= 10.0 * res
+                && (e.minor_radius() - g.minor_radius()).abs() <= 10.0 * res
+                && e.frame().z().cross(g.frame().z()).norm() <= 1e-9
+                && e.frame().x().cross(g.frame().x()).norm() <= 1e-9
+        }
         _ => false,
     }
 }
 
 /// Joins pairs of edges that meet at a vertex used by nothing else, lie on
 /// one curve and have the same faces on either side.
-fn merge_edges(faces: &mut [RFace], edges: &mut Vec<WEdge>, res: f64) {
+fn merge_edges(faces: &mut [RFace], edges: &mut Vec<WEdge>, keep: &BTreeSet<usize>, res: f64) {
     loop {
         let users = users(faces);
         let mut valence: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -1355,6 +1409,9 @@ fn merge_edges(faces: &mut [RFace], edges: &mut Vec<WEdge>, res: f64) {
         }
         let side_faces = |e: usize| -> BTreeSet<usize> { users[&e].iter().map(|u| u.0).collect() };
         let found = valence.iter().find_map(|(&v, list)| {
+            if keep.contains(&v) {
+                return None;
+            }
             let [e1, e2] = list[..] else {
                 return None;
             };

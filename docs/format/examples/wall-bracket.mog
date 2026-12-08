@@ -1,0 +1,156 @@
+mogambo 0
+units mm
+kernel 1
+
+# Wall-mount L-bracket: base and upright 5 mm thick, four countersunk M5
+# holes in the base and a cable-gland hole in the upright.
+param width = 80 mm
+param depth = 50 mm
+param height = 60 mm
+param thickness = 5 mm
+param clearance = 5.5 mm  # M5 medium fit
+param head = 10 mm  # countersink diameter at the surface
+param gland = 22 mm
+
+sketch base_outline on xy {
+  point p1 at (0, 0)
+  point p2 at (width, 0)
+  point p3 at (width, depth)
+  point p4 at (0, depth)
+  line front from p1 to p2
+  line right from p2 to p3
+  line back from p3 to p4
+  line left from p4 to p1
+  fixed p1 at (0, 0)
+  horizontal front
+  horizontal back
+  vertical left
+  vertical right
+  distance p1 p2 = width
+  distance p2 p3 = depth
+}
+
+extrude base {
+  sketch = base_outline
+  distance = thickness
+}
+
+# The upright stands on the front edge, from the floor up.
+sketch upright_outline on zx {
+  point q1 at (0, 0)
+  point q2 at (height, 0)
+  point q3 at (height, width)
+  point q4 at (0, width)
+  line foot from q1 to q2
+  line edge from q2 to q3
+  line top from q3 to q4
+  line side from q4 to q1
+}
+
+extrude upright {
+  sketch = upright_outline
+  distance = thickness
+  operation = join
+  body = base
+}
+
+# Countersunk hole 1: a bore that opens into a 90° cone at the top face.
+sketch sink1 on plane(origin: (10, 20, 0), normal: (0, -1, 0), x: (1, 0, 0)) {
+  point a at (0, -1)
+  point b at (clearance / 2, -1)
+  point c at (clearance / 2, thickness - (head - clearance) / 2)
+  point d at (head / 2 + 1, thickness + 1)
+  point e at (0, thickness + 1)
+  line bottom from a to b
+  line bore from b to c
+  line cone from c to d
+  line top from d to e
+  line axis from e to a
+}
+
+revolve drill1 {
+  sketch = sink1
+  axis = y
+  operation = cut
+  body = base
+}
+
+# Countersunk hole 2: a bore that opens into a 90° cone at the top face.
+sketch sink2 on plane(origin: (70, 20, 0), normal: (0, -1, 0), x: (1, 0, 0)) {
+  point a at (0, -1)
+  point b at (clearance / 2, -1)
+  point c at (clearance / 2, thickness - (head - clearance) / 2)
+  point d at (head / 2 + 1, thickness + 1)
+  point e at (0, thickness + 1)
+  line bottom from a to b
+  line bore from b to c
+  line cone from c to d
+  line top from d to e
+  line axis from e to a
+}
+
+revolve drill2 {
+  sketch = sink2
+  axis = y
+  operation = cut
+  body = base
+}
+
+# Countersunk hole 3: a bore that opens into a 90° cone at the top face.
+sketch sink3 on plane(origin: (10, 40, 0), normal: (0, -1, 0), x: (1, 0, 0)) {
+  point a at (0, -1)
+  point b at (clearance / 2, -1)
+  point c at (clearance / 2, thickness - (head - clearance) / 2)
+  point d at (head / 2 + 1, thickness + 1)
+  point e at (0, thickness + 1)
+  line bottom from a to b
+  line bore from b to c
+  line cone from c to d
+  line top from d to e
+  line axis from e to a
+}
+
+revolve drill3 {
+  sketch = sink3
+  axis = y
+  operation = cut
+  body = base
+}
+
+# Countersunk hole 4: a bore that opens into a 90° cone at the top face.
+sketch sink4 on plane(origin: (70, 40, 0), normal: (0, -1, 0), x: (1, 0, 0)) {
+  point a at (0, -1)
+  point b at (clearance / 2, -1)
+  point c at (clearance / 2, thickness - (head - clearance) / 2)
+  point d at (head / 2 + 1, thickness + 1)
+  point e at (0, thickness + 1)
+  line bottom from a to b
+  line bore from b to c
+  line cone from c to d
+  line top from d to e
+  line axis from e to a
+}
+
+revolve drill4 {
+  sketch = sink4
+  axis = y
+  operation = cut
+  body = base
+}
+
+# The gland hole, centred in the part of the upright above the base.
+sketch gland_hole on plane(origin: (0, -1, 0), normal: (0, 1, 0), x: (1, 0, 0)) {
+  point o at (width / 2, -(thickness + height) / 2)
+  circle g centre o diameter gland
+}
+
+extrude gland_cut {
+  sketch = gland_hole
+  distance = thickness + 2
+  operation = cut
+  body = base
+}
+
+expect volume(base) = 39_401.5102 mm3 within 0.0001 %
+expect area(base) = 18_326.0748 mm2 within 0.0001 %
+expect faces(base) = 17

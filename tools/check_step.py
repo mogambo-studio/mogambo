@@ -3,7 +3,8 @@
 Usage: python check_step.py FILE.step REPORT.json
 
 The file must hold valid solids whose total volume and area match the last
-`measure.mass` result in the report. This is an independent check: the file
+`measure.mass` result in a script's report, or the volume and area measured
+for the expectations in a document's build report. This is an independent check: the file
 is read by another kernel, not by Mogambo.
 """
 
@@ -47,10 +48,18 @@ def main(step_path, report_path):
 
     with open(report_path) as f:
         report = json.load(f)
-    masses = [r for r in report["results"] if "volume" in r]
-    if not masses:
-        sys.exit(f"{report_path}: no measure.mass result to compare with")
-    expected = masses[-1]
+    if "results" in report:
+        # A script's report: the last measure.mass result.
+        masses = [r for r in report["results"] if "volume" in r]
+        if not masses:
+            sys.exit(f"{report_path}: no measure.mass result to compare with")
+        expected = masses[-1]
+    else:
+        # A document's build report: the volume and area it measured for
+        # its expectations.
+        expected = {e["measure"]: e["actual"] for e in report["expectations"]}
+        if "volume" not in expected or "area" not in expected:
+            sys.exit(f"{report_path}: the document must expect a volume and an area")
     print(f"{step_path}: {solids} solid(s), {faces} faces")
     print(f"  volume {volume!r} (Mogambo {expected['volume']!r})")
     print(f"  area   {area!r} (Mogambo {expected['area']!r})")

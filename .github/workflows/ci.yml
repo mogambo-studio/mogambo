@@ -172,6 +172,10 @@ jobs:
           for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft; do
             oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
           done
+      - name: Stage 1's done test, timed, read back by another kernel
+        run: |
+          python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mog out/done
+          oracle/bin/python tools/check_step.py out/done/part.step out/done/part.json
 
   determinism:
     name: Identical output on every platform

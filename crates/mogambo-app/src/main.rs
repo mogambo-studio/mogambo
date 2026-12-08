@@ -5,14 +5,22 @@
 //! quits: a check that window, web view, engine and viewport work
 //! together.
 
-// Where no shell exists yet, most of the application goes unused.
-#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+// A window, not a console, on Windows; debug builds keep the console for
+// messages.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// Where no shell exists, most of the application goes unused.
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "linux", windows)),
+    allow(dead_code)
+)]
 
 mod app;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -79,11 +87,21 @@ fn run(app: app::App, snapshot: bool) -> ExitCode {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+fn run(app: app::App, snapshot: bool) -> ExitCode {
+    watchdog(snapshot);
+    match windows::run(app) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn run(_: app::App, _: bool) -> ExitCode {
     let _ = watchdog;
-    eprintln!(
-        "the Mogambo application runs on macOS and Linux so far; the Windows shell comes next"
-    );
+    eprintln!("the Mogambo application runs on macOS, Linux and Windows");
     ExitCode::FAILURE
 }

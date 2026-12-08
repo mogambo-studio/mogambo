@@ -46,6 +46,9 @@ pub enum Action {
     Quit,
     /// The title or the edited state changed.
     Retitle,
+    /// Run a menu command, for shells whose web view takes the keyboard
+    /// shortcuts before the menus see them.
+    Menu(String),
 }
 
 /// The application's state.
@@ -159,6 +162,12 @@ impl App {
                         }
                         self.build()
                     }
+                    "menu" => {
+                        if let Some(item) = req.get("item").and_then(Value::as_str) {
+                            actions.push(Action::Menu(item.to_owned()));
+                        }
+                        Value::object(Vec::<(&str, Value)>::new())
+                    }
                     "snapshot" => {
                         let png = req
                             .get("png")
@@ -223,7 +232,8 @@ impl App {
         let view = report.files.get("model.mview").map(|bytes| {
             self.generation += 1;
             self.view = Some((self.generation, bytes.clone()));
-            format!("mogambo://app/view/{}.mview", self.generation)
+            // Relative to the page, so it works under every shell's scheme.
+            format!("view/{}.mview", self.generation)
         });
         let mut out = report.to_json();
         out.set("view", view.map_or(Value::Null, Value::from));
@@ -358,8 +368,7 @@ mod tests {
         let v = mogambo_json::parse(&reply).unwrap();
         assert_eq!(v.get("ok").and_then(Value::as_bool), Some(true), "{reply}");
         let url = v.get("view").and_then(Value::as_str).unwrap();
-        let path = url.strip_prefix("mogambo://app").unwrap();
-        let (mime, bytes) = app.serve(path).unwrap();
+        let (mime, bytes) = app.serve(url).unwrap();
         assert_eq!(mime, "application/octet-stream");
         assert!(bytes.starts_with(b"MOGVIEW1"));
         assert!(app.serve("/index.html").is_some());

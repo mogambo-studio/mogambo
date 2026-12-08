@@ -16,9 +16,31 @@ import { Viewport } from "./viewport.js";
  *   document?: { bodies: Record<string, BodyInfo> }, view: string | null, ms: number }} BuildReply
  */
 
-/** @type {{ postMessage(message: string): void } | undefined} */
-// @ts-ignore: provided by WKWebView in the application.
-const native = window.webkit?.messageHandlers?.mogambo;
+/** @type {any} */
+const host = window;
+/** The shell's channel: WebKit's on macOS and Linux, WebView2's on Windows.
+ * @type {{ postMessage(message: string): void } | undefined} */
+const native =
+  host.webkit?.messageHandlers?.mogambo ??
+  (host.chrome?.webview ? { postMessage: (/** @type {string} */ m) => host.chrome.webview.postMessage(m) } : undefined);
+
+// WebView2 takes keystrokes before the window's menus see them, so on
+// Windows the page passes the shortcuts on.
+const routesShortcuts = Boolean(host.chrome?.webview);
+/** @type {Record<string, string>} */
+const SHORTCUTS = { n: "new", o: "open", s: "save", S: "saveas", e: "export", b: "build", q: "quit",
+  "0": "fit", "1": "front", "2": "top", "3": "right", "4": "iso" };
+window.addEventListener("keydown", (e) => {
+  if (!routesShortcuts || !e.ctrlKey || e.altKey) {
+    return;
+  }
+  const key = e.shiftKey && e.key.toLowerCase() === "s" ? "S" : e.key.toLowerCase();
+  const item = SHORTCUTS[key];
+  if (item) {
+    e.preventDefault();
+    request("menu", { item });
+  }
+});
 
 /** @param {string} id */
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -206,8 +228,8 @@ function receive(message) {
   }
 }
 
-// @ts-ignore: the shell calls `window.mogambo.receive`.
-window.mogambo = { receive };
+// The shell calls `window.mogambo.receive`.
+host.mogambo = { receive };
 
 request("hello").then(receive, (e) => {
   hover.textContent = String(e.message ?? e);

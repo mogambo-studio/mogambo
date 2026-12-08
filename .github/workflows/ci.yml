@@ -147,6 +147,34 @@ jobs:
           path: out/snapshot-linux.png
           if-no-files-found: error
 
+  app-windows:
+    name: Windows application
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Open a model, render it and keep the picture
+        shell: bash
+        run: |
+          cargo build --locked --release -p mogambo-app
+          mkdir -p out
+          target/release/mogambo-app.exe docs/format/examples/wall-bracket.mog --snapshot out/snapshot-windows.png
+          test "$(wc -c < out/snapshot-windows.png)" -gt 20000
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mogambo-windows
+          path: |
+            out/snapshot-windows.png
+            target/release/mogambo-app.exe
+          if-no-files-found: error
+
   interface:
     name: Interface types
     runs-on: ubuntu-latest

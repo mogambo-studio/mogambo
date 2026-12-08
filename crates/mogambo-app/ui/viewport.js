@@ -127,11 +127,11 @@ function program(gl, vs, fs) {
 
 /** @typedef {[number, number, number]} V3 */
 
-/** @param {V3} a @param {V3} b @returns {V3} */
+/** @param {number[]} a @param {number[]} b @returns {V3} */
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-/** @param {V3} a @param {V3} b */
+/** @param {number[]} a @param {number[]} b */
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-/** @param {V3} a @returns {V3} */
+/** @param {number[]} a @returns {V3} */
 const unit = (a) => {
   const n = Math.hypot(a[0], a[1], a[2]) || 1;
   return [a[0] / n, a[1] / n, a[2] / n];
@@ -303,7 +303,7 @@ export class Viewport {
     const s = /** @type {Sketch2D} */ (this.sketch);
     const x = unit(s.x_axis);
     const y = cross(unit(s.normal), x);
-    return [0, 1, 2].map((k) => s.origin[k] + x[k] * p[0] + y[k] * p[1]);
+    return /** @type {V3} */ ([0, 1, 2].map((k) => s.origin[k] + x[k] * p[0] + y[k] * p[1]));
   }
 
   uploadSketch() {
@@ -616,8 +616,7 @@ export class Viewport {
     const per = (2 * this.scale) / h;
     const ox = (px - w / 2) * per;
     const oy = (h / 2 - py) * per;
-    /** @type {V3} */
-    const p0 = [0, 1, 2].map((k) => this.target[k] + x[k] * ox + y[k] * oy);
+    const p0 = /** @type {V3} */ ([0, 1, 2].map((k) => this.target[k] + x[k] * ox + y[k] * oy));
     const n = unit(s.normal);
     const along = dot(z, n);
     if (Math.abs(along) < 1e-9) {

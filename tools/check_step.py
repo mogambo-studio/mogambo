@@ -42,8 +42,10 @@ def main(step_path, report_path):
         sys.exit(f"{step_path}: no solid in the file")
 
     volume_props, area_props = GProp_GProps(), GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, volume_props)
-    BRepGProp.SurfaceProperties_s(shape, area_props)
+    # The adaptive integration, to a stated relative error: the default
+    # rule is not accurate on faces bounded by B-spline curves.
+    BRepGProp.VolumeProperties_s(shape, volume_props, 1e-9)
+    BRepGProp.SurfaceProperties_s(shape, area_props, 1e-9)
     volume, area = volume_props.Mass(), area_props.Mass()
 
     with open(report_path) as f:

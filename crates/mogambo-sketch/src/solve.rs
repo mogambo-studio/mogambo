@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mogambo_math::Tolerance;
 
-use crate::linalg::{Matrix, damped_least_squares, null_space, pivoted_qr};
+use crate::linalg::{
+    Matrix, damped_least_squares, largest_column_norm, null_space_below, pivoted_qr,
+    pivoted_qr_below,
+};
 use crate::model::{Constraint, Entity, Sketch};
 use crate::system::System;
 
@@ -511,17 +514,81 @@ fn polish(
 
 fn diagnose(sketch: &Sketch, steps: usize, iterations: usize) -> SolveReport {
     let system = System::build(&sketch.entities, &sketch.constraints);
-    let rows: Vec<usize> = (0..system.equations()).collect();
-    let cols: Vec<usize> = (0..system.values.len()).collect();
-    let (_, j) = evaluate(
-        &system,
-        &sketch.entities,
-        &sketch.constraints,
-        &system.values,
-        &rows,
-        &cols,
-    );
-    let free_directions = null_space(&j, RANK_TOLERANCE);
+    let n = system.values.len();
+    // The Jacobian falls apart into blocks: unknowns joined by equations,
+    // directly or through others. Each block's rank and free directions
+    // are its own, so they are found block by block, which keeps a sketch
+    // of many separate profiles fast. Every block uses the threshold the
+    // whole Jacobian would, so the decisions are the same.
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for e in 0..system.equations() {
+        let locals = &system.groups[system.equation_group[e]].locals;
+        for w in locals.windows(2) {
+            let (a, b) = (root(&mut parent, w[0]), root(&mut parent, w[1]));
+            if a != b {
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut blocks: BTreeMap<usize, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
+    for c in 0..n {
+        let r = root(&mut parent, c);
+        blocks.entry(r).or_default().1.push(c);
+    }
+    // An equation that involves no unknown can only repeat others.
+    let mut dependent = Vec::new();
+    for e in 0..system.equations() {
+        match system.groups[system.equation_group[e]].locals.first() {
+            Some(&first) => {
+                let r = root(&mut parent, first);
+                blocks.entry(r).or_default().0.push(e);
+            }
+            None => dependent.push(e),
+        }
+    }
+    let jacobians: Vec<(&Vec<usize>, &Vec<usize>, Matrix)> = blocks
+        .values()
+        .map(|(rows, cols)| {
+            let (_, j) = evaluate(
+                &system,
+                &sketch.entities,
+                &sketch.constraints,
+                &system.values,
+                rows,
+                cols,
+            );
+            (rows, cols, j)
+        })
+        .collect();
+    let columns = jacobians
+        .iter()
+        .map(|(_, _, j)| largest_column_norm(j))
+        .fold(0.0, f64::max);
+    let rows_norm = jacobians
+        .iter()
+        .map(|(_, _, j)| largest_column_norm(&j.transpose()))
+        .fold(0.0, f64::max);
+    let mut free_directions = Vec::new();
+    for (rows, cols, j) in &jacobians {
+        for d in null_space_below(j, RANK_TOLERANCE * columns.max(1.0)) {
+            let mut v = vec![0.0; n];
+            for (k, &c) in cols.iter().enumerate() {
+                v[c] = d[k];
+            }
+            free_directions.push(v);
+        }
+        if !rows.is_empty() {
+            let qr = pivoted_qr_below(&j.transpose(), RANK_TOLERANCE * rows_norm.max(1.0));
+            dependent.extend(qr.perm[qr.rank..].iter().map(|&k| rows[k]));
+        }
+    }
 
     let entities = sketch
         .entities
@@ -546,8 +613,6 @@ fn diagnose(sketch: &Sketch, steps: usize, iterations: usize) -> SolveReport {
         })
         .collect();
 
-    let qr = pivoted_qr(&j.transpose(), RANK_TOLERANCE);
-    let dependent: Vec<usize> = qr.perm[qr.rank..].to_vec();
     let redundant = sources_of(&system, &dependent);
 
     SolveReport {

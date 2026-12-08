@@ -136,14 +136,25 @@ pub struct PivotedQr {
 /// most `rel_tol` times the largest initial column norm ends the factorisation,
 /// and the number of columns taken before it is the rank.
 pub fn pivoted_qr(a: &Matrix, rel_tol: f64) -> PivotedQr {
+    pivoted_qr_below(a, rel_tol * largest_column_norm(a).max(1.0))
+}
+
+/// The largest norm of a column of `a`.
+pub fn largest_column_norm(a: &Matrix) -> f64 {
+    (0..a.cols)
+        .map(|c| scalar::sqrt((0..a.rows).map(|i| a.get(i, c) * a.get(i, c)).sum()))
+        .fold(0.0, f64::max)
+}
+
+/// As [`pivoted_qr`], ending where the remaining column norm is at most
+/// `threshold`.
+pub fn pivoted_qr_below(a: &Matrix, threshold: f64) -> PivotedQr {
     let (m, n) = (a.rows, a.cols);
     let mut r = a.clone();
     let mut perm: Vec<usize> = (0..n).collect();
     let column_norm = |r: &Matrix, c: usize, from: usize| -> f64 {
         scalar::sqrt((from..m).map(|i| r.get(i, c) * r.get(i, c)).sum())
     };
-    let first = (0..n).map(|c| column_norm(&r, c, 0)).fold(0.0, f64::max);
-    let threshold = rel_tol * first.max(1.0);
     let mut rank = 0;
     for k in 0..m.min(n) {
         let (best, best_norm) = (k..n)
@@ -168,9 +179,15 @@ pub fn pivoted_qr(a: &Matrix, rel_tol: f64) -> PivotedQr {
 
 /// A basis of the null space of `a`: directions `d` with `a d = 0`, one per
 /// missing rank.
+#[cfg(test)]
 pub fn null_space(a: &Matrix, rel_tol: f64) -> Vec<Vec<f64>> {
+    null_space_below(a, rel_tol * largest_column_norm(a).max(1.0))
+}
+
+/// As [`null_space`], with the rank decided by an absolute `threshold`.
+pub fn null_space_below(a: &Matrix, threshold: f64) -> Vec<Vec<f64>> {
     let n = a.cols;
-    let qr = pivoted_qr(a, rel_tol);
+    let qr = pivoted_qr_below(a, threshold);
     let k = qr.rank;
     let mut basis = Vec::new();
     for free in k..n {

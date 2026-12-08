@@ -135,7 +135,12 @@ constraint types are pluggable and the machinery is shared.
 
 The decomposition, rank checks and diagnostics are more work than a single
 global Newton solve. They are the parts that make the solver predictable and
-able to explain itself, which is most of its value.
+able to explain itself, which is most of its value. Diagnostics are found
+separately for each group of unknowns joined by equations, with the
+threshold the whole sketch would use, so a sketch of many separate
+profiles costs about as much as its profiles do apart: 800 dimensioned
+holes take milliseconds. One profile of hundreds of connected entities is
+still diagnosed as a single dense block.
 
 Continuation makes large dimension changes slower than a single jump. It is
 the price of never flipping a sketch unexpectedly.

@@ -490,3 +490,63 @@ fn edits_are_validated() {
         .is_err()
     );
 }
+
+/// Separate profiles are diagnosed apart, and each keeps its own report:
+/// a fixed, dimensioned hole is fully defined, a loose one has three
+/// degrees of freedom, and a repeated dimension on a third is redundant.
+#[test]
+fn separate_profiles_are_diagnosed_apart() {
+    let c = |sk: &mut Sketch, id: &str, k: Constraint| sk.constrain(id, k).unwrap();
+    let mut sk = Sketch::new(Tolerance::default());
+    for (i, x) in [(0, 0.0), (1, 10.0), (2, 20.0)] {
+        sk.add_point(&format!("o{i}"), x, 0.0).unwrap();
+        sk.add_circle(&format!("c{i}"), &format!("o{i}"), 1.0)
+            .unwrap();
+    }
+    for i in [0, 2] {
+        c(
+            &mut sk,
+            &format!("f{i}"),
+            Constraint::Fixed {
+                point: format!("o{i}"),
+                at: [f64::from(i) * 10.0, 0.0],
+            },
+        );
+        c(
+            &mut sk,
+            &format!("r{i}"),
+            Constraint::Radius {
+                curve: format!("c{i}"),
+                value: 2.0,
+            },
+        );
+    }
+    c(
+        &mut sk,
+        "again",
+        Constraint::Diameter {
+            curve: s("c2"),
+            value: 4.0,
+        },
+    );
+    let report = sk.solve().unwrap();
+    assert_eq!(report.degrees_of_freedom, 3, "{report:#?}");
+    assert_eq!(free(&report, "c0"), 0);
+    assert_eq!(free(&report, "c1"), 3);
+    assert_eq!(free(&report, "o1"), 2);
+    assert_eq!(free(&report, "c2"), 0);
+    assert!(
+        report
+            .redundant
+            .iter()
+            .any(|r| r.contains("again") || r.contains("r2")),
+        "{report:#?}"
+    );
+    assert!(
+        !report
+            .redundant
+            .iter()
+            .any(|r| r.contains("r0") || r.contains("f0")),
+        "{report:#?}"
+    );
+}

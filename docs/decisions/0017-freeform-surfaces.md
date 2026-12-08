@@ -146,5 +146,18 @@ construction, evaluation with derivatives, and projection. Projection
 refines every local minimum of a sample grid that includes the knots,
 within each knot span (and both spans at a knot), with Newton's method
 falling back to Gauss–Newton and a line search, and a coordinate held at a
-span's edge when the descent pushes it out. They are not yet variants of
-`Curve` and `Surface`; that integration, touching every algorithm, is next.
+span's edge when the descent pushes it out.
+
+Steps 2, 3 and 4 are done for ruled lofts. NURBS are variants of `Curve`
+and `Surface`, and every algorithm handles them: signed distance and ray
+casting by projection, roots along curves by sampling each knot span and
+refining, marching traces that stop exactly where they leave a patch, mass
+properties integrated one Gauss rule per knot span, meshes spaced by the
+patch's curvature, and STEP reading and writing of B-spline curves and
+surfaces, rational or not. Lofts join two profiles of lines and arcs with
+ruled surfaces, quadratic along the profile and linear across, written as
+spans of at most a quarter turn; circles are two half arcs, so no face
+meets itself at a seam. A loft between two circles in parallel planes is a
+NURBS cone rather than an analytic one for now; recognising it is left for
+later. Booleans with NURBS faces are slow, since every distance asks for a
+projection; patch bounds to skip most of them come next.

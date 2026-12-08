@@ -303,7 +303,7 @@ impl Work {
         }
         for f in body.face_ids() {
             let face = body.face(f);
-            let surface = *body.surface(face.surface());
+            let surface = body.surface(face.surface()).clone();
             let name = names.text(face.name()).to_owned();
             let loops = face
                 .loops()
@@ -399,6 +399,14 @@ impl Work {
                     Curve::Line(_) => (1, 0.0),
                     Curve::Circle(c) => (16, 0.02 * c.radius()),
                     Curve::Ellipse(el) => (16, 0.02 * el.major_radius()),
+                    Curve::Nurbs(n) => {
+                        // With positive weights a NURBS curve lies within
+                        // the hull of its control points.
+                        for &p in n.points() {
+                            b.add(p, margin);
+                        }
+                        (0, 0.0)
+                    }
                     Curve::Intersection(i) => {
                         // A cubic lies within the box of its control points.
                         for piece in i.bezier_pieces(e.t0.min(e.t1), e.t0.max(e.t1)) {
@@ -1232,7 +1240,7 @@ impl Work {
         let mut fids = Vec::with_capacity(faces.len());
         for (k, rf) in faces.iter().enumerate() {
             let face = &self.faces[rf.face];
-            let s = b.add_surface(face.surface);
+            let s = b.add_surface(face.surface.clone());
             let sense = if rf.reversed {
                 face.sense.flipped()
             } else {
@@ -1660,6 +1668,12 @@ fn speed(c: &Curve) -> f64 {
         Curve::Ellipse(e) => e.major_radius(),
         // Parameterised by length.
         Curve::Line(_) | Curve::Intersection(_) => 1.0,
+        // The control polygon's length over the parameter's range.
+        Curve::Nurbs(n) => {
+            let (lo, hi) = n.domain();
+            let len: f64 = n.points().windows(2).map(|w| w[0].distance(w[1])).sum();
+            (len / (hi - lo)).max(1e-9)
+        }
     }
 }
 

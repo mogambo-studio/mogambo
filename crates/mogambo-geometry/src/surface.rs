@@ -140,7 +140,10 @@ pub struct SurfaceDerivatives {
 }
 
 /// A surface in three dimensions.
-#[derive(Debug, Clone, Copy, PartialEq)]
+///
+/// Analytic surfaces are small values; a NURBS surface is shared, so
+/// cloning any surface is cheap.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Surface {
     /// A plane.
     Plane(Plane),
@@ -152,6 +155,9 @@ pub enum Surface {
     Sphere(Sphere),
     /// A torus.
     Torus(Torus),
+    /// A NURBS surface, for shapes no analytic surface describes
+    /// (record 0017).
+    Nurbs(std::sync::Arc<crate::NurbsSurface>),
 }
 
 impl Surface {
@@ -223,10 +229,15 @@ impl Surface {
         }))
     }
 
+    /// A NURBS surface.
+    pub fn nurbs(surface: crate::NurbsSurface) -> Self {
+        Self::Nurbs(std::sync::Arc::new(surface))
+    }
+
     /// The period of `u`, if the surface is closed in `u`.
     pub fn u_period(&self) -> Option<f64> {
         match self {
-            Self::Plane(_) => None,
+            Self::Plane(_) | Self::Nurbs(_) => None,
             Self::Cylinder(_) | Self::Cone(_) | Self::Sphere(_) | Self::Torus(_) => Some(TAU),
         }
     }
@@ -251,8 +262,12 @@ impl Surface {
     /// the polar axis. At the apex of a cone, where no normal exists, it is
     /// the normal of the generator line through `u`.
     pub fn normal(&self, u: f64, v: f64) -> Vec3 {
+        if let Self::Nurbs(n) = self {
+            return n.normal(u, v);
+        }
         let (su, cu) = scalar::sin_cos(u);
         match self {
+            Self::Nurbs(_) => unreachable!("handled above"),
             Self::Plane(p) => p.frame.z(),
             Self::Cylinder(c) => c.frame.vector_to_world(cu, su, 0.0),
             Self::Cone(c) => c.frame.vector_to_world(c.cos * cu, c.cos * su, -c.sin),
@@ -269,8 +284,12 @@ impl Surface {
 
     /// The point at `(u, v)` and its partial derivatives.
     pub fn derivatives(&self, u: f64, v: f64) -> SurfaceDerivatives {
+        if let Self::Nurbs(n) = self {
+            return n.derivatives(u, v);
+        }
         let (su, cu) = scalar::sin_cos(u);
         match self {
+            Self::Nurbs(_) => unreachable!("handled above"),
             Self::Plane(p) => SurfaceDerivatives {
                 point: p.frame.to_world(u, v, 0.0),
                 du: p.frame.x(),
@@ -338,6 +357,7 @@ impl Surface {
     /// `(0, 0)`; a point on the centre circle of a torus gets `v = 0`.
     pub fn closest_parameters(&self, p: Point3) -> (f64, f64) {
         match self {
+            Self::Nurbs(n) => n.closest_parameters(p),
             Self::Plane(pl) => {
                 let [a, b, _] = pl.frame.to_local(p);
                 (a, b)
@@ -391,6 +411,7 @@ impl Surface {
                 frame: to.frame.transformed(t),
                 ..*to
             }),
+            Self::Nurbs(n) => Self::Nurbs(std::sync::Arc::new(n.transformed(t))),
         }
     }
 }
@@ -458,6 +479,7 @@ mod tests {
                 let limit = 0.5 * t.minor.min(t.major - t.minor);
                 (u, rng.uniform(0.0, TAU), rng.uniform(-limit, limit))
             }
+            Surface::Nurbs(_) => unreachable!("random surfaces are analytic"),
         }
     }
 

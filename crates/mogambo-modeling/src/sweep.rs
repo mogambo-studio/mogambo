@@ -362,7 +362,7 @@ fn glue(a: &Body, b: &Body) -> Result<Body, String> {
                 continue;
             }
             let face = body.face(f);
-            let sid = out.add_surface(*body.surface(face.surface()));
+            let sid = out.add_surface(body.surface(face.surface()).clone());
             let name = rename(&mut out, body, face.name())?;
             let fid = out.add_face(sid, face.sense(), name);
             for &l in face.loops() {

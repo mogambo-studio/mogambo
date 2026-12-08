@@ -640,7 +640,7 @@ impl Builder<'_> {
         rim: &Rim,
     ) -> Result<FaceId, RevolveError> {
         let (surface, mid, tangent, outward) = self.side_surface(seg)?;
-        let sid = self.b.add_surface(surface);
+        let sid = self.b.add_surface(surface.clone());
         let (u, v) = surface.closest_parameters(mid);
         let same = surface.normal(u, v).dot(outward) > 0.0;
         let face = self
@@ -678,7 +678,7 @@ impl Builder<'_> {
         z: Option<&Corner>,
     ) -> Result<FaceId, RevolveError> {
         let (surface, mid, _, outward) = self.side_surface(seg)?;
-        let sid = self.b.add_surface(surface);
+        let sid = self.b.add_surface(surface.clone());
         let (u, v) = surface.closest_parameters(mid);
         let same = surface.normal(u, v).dot(outward) > 0.0;
         let face = self
@@ -869,7 +869,7 @@ impl Builder<'_> {
         )
         .expect("a frame's axes");
         let surface = Surface::torus(&self.tol, axis_frame, rc, *radius)?;
-        let sid = self.b.add_surface(surface);
+        let sid = self.b.add_surface(surface.clone());
         // Outward on a solid ring is away from the circle's centre.
         let outward = (p - c).normalized().ok_or(RevolveError::BadAxis)?;
         let outward = if *ccw { outward } else { -outward };

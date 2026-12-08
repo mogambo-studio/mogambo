@@ -270,6 +270,140 @@ impl Reader {
         Ok((name, args))
     }
 
+    /// Every record of an instance: one, or several for a complex one.
+    fn records(&self, r: &Param) -> Result<&Instance, ImportError> {
+        let Param::Ref(n) = r else {
+            return fail("expected a reference");
+        };
+        self.data
+            .get(n)
+            .ok_or_else(|| ImportError(format!("#{n} is missing")))
+    }
+
+    /// A list of numbers.
+    fn numbers(p: &Param) -> Result<Vec<f64>, ImportError> {
+        match p {
+            Param::List(xs) => xs.iter().map(Self::num).collect(),
+            _ => fail("expected a list of numbers"),
+        }
+    }
+
+    /// `a` if it has at least `n` parameters.
+    fn at_least<'p>(a: &'p [Param], n: usize, what: &str) -> Result<&'p [Param], ImportError> {
+        if a.len() < n {
+            return Err(ImportError(format!("a {what} with too few parameters")));
+        }
+        Ok(a)
+    }
+
+    /// Knots from STEP's distinct values and multiplicities.
+    fn knots(mults: &Param, values: &Param) -> Result<Vec<f64>, ImportError> {
+        let (m, v) = (Self::numbers(mults)?, Self::numbers(values)?);
+        if m.len() != v.len() {
+            return fail("knot multiplicities and values differ in number");
+        }
+        let mut out = Vec::new();
+        for (count, value) in m.iter().zip(&v) {
+            for _ in 0..(*count as usize) {
+                out.push(*value);
+            }
+        }
+        Ok(out)
+    }
+
+    /// A B-spline surface, rational or not, from its record or records.
+    fn bspline_surface(&self, inst: &Instance) -> Result<Surface, ImportError> {
+        let find = |k: &str| inst.iter().find(|(n, _)| n == k).map(|(_, a)| a.as_slice());
+        let (p, q, rows, mu, mv, ku, kv) = if let Some(b) = find("B_SPLINE_SURFACE") {
+            let k = find("B_SPLINE_SURFACE_WITH_KNOTS")
+                .ok_or_else(|| ImportError(String::from("a B-spline surface without knots")))?;
+            let (b, k) = (
+                Self::at_least(b, 3, "B-spline surface")?,
+                Self::at_least(k, 4, "B-spline surface")?,
+            );
+            (&b[0], &b[1], &b[2], &k[0], &k[1], &k[2], &k[3])
+        } else {
+            let a = find("B_SPLINE_SURFACE_WITH_KNOTS")
+                .ok_or_else(|| ImportError(String::from("not a B-spline surface")))?;
+            let a = Self::at_least(a, 12, "B-spline surface")?;
+            (&a[1], &a[2], &a[3], &a[8], &a[9], &a[10], &a[11])
+        };
+        let Param::List(rows) = rows else {
+            return fail("a B-spline surface's control points");
+        };
+        let mut points = Vec::new();
+        let mut count_v = 0;
+        for row in rows {
+            let Param::List(cells) = row else {
+                return fail("a B-spline surface's control points");
+            };
+            count_v = cells.len();
+            for c in cells {
+                points.push(self.point(c)?);
+            }
+        }
+        let weights = match find("RATIONAL_B_SPLINE_SURFACE") {
+            Some(w) => match &w[0] {
+                Param::List(rows) => rows
+                    .iter()
+                    .map(Self::numbers)
+                    .collect::<Result<Vec<_>, _>>()?
+                    .concat(),
+                _ => return fail("a rational surface's weights"),
+            },
+            None => vec![1.0; points.len()],
+        };
+        let surface = mogambo_geometry::NurbsSurface::new(
+            &self.tol,
+            Self::num(p)? as usize,
+            Self::num(q)? as usize,
+            Self::knots(mu, ku)?,
+            Self::knots(mv, kv)?,
+            rows.len(),
+            count_v,
+            points,
+            weights,
+        )
+        .map_err(|e| ImportError(e.to_string()))?;
+        Ok(Surface::nurbs(surface))
+    }
+
+    /// A B-spline curve, rational or not, from its record or records.
+    fn bspline_curve(&self, inst: &Instance) -> Result<Curve, ImportError> {
+        let find = |k: &str| inst.iter().find(|(n, _)| n == k).map(|(_, a)| a.as_slice());
+        let (p, poles, m, k) = if let Some(b) = find("B_SPLINE_CURVE") {
+            let kn = find("B_SPLINE_CURVE_WITH_KNOTS")
+                .ok_or_else(|| ImportError(String::from("a B-spline curve without knots")))?;
+            let (b, kn) = (
+                Self::at_least(b, 2, "B-spline curve")?,
+                Self::at_least(kn, 2, "B-spline curve")?,
+            );
+            (&b[0], &b[1], &kn[0], &kn[1])
+        } else {
+            let a = find("B_SPLINE_CURVE_WITH_KNOTS")
+                .ok_or_else(|| ImportError(String::from("not a B-spline curve")))?;
+            let a = Self::at_least(a, 8, "B-spline curve")?;
+            (&a[1], &a[2], &a[6], &a[7])
+        };
+        let points: Vec<Point3> = refs(poles)
+            .into_iter()
+            .map(|q| self.point(q))
+            .collect::<Result<_, _>>()?;
+        let weights = match find("RATIONAL_B_SPLINE_CURVE") {
+            Some(w) => Self::numbers(&w[0])?,
+            None => vec![1.0; points.len()],
+        };
+        let curve = mogambo_geometry::NurbsCurve::new(
+            &self.tol,
+            Self::num(p)? as usize,
+            Self::knots(m, k)?,
+            points,
+            weights,
+        )
+        .map_err(|e| ImportError(e.to_string()))?;
+        Ok(Curve::Nurbs(std::sync::Arc::new(curve)))
+    }
+
     fn expect(&self, r: &Param, kinds: &[&str]) -> Result<&[Param], ImportError> {
         let (name, args) = self.get(r)?;
         if kinds.contains(&name) {
@@ -336,6 +470,10 @@ impl Reader {
     }
 
     fn surface(&self, r: &Param) -> Result<Surface, ImportError> {
+        let inst = self.records(r)?;
+        if inst.iter().any(|(n, _)| n == "B_SPLINE_SURFACE_WITH_KNOTS") {
+            return self.bspline_surface(inst);
+        }
         let (name, a) = self.get(r)?;
         let t = &self.tol;
         let made = match name {
@@ -356,16 +494,19 @@ impl Reader {
             ),
             other => {
                 return fail(format!(
-                    "{other} surfaces are not read yet; Mogambo reads planes, cylinders, cones, spheres and tori"
+                    "{other} surfaces are not read yet; Mogambo reads planes, cylinders, cones, spheres, tori and B-spline surfaces"
                 ));
             }
         };
         made.map_err(|e| ImportError(e.to_string()))
     }
 
-    /// An analytic curve, or `None` for a B-spline, which is read once its
-    /// faces are known.
-    fn curve(&self, r: &Param) -> Result<Option<Curve>, ImportError> {
+    /// A curve: analytic, or a B-spline read as NURBS.
+    fn curve(&self, r: &Param) -> Result<Curve, ImportError> {
+        let inst = self.records(r)?;
+        if inst.iter().any(|(n, _)| n == "B_SPLINE_CURVE_WITH_KNOTS") {
+            return self.bspline_curve(inst);
+        }
         let (name, a) = self.get(r)?;
         let t = &self.tol;
         let made = match name {
@@ -387,79 +528,14 @@ impl Reader {
                     Curve::ellipse(t, g, a2, a1)
                 }
             }
-            "B_SPLINE_CURVE_WITH_KNOTS" => return Ok(None),
             "SURFACE_CURVE" | "SEAM_CURVE" => return self.curve(&a[1]),
             other => {
                 return fail(format!(
-                    "{other} edges are not read yet; Mogambo reads lines, circles and ellipses"
+                    "{other} edges are not read yet; Mogambo reads lines, circles, ellipses and B-spline curves"
                 ));
             }
         };
-        made.map(Some).map_err(|e| ImportError(e.to_string()))
-    }
-
-    /// A B-spline Mogambo wrote for a traced intersection: cubic Bézier
-    /// pieces whose inner control points sit a third of the chord along
-    /// the tangents. Read back as the same traced curve on `surfaces`.
-    fn traced(&self, r: &Param, surfaces: [Surface; 2]) -> Result<Curve, ImportError> {
-        let (name, a) = self.get(r)?;
-        let r = if name == "SURFACE_CURVE" || name == "SEAM_CURVE" {
-            &a[1]
-        } else {
-            r
-        };
-        let a = self.expect(r, &["B_SPLINE_CURVE_WITH_KNOTS"])?;
-        let refuse = || {
-            ImportError(String::from(
-                "B-spline edges are read only when Mogambo wrote them, until it has NURBS",
-            ))
-        };
-        if Self::num(&a[1])? != 3.0 {
-            return Err(refuse());
-        }
-        let Param::List(poles) = &a[2] else {
-            return Err(refuse());
-        };
-        let poles: Vec<Point3> = poles
-            .iter()
-            .map(|p| self.point(p))
-            .collect::<Result<_, _>>()?;
-        if poles.len() < 4 || !(poles.len() - 1).is_multiple_of(3) {
-            return Err(refuse());
-        }
-        let n = (poles.len() - 1) / 3;
-        let mut points = Vec::with_capacity(n + 1);
-        let mut tangents = Vec::with_capacity(n + 1);
-        for k in 0..n {
-            let (b0, b1, b2, b3) = (
-                poles[3 * k],
-                poles[3 * k + 1],
-                poles[3 * k + 2],
-                poles[3 * k + 3],
-            );
-            let h = b0.distance(b3);
-            // The inner points must be about a third of the chord along the
-            // tangents, as Mogambo writes them: exactly for whole pieces,
-            // and to the second order for the pieces cut at an edge's ends.
-            if ((b1 - b0).norm() * 3.0 - h).abs() > 1e-2 * h
-                || ((b3 - b2).norm() * 3.0 - h).abs() > 1e-2 * h
-            {
-                return Err(refuse());
-            }
-            points.push(b0);
-            tangents.push(b1 - b0);
-            if k + 1 == n {
-                points.push(b3);
-                tangents.push(b3 - b2);
-            }
-        }
-        let closed = points[0].distance(points[n]) <= self.tol.resolution();
-        if closed {
-            points.pop();
-            tangents.pop();
-        }
-        Curve::intersection(&self.tol, surfaces, points, tangents, closed)
-            .map_err(|e| ImportError(e.to_string()))
+        made.map_err(|e| ImportError(e.to_string()))
     }
 }
 
@@ -587,37 +663,8 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
     let mut vertices: BTreeMap<u64, VertexId> = BTreeMap::new();
     // Each edge, and whether it runs against its curve in the file.
     let mut edges: BTreeMap<u64, (EdgeId, bool)> = BTreeMap::new();
-    // The surfaces of the faces each edge bounds, for traced curves.
-    let mut edge_faces: BTreeMap<u64, Vec<Surface>> = BTreeMap::new();
     let mut shell_faces = Vec::new();
     let mut counter = 0usize;
-
-    // First pass: which surfaces meet at each edge.
-    for shell in &shells {
-        let s = r.expect(shell, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
-        for face in refs(&s[1]) {
-            let f = r.expect(face, &["ADVANCED_FACE"])?;
-            let surface = r.surface(&f[2])?;
-            for bound in refs(&f[1]) {
-                let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
-                let (lk, la) = r.get(&bd[1])?;
-                // A loop of one vertex marks a pole, which in Mogambo is
-                // simply where the seam ends.
-                if lk == "VERTEX_LOOP" {
-                    continue;
-                }
-                if lk != "EDGE_LOOP" {
-                    return fail(format!("{lk} face bounds are not read yet"));
-                }
-                for oe in refs(&la[1]) {
-                    let o = r.expect(oe, &["ORIENTED_EDGE"])?;
-                    if let Param::Ref(e) = &o[3] {
-                        edge_faces.entry(*e).or_default().push(surface);
-                    }
-                }
-            }
-        }
-    }
 
     for shell in &shells {
         let s = r.expect(shell, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
@@ -641,6 +688,9 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
                 if lk == "VERTEX_LOOP" {
                     continue;
                 }
+                if lk != "EDGE_LOOP" {
+                    return fail(format!("{lk} face bounds are not read yet"));
+                }
                 let mut uses = Vec::new();
                 for oe in refs(&la[1]) {
                     let o = r.expect(oe, &["ORIENTED_EDGE"])?;
@@ -654,7 +704,6 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
                                 r,
                                 &mut b,
                                 &o[3],
-                                &edge_faces,
                                 &mut vertices,
                                 &mut used,
                                 feature,
@@ -691,16 +740,12 @@ fn edge_curve(
     r: &Reader,
     b: &mut BodyBuilder,
     edge: &Param,
-    edge_faces: &BTreeMap<u64, Vec<Surface>>,
     vertices: &mut BTreeMap<u64, VertexId>,
     used: &mut std::collections::BTreeSet<String>,
     feature: &str,
     counter: &mut usize,
 ) -> Result<(EdgeId, bool), ImportError> {
     let a = r.expect(edge, &["EDGE_CURVE"])?;
-    let Param::Ref(edge_n) = edge else {
-        unreachable!("checked by expect")
-    };
     let mut vertex = |b: &mut BodyBuilder,
                       p: &Param,
                       counter: &mut usize|
@@ -721,16 +766,7 @@ fn edge_curve(
     };
     let (v1, p1) = vertex(b, &a[1], counter)?;
     let (v2, p2) = vertex(b, &a[2], counter)?;
-    let curve = match r.curve(&a[3])? {
-        Some(c) => c,
-        None => {
-            let surfaces = edge_faces
-                .get(edge_n)
-                .filter(|s| s.len() >= 2)
-                .ok_or_else(|| ImportError(String::from("a B-spline edge without two faces")))?;
-            r.traced(&a[3], [surfaces[0], surfaces[1]])?
-        }
-    };
+    let curve = r.curve(&a[3])?;
     // The file's edge runs v1 to v2; with same_sense false it runs against
     // the curve, and is kept here as v2 to v1 along the curve.
     let reversed = !flag(&a[4]);

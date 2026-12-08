@@ -93,6 +93,13 @@ moves the profile along a chain of lines and arcs in another sketch,
 tangent where they meet, with the profile square to the path at its start.
 `operation` and `body` work as for extrusions.
 
+`{"op": "feature.loft", "id": "duct", "sketch": "inlet", "to": "outlet"}`
+makes a solid between the profile of one sketch and the profile of another
+in a different plane. Each profile is one loop of lines and arcs with as
+many curves as the other; the `k`-th curve of each, counted from where its
+loop starts, are joined by an exact ruled surface. A circle counts as two
+half circles. `operation` and `body` work as for extrusions.
+
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the
 `open` cap (`end`, `start` or `none`) removed; the profile is offset inward

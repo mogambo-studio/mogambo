@@ -96,9 +96,16 @@ impl Domain {
             }
             Surface::Sphere(s) => (s.radius(), s.radius()),
             Surface::Torus(t) => (t.major_radius() + t.minor_radius(), t.minor_radius()),
+            Surface::Nurbs(n) => {
+                // Scaled by how fast the surface moves in the middle of its
+                // domain, so drawn distances are near true ones.
+                let ((u0, u1), (v0, v1)) = n.domain();
+                let d = n.derivatives(0.5 * (u0 + u1), 0.5 * (v0 + v1));
+                (d.du.norm().max(res), d.dv.norm().max(res))
+            }
         };
         let mut d = Self {
-            surface: *surface,
+            surface: surface.clone(),
             su,
             sv,
             u_ref: 0.0,
@@ -177,7 +184,9 @@ impl Domain {
                         sweep: (u.t1 - u.t0) * turn * dir,
                     });
                 }
-                Curve::Ellipse(_) | Curve::Intersection(_) => segs.push(self.piece(u, None)?),
+                Curve::Ellipse(_) | Curve::Intersection(_) | Curve::Nurbs(_) => {
+                    segs.push(self.piece(u, None)?);
+                }
             }
         }
         Some(segs)
@@ -261,6 +270,25 @@ impl Domain {
         };
         let ts: Vec<f64> = match u.curve {
             Curve::Line(_) => vec![ta, tb],
+            Curve::Nurbs(n) => {
+                // Several samples in every knot span.
+                let mut breaks = u.curve.breaks(ta, tb);
+                if ta > tb {
+                    breaks.reverse();
+                }
+                let mut cuts = vec![ta];
+                cuts.extend(breaks);
+                cuts.push(tb);
+                let per = 4 * n.degree();
+                let mut ts = Vec::with_capacity(per * cuts.len());
+                for w in cuts.windows(2) {
+                    for k in 0..per {
+                        ts.push(w[0] + (w[1] - w[0]) * k as f64 / per as f64);
+                    }
+                }
+                ts.push(tb);
+                ts
+            }
             Curve::Intersection(_) => {
                 // Every point where the cubics meet, and one between each.
                 let mut breaks = u.curve.breaks(ta, tb);

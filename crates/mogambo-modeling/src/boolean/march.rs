@@ -94,7 +94,10 @@ pub(crate) fn intersect(
         if t.points.len() < 2 {
             continue;
         }
-        curves.push(Curve::intersection(tol, [*a, *b], t.points, t.tangents, t.closed).ok()?);
+        curves.push(
+            Curve::intersection(tol, [a.clone(), b.clone()], t.points, t.tangents, t.closed)
+                .ok()?,
+        );
     }
     Some(curves)
 }
@@ -104,6 +107,14 @@ pub(crate) fn intersect(
 fn distance_and_gradient(p: Point3, s: &Surface) -> Option<(f64, Vec3)> {
     let d = signed_distance(p, s);
     let g = match s {
+        Surface::Nurbs(n) => {
+            let (u, v) = n.closest_parameters(p);
+            let g = n.normal(u, v);
+            if g.norm() == 0.0 {
+                return None;
+            }
+            g
+        }
         Surface::Plane(pl) => pl.frame().z(),
         Surface::Cylinder(c) => {
             let [x, y, _] = c.frame().to_local(p);
@@ -311,10 +322,44 @@ impl Tracer<'_> {
                     h = (dist / 2.0).min(h);
                 }
             }
-            if h < self.hmin {
+            let guess = p + dir * h;
+            let at_edge = beyond_domain(guess, self.a) || beyond_domain(guess, self.b);
+            if h < self.hmin && !at_edge {
                 return None;
             }
-            let guess = p + dir * h;
+            // A freeform face lies inside its surface's parameter domain:
+            // a curve reaching the domain's edge has left every face on it.
+            // The step is shortened until the curve ends within the
+            // resolution of the edge, where the face's corner can be.
+            if at_edge {
+                // Where the curve meets the edge: bisect along the step,
+                // returning each trial to both surfaces.
+                let (mut lo, mut hi) = (0.0, h);
+                let mut end = None;
+                for _ in 0..60 {
+                    let mid = 0.5 * (lo + hi);
+                    match project(p + dir * mid, self.a, self.b, self.res) {
+                        Some(q) if !beyond_domain(q, self.a) && !beyond_domain(q, self.b) => {
+                            lo = mid;
+                            end = Some(q);
+                        }
+                        _ => hi = mid,
+                    }
+                }
+                if let Some(q) = end
+                    && let Some(tq) = tangent(q, self.a, self.b)
+                {
+                    let k = points.len();
+                    if q.distance(p) > self.res {
+                        points.push(q);
+                        tangents.push(tq);
+                    } else if k >= 2 && q.distance(points[k - 2]) > self.res {
+                        points[k - 1] = q;
+                        tangents[k - 1] = tq;
+                    }
+                }
+                return Some((points, tangents, false));
+            }
             let step = project(guess, self.a, self.b, self.res).and_then(|q| {
                 let tq = tangent(q, self.a, self.b)?;
                 let dq = tq * sign;
@@ -347,6 +392,25 @@ impl Tracer<'_> {
                 }
             }
         }
+    }
+}
+
+/// True if `p` projects onto the edge of a NURBS surface's domain, so lies
+/// beyond the surface rather than over it.
+fn beyond_domain(p: Point3, s: &Surface) -> bool {
+    let Surface::Nurbs(n) = s else { return false };
+    let (u, v) = n.closest_parameters(p);
+    let ((u0, u1), (v0, v1)) = n.domain();
+    let edge = |t: f64, lo: f64, hi: f64| t <= lo + 1e-9 * (hi - lo) || t >= hi - 1e-9 * (hi - lo);
+    if !(edge(u, u0, u1) || edge(v, v0, v1)) {
+        return false;
+    }
+    // On the edge: beyond it only if not on the surface itself.
+    n.point(u, v).distance(p) > 0.0 && signed_distance(p, s).abs() > 0.0 && {
+        let d = n.derivatives(u, v);
+        let r = p - d.point;
+        // Moving off the edge, not off the surface's face.
+        r.dot(d.du).abs() + r.dot(d.dv).abs() > 1e-9 * r.norm()
     }
 }
 
@@ -396,6 +460,10 @@ fn parameter_box(s: &Surface, region: Region) -> Option<([f64; 2], [f64; 2])> {
         }
         Surface::Sphere(_) => Some(([0.0, TAU], [-half, half])),
         Surface::Torus(_) => Some(([0.0, TAU], [0.0, TAU])),
+        Surface::Nurbs(n) => {
+            let ((u0, u1), (v0, v1)) = n.domain();
+            Some(([u0, u1], [v0, v1]))
+        }
     }
 }
 
@@ -415,6 +483,7 @@ fn speeds(s: &Surface, v0: f64, v1: f64) -> (f64, f64) {
         }
         Surface::Sphere(sp) => (sp.radius(), sp.radius()),
         Surface::Torus(t) => (t.major_radius() + t.minor_radius(), t.minor_radius()),
+        Surface::Nurbs(n) => n.speed_bounds(),
     }
 }
 

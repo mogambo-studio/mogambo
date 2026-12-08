@@ -99,6 +99,8 @@ pub enum Curve {
     Ellipse(Ellipse),
     /// Where two surfaces meet, when that has no closed form.
     Intersection(Arc<Intersection>),
+    /// A NURBS curve, for shapes no analytic curve describes (record 0017).
+    Nurbs(Arc<crate::NurbsCurve>),
 }
 
 impl Curve {
@@ -158,6 +160,8 @@ impl Curve {
             Self::Line(_) => None,
             Self::Circle(_) | Self::Ellipse(_) => Some(TAU),
             Self::Intersection(i) => i.is_closed().then(|| i.length()),
+            // Closed NURBS curves are read as open ones from their start.
+            Self::Nurbs(_) => None,
         }
     }
 
@@ -168,6 +172,17 @@ impl Curve {
     pub fn breaks(&self, t0: f64, t1: f64) -> Vec<f64> {
         match self {
             Self::Intersection(i) => i.breaks(t0, t1),
+            Self::Nurbs(n) => n
+                .knots()
+                .iter()
+                .copied()
+                .filter(|&k| k > t0.min(t1) && k < t0.max(t1))
+                .fold(Vec::new(), |mut v, k| {
+                    if v.last() != Some(&k) {
+                        v.push(k);
+                    }
+                    v
+                }),
             _ => Vec::new(),
         }
     }
@@ -206,6 +221,7 @@ impl Curve {
                 }
             }
             Self::Intersection(i) => i.derivatives(t),
+            Self::Nurbs(n) => n.derivatives(t),
         }
     }
 
@@ -226,6 +242,7 @@ impl Curve {
                 ellipse_closest_parameter(e.major, e.minor, a, b)
             }
             Self::Intersection(i) => i.closest_parameter(p),
+            Self::Nurbs(n) => n.closest_parameter(p),
         }
     }
 
@@ -246,6 +263,7 @@ impl Curve {
                 ..*e
             }),
             Self::Intersection(i) => Self::Intersection(Arc::new(i.transformed(t))),
+            Self::Nurbs(n) => Self::Nurbs(Arc::new(n.transformed(t))),
         }
     }
 }

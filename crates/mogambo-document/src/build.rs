@@ -847,6 +847,7 @@ impl Builder {
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
             "sweep" => &["sketch", "path", "operation", "body"],
+            "loft" => &["sketch", "to", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
@@ -973,6 +974,19 @@ impl Builder {
                 id: f.id.clone(),
                 sketch,
                 path,
+                operation,
+                body,
+            }
+        } else if f.op == "loft" {
+            let to = match args.get("to") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`to` must be a sketch's name")),
+                None => return Err(invalid(pos, "`loft` needs `to = ...`")),
+            };
+            Command::FeatureLoft {
+                id: f.id.clone(),
+                sketch,
+                to,
                 operation,
                 body,
             }

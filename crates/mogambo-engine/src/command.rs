@@ -150,6 +150,25 @@ pub enum Command {
         body: Option<String>,
     },
 
+    /// Lofts a solid between the profile of one sketch and the profile of
+    /// another, in a different plane. Each profile is one loop of lines and
+    /// arcs, with as many curves as the other; curve `k` of one is joined
+    /// to curve `k` of the other, counting from where each loop starts, by
+    /// an exact ruled surface (record 0017).
+    FeatureLoft {
+        /// Identifier for the feature, and for the body it makes when
+        /// `operation` is `new`.
+        id: String,
+        /// The sketch holding the first profile.
+        sketch: String,
+        /// The sketch holding the second profile.
+        to: String,
+        /// What to do with the lofted solid. Defaults to `new`.
+        operation: Operation,
+        /// The body to join to, cut from or intersect with.
+        body: Option<String>,
+    },
+
     /// Repeats an earlier feature that joins, cuts or intersects a body,
     /// reflected in a plane: its profile is mirrored and swept again, so
     /// every surface keeps its kind. Rebuilds with the feature it

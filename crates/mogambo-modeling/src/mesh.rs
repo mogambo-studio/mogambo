@@ -157,7 +157,7 @@ pub fn tessellate_parts(body: &Body, options: &MeshOptions) -> Result<MeshParts,
                 let r = el.minor_radius() * el.minor_radius() / el.major_radius();
                 uniform(segments(t1 - t0, r, options))
             }
-            mogambo_geometry::Curve::Intersection(_) => {
+            mogambo_geometry::Curve::Intersection(_) | mogambo_geometry::Curve::Nurbs(_) => {
                 intersection_samples(curve, t0, t1, options)
             }
         };
@@ -281,6 +281,42 @@ fn face_triangles(
             let outer = t.major_radius() + t.minor_radius();
             (outer, t.minor_radius(), Some((outer, t.minor_radius())))
         }
+        Surface::Nurbs(n) => {
+            // The fastest the surface moves, so that drawn distances are
+            // never shorter than true ones, and the tightest bend, which
+            // sets how finely to sample: both over a grid of points.
+            let ((u0, u1), (v0, v1)) = n.domain();
+            let (mut su, mut sv, mut bend): (f64, f64, f64) = (0.0, 0.0, 0.0);
+            for i in 0..=8 {
+                for j in 0..=8 {
+                    let d = n.derivatives(
+                        u0 + (u1 - u0) * f64::from(i) / 8.0,
+                        v0 + (v1 - v0) * f64::from(j) / 8.0,
+                    );
+                    let normal =
+                        d.du.cross(d.dv)
+                            .normalized()
+                            .unwrap_or(mogambo_math::Vec3::ZERO);
+                    let (lu, lv) = (d.du.norm(), d.dv.norm());
+                    su = su.max(lu);
+                    sv = sv.max(lv);
+                    if lu > 0.0 && lv > 0.0 {
+                        bend = bend
+                            .max(normal.dot(d.duu).abs() / (lu * lu))
+                            .max(normal.dot(d.dvv).abs() / (lv * lv))
+                            .max(normal.dot(d.duv).abs() / (lu * lv));
+                    }
+                }
+            }
+            let size = su.max(sv) * (u1 - u0).max(v1 - v0);
+            let r = if bend > 0.0 {
+                (1.0 / bend).min(size)
+            } else {
+                size
+            }
+            .max(1e-9);
+            (su.max(1e-9), sv.max(1e-9), Some((-r, -r)))
+        }
     };
     // Cylinders and cones curve only around their axis. A face bounded by
     // generators and circles across the axis is meshed well from its
@@ -294,7 +330,9 @@ fn face_triangles(
             k.frame().z().cross(axis.z()).norm() > 1e-9
                 || scalar::sqrt(x * x + y * y) > res_of(body)
         }
-        mogambo_geometry::Curve::Ellipse(_) | mogambo_geometry::Curve::Intersection(_) => true,
+        mogambo_geometry::Curve::Ellipse(_)
+        | mogambo_geometry::Curve::Intersection(_)
+        | mogambo_geometry::Curve::Nurbs(_) => true,
     };
     let curves = || {
         face.loops()
@@ -542,14 +580,22 @@ fn face_triangles(
             chord: options.chord / 2.0,
             ..*options
         };
-        let step_u = TAU / segments(TAU, ru, &fine) as f64;
-        let gx = step_u * su;
-        // A radius of zero across means the surface is straight that way:
-        // square cells are enough.
-        let gy = if rv > 0.0 {
-            TAU / segments(TAU, rv, &fine) as f64 * sv
+        // A negative radius marks a freeform surface: its cells are spaced
+        // in true length for that radius of bend, both ways.
+        let (gx, gy) = if ru < 0.0 {
+            let h = TAU / segments(TAU, -ru, &fine) as f64 * -ru;
+            (h, h)
         } else {
-            gx
+            let step_u = TAU / segments(TAU, ru, &fine) as f64;
+            let gx = step_u * su;
+            // A radius of zero across means the surface is straight that
+            // way: square cells are enough.
+            let gy = if rv > 0.0 {
+                TAU / segments(TAU, rv, &fine) as f64 * sv
+            } else {
+                gx
+            };
+            (gx, gy)
         };
         let margin = 0.3 * gx.min(gy);
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);

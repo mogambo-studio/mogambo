@@ -1,0 +1,48 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "inlet", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "inlet",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "rim", "center": "o", "radius": 20}
+     ]},
+    {"op": "sketch.create", "id": "outlet",
+     "plane": {"origin": [0, 0, 30], "normal": [0, 0, 1], "x_axis": [1, 0, 0]}},
+    {"op": "sketch.add", "sketch": "outlet",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "rim", "center": "o", "radius": 10}
+     ]},
+    {"op": "feature.loft", "id": "nozzle", "sketch": "inlet", "to": "outlet"},
+    {"op": "measure.mass", "body": "nozzle"},
+
+    {"op": "sketch.create", "id": "flange", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "flange",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [-30, -30]},
+       {"kind": "point", "id": "b", "at": [30, -30]},
+       {"kind": "point", "id": "c", "at": [30, 30]},
+       {"kind": "point", "id": "d", "at": [-30, 30]},
+       {"kind": "line", "id": "front", "from": "a", "to": "b"},
+       {"kind": "line", "id": "right", "from": "b", "to": "c"},
+       {"kind": "line", "id": "back", "from": "c", "to": "d"},
+       {"kind": "line", "id": "left", "from": "d", "to": "a"}
+     ]},
+    {"op": "feature.extrude", "id": "plate", "sketch": "flange", "distance": 5,
+     "operation": "join", "body": "nozzle"},
+
+    {"op": "sketch.create", "id": "hole", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "hole",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "bore", "center": "o", "radius": 6}
+     ]},
+    {"op": "feature.extrude", "id": "bore", "sketch": "hole", "distance": 30,
+     "operation": "cut", "body": "nozzle"},
+    {"op": "measure.mass", "body": "nozzle"},
+    {"op": "export.step", "bodies": ["nozzle"], "file": "nozzle.step"},
+    {"op": "export.stl", "bodies": ["nozzle"], "file": "nozzle.stl"}
+  ]
+}

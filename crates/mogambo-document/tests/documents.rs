@@ -388,6 +388,54 @@ expect volume(pipe) = {}
 }
 
 #[test]
+fn a_lofted_transition_with_a_bore() {
+    let pi = core::f64::consts::PI;
+    let frustum = pi * 30.0 / 3.0 * (400.0 + 200.0 + 100.0);
+    let text = format!(
+        "{HEAD}sketch inlet on xy {{
+  point o at (0, 0)
+  circle rim centre o radius 20
+}}
+
+sketch outlet on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point o at (0, 0)
+  circle rim centre o radius 10
+}}
+
+loft nozzle {{
+  sketch = inlet
+  to = outlet
+}}
+
+sketch hole on xy {{
+  point o at (0, 0)
+  circle bore centre o radius 4
+}}
+
+extrude bore {{
+  sketch = hole
+  distance = 30
+  operation = cut
+  body = nozzle
+}}
+
+expect volume(nozzle) = {}
+",
+        frustum - pi * 16.0 * 30.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // Profiles with different numbers of curves are refused with a reason.
+    let square = text.replace(
+        "  point o at (0, 0)\n  circle rim centre o radius 10",
+        "  point a at (-5, -5)\n  point b at (5, -5)\n  point c at (5, 5)\n  line ab from a to b\n  line bc from b to c\n  line ca from c to a",
+    );
+    let e = build(&square).error.unwrap();
+    assert!(e.message.contains("as many curves"), "{}", e.message);
+}
+
+#[test]
 fn shells_hollow_boxes_and_cups() {
     let pi = core::f64::consts::PI;
     let boxed = format!(

@@ -5,7 +5,7 @@
 use mogambo_exchange::step::to_step;
 use mogambo_exchange::step_read::from_step;
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3};
-use mogambo_modeling::{BooleanOp, boolean, extrude, mass_properties, revolve};
+use mogambo_modeling::{BooleanOp, boolean, extrude, loft, mass_properties, revolve};
 use mogambo_sketch::Sketch;
 use mogambo_topology::Body;
 
@@ -45,6 +45,57 @@ fn round_trip(b: &Body) {
         v
     };
     assert_eq!(names(b), names(&back[0]));
+}
+
+#[test]
+fn lofted_nurbs_faces_read_back() {
+    let at = |z: f64| Frame3::new(Point3::new(0.0, 0.0, z), Vec3::Z, Vec3::X).unwrap();
+    let mut circle = Sketch::new(Tolerance::default());
+    circle.add_point("o", 0.0, 0.0).unwrap();
+    circle.add_circle("c", "o", 10.0).unwrap();
+    let mut square = Sketch::new(Tolerance::default());
+    for (n, x, y) in [
+        ("a", -6.0, -6.0),
+        ("b", 6.0, -6.0),
+        ("c", 6.0, 6.0),
+        ("d", -6.0, 6.0),
+    ] {
+        square.add_point(n, x, y).unwrap();
+    }
+    for (n, p, q) in [
+        ("ab", "a", "b"),
+        ("bc", "b", "c"),
+        ("cd", "c", "d"),
+        ("da", "d", "a"),
+    ] {
+        square.add_line(n, p, q).unwrap();
+    }
+    let mut small = Sketch::new(Tolerance::default());
+    small.add_point("o", 0.0, 0.0).unwrap();
+    small.add_circle("c", "o", 4.0).unwrap();
+    // Rational faces between circles, and polynomial ones between squares.
+    round_trip(
+        &loft(
+            "cone",
+            ("bottom", &circle, at(0.0)),
+            ("top", &small, at(15.0)),
+        )
+        .unwrap(),
+    );
+    let twisted = Frame3::new(
+        Point3::new(0.0, 0.0, 20.0),
+        Vec3::Z,
+        Vec3::new(1.0, 1.0, 0.0),
+    )
+    .unwrap();
+    round_trip(
+        &loft(
+            "duct",
+            ("bottom", &square, at(0.0)),
+            ("top", &square, twisted),
+        )
+        .unwrap(),
+    );
 }
 
 #[test]
@@ -131,5 +182,5 @@ fn unreadable_files_say_why() {
         1,
     );
     let e = from_step(&spline, "x", &tol).unwrap_err();
-    assert!(e.0.contains("not read yet"), "{e}");
+    assert!(e.0.contains("too few parameters"), "{e}");
 }

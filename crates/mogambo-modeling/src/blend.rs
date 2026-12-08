@@ -98,7 +98,7 @@ fn sides(body: &Body, e: EdgeId, at: f64) -> Option<Sides> {
     for (k, &c) in coedges.iter().enumerate() {
         let coedge = body.coedge(c);
         let face = body.face(body.loop_(coedge.owner()).face());
-        let surface = *body.surface(face.surface());
+        let surface = body.surface(face.surface()).clone();
         let (u, v) = surface.closest_parameters(d.point);
         let n = surface.normal(u, v);
         let n = if face.sense() == Sense::Same { n } else { -n };
@@ -115,7 +115,7 @@ fn sides(body: &Body, e: EdgeId, at: f64) -> Option<Sides> {
     Some(Sides {
         into,
         normal,
-        surfaces: [surfaces[0], surfaces[1]],
+        surfaces: [surfaces[0].clone(), surfaces[1].clone()],
     })
 }
 

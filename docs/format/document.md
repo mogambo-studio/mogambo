@@ -150,6 +150,13 @@ sweep <name> {
   body = <body>
 }
 
+loft <name> {
+  sketch = <sketch>                            # the first profile
+  to = <sketch>                                # the second, in another plane
+  operation = ...                              # as for extrude
+  body = <body>
+}
+
 shell <name> {
   feature = <extrusion>                        # one that made a body
   thickness = <length>
@@ -210,6 +217,13 @@ A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.
 Lines and arcs keep the result exact: planes, cylinders, cones, spheres and
 tori.
+
+A loft makes a solid between two profiles in different planes. Each is one
+loop of lines and arcs with as many curves as the other (a circle counts as
+two half circles), and matching curves are joined by exact ruled surfaces,
+starting from the corners that lie nearest each other. Its caps are
+`start(<loft>)` and `end(<loft>)`, and `side(<loft>, <curve>)` is the face
+from a curve of the first profile.
 
 A shell hollows the body an extrusion made, leaving walls of the given
 thickness and one cap open, or none. Its profile is offset inward exactly,

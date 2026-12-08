@@ -21,8 +21,8 @@ use crate::{CurveDerivatives, GeometryError, SurfaceDerivatives, check_point};
 /// Checks a knot vector for `count` control points of `degree`.
 fn check_knots(degree: usize, count: usize, knots: &[f64]) -> Result<(), GeometryError> {
     let bad = |why: &'static str| Err(GeometryError::BadNurbs(why));
-    if degree == 0 {
-        return bad("degree must be at least one");
+    if degree == 0 || degree > MAX_DEGREE {
+        return bad("degree must be from one to eight");
     }
     if count < degree + 1 {
         return bad("needs at least degree + 1 control points");
@@ -95,13 +95,36 @@ fn span(degree: usize, knots: &[f64], t: f64) -> usize {
     lo
 }
 
+/// For `t` on the knot that starts span `i`, the non-empty span before it,
+/// which `t` also borders.
+fn span_before(degree: usize, knots: &[f64], i: usize, t: f64) -> Option<usize> {
+    if t != knots[i] {
+        return None;
+    }
+    let mut j = i;
+    while j > degree {
+        j -= 1;
+        if knots[j] < knots[j + 1] {
+            return Some(j);
+        }
+    }
+    None
+}
+
+/// The highest degree handled. Every common use is degree 3 or below.
+pub const MAX_DEGREE: usize = 8;
+
+/// Basis values and derivatives: `[k][j]` is the `k`-th derivative of the
+/// `j`-th non-zero basis function, for `k` up to two.
+type Basis = [[f64; MAX_DEGREE + 1]; 3];
+
 /// The non-zero basis functions at `t` in span `i` and their first `d`
-/// derivatives: `out[k][j]` is the `k`-th derivative of `N(i - degree + j)`.
-fn basis(degree: usize, knots: &[f64], i: usize, t: f64, d: usize) -> Vec<Vec<f64>> {
+/// derivatives (Piegl and Tiller, A2.3), on the stack.
+fn basis(degree: usize, knots: &[f64], i: usize, t: f64, d: usize) -> Basis {
     let p = degree;
-    let mut ndu = vec![vec![0.0; p + 1]; p + 1];
-    let mut left = vec![0.0; p + 1];
-    let mut right = vec![0.0; p + 1];
+    let mut ndu = [[0.0; MAX_DEGREE + 1]; MAX_DEGREE + 1];
+    let mut left = [0.0; MAX_DEGREE + 1];
+    let mut right = [0.0; MAX_DEGREE + 1];
     ndu[0][0] = 1.0;
     for j in 1..=p {
         left[j] = t - knots[i + 1 - j];
@@ -115,11 +138,11 @@ fn basis(degree: usize, knots: &[f64], i: usize, t: f64, d: usize) -> Vec<Vec<f6
         }
         ndu[j][j] = saved;
     }
-    let mut ders = vec![vec![0.0; p + 1]; d + 1];
+    let mut ders: Basis = [[0.0; MAX_DEGREE + 1]; 3];
     for j in 0..=p {
         ders[0][j] = ndu[j][p];
     }
-    let mut a = vec![vec![0.0; p + 1]; 2];
+    let mut a = [[0.0; MAX_DEGREE + 1]; 2];
     for r in 0..=p {
         let (mut s1, mut s2) = (0usize, 1usize);
         a[0][0] = 1.0;
@@ -147,7 +170,7 @@ fn basis(degree: usize, knots: &[f64], i: usize, t: f64, d: usize) -> Vec<Vec<f6
         }
     }
     let mut factor = p as f64;
-    for (k, row) in ders.iter_mut().enumerate().skip(1) {
+    for (k, row) in ders.iter_mut().enumerate().take(d + 1).skip(1) {
         for x in row.iter_mut() {
             *x *= factor;
         }
@@ -224,8 +247,8 @@ impl NurbsCurve {
         // Homogeneous sums: A = Σ N w P and w = Σ N w, for each derivative.
         let mut a = [Vec3::ZERO; 3];
         let mut w = [0.0; 3];
-        for (k, row) in n.iter().enumerate() {
-            for (j, &b) in row.iter().enumerate() {
+        for (k, row) in n.iter().enumerate().take(2.min(p) + 1) {
+            for (j, &b) in row.iter().enumerate().take(p + 1) {
                 let idx = i - p + j;
                 let wb = b * self.weights[idx];
                 a[k] = a[k] + self.points[idx].to_vec() * wb;
@@ -272,8 +295,8 @@ impl NurbsCurve {
             // On a knot the point borders two spans: refine in both.
             let i = span(self.degree, &self.knots, ts[k]);
             let mut t = self.refine(p, ts[k], self.knots[i].max(lo), self.knots[i + 1].min(hi));
-            if ts[k] == self.knots[i] && i > self.degree {
-                let other = self.refine(p, ts[k], self.knots[i - 1].max(lo), self.knots[i].min(hi));
+            if let Some(j) = span_before(self.degree, &self.knots, i, ts[k]) {
+                let other = self.refine(p, ts[k], self.knots[j].max(lo), self.knots[j + 1].min(hi));
                 if self.point(other).distance(p) < self.point(t).distance(p) {
                     t = other;
                 }
@@ -409,19 +432,21 @@ impl NurbsSurface {
         let (iu, iv) = (span(p, &self.knots_u, u), span(q, &self.knots_v, v));
         let nu = basis(p, &self.knots_u, iu, u, 2.min(p));
         let nv = basis(q, &self.knots_v, iv, v, 2.min(q));
-        let get = |rows: &Vec<Vec<f64>>, k: usize, j: usize| rows.get(k).map_or(0.0, |r| r[j]);
+        let (du_max, dv_max) = (2.min(p), 2.min(q));
+        let get =
+            |rows: &Basis, k: usize, max: usize, j: usize| if k <= max { rows[k][j] } else { 0.0 };
         // Homogeneous sums for each derivative order (ku, kv) up to two.
         let mut a = [[Vec3::ZERO; 3]; 3];
         let mut w = [[0.0; 3]; 3];
         for ku in 0..3 {
             for kv in 0..3 - ku {
                 for i in 0..=p {
-                    let bu = get(&nu, ku, i);
+                    let bu = get(&nu, ku, du_max, i);
                     if bu == 0.0 {
                         continue;
                     }
                     for j in 0..=q {
-                        let b = bu * get(&nv, kv, j);
+                        let b = bu * get(&nv, kv, dv_max, j);
                         if b == 0.0 {
                             continue;
                         }
@@ -531,9 +556,7 @@ impl NurbsSurface {
         let spans = |degree: usize, knots: &[f64], t: f64| {
             let i = span(degree, knots, t);
             let mut out = vec![i];
-            if t == knots[i] && i > degree {
-                out.push(i - 1);
-            }
+            out.extend(span_before(degree, knots, i, t));
             out
         };
         let mut best = (self.point(u, v).distance(p), u, v);
@@ -613,6 +636,40 @@ impl NurbsSurface {
             }
         }
         (u, v)
+    }
+
+    /// Bounds on `|∂S/∂u|` and `|∂S/∂v|` over the whole surface, from the
+    /// control net: a B-spline's derivative is a B-spline whose control
+    /// points are scaled differences of its own, so its size is at most the
+    /// largest of them; a rational surface's is larger by at most the square
+    /// of its weights' spread.
+    pub fn speed_bounds(&self) -> (f64, f64) {
+        let (wmin, wmax) = self
+            .weights
+            .iter()
+            .fold((f64::INFINITY, 0.0_f64), |(a, b), &w| (a.min(w), b.max(w)));
+        let spread = (wmax / wmin) * (wmax / wmin);
+        let (p, q) = (self.degree_u, self.degree_v);
+        let at = |i: usize, j: usize| self.points[i * self.count_v + j];
+        let mut su: f64 = 0.0;
+        for i in 0..self.count_u - 1 {
+            let gap = self.knots_u[i + p + 1] - self.knots_u[i + 1];
+            if gap > 0.0 {
+                for j in 0..self.count_v {
+                    su = su.max(at(i + 1, j).distance(at(i, j)) * p as f64 / gap);
+                }
+            }
+        }
+        let mut sv: f64 = 0.0;
+        for j in 0..self.count_v - 1 {
+            let gap = self.knots_v[j + q + 1] - self.knots_v[j + 1];
+            if gap > 0.0 {
+                for i in 0..self.count_u {
+                    sv = sv.max(at(i, j + 1).distance(at(i, j)) * q as f64 / gap);
+                }
+            }
+        }
+        (su * spread, sv * spread)
     }
 
     /// The surface moved by a rigid transform.

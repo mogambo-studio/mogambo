@@ -243,6 +243,13 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "feature.loft" => Self::FeatureLoft {
+                id: f.req("id", string)?,
+                sketch: f.req("sketch", string)?,
+                to: f.req("to", string)?,
+                operation: f.opt("operation", operation)?.unwrap_or_default(),
+                body: f.opt("body", string)?,
+            },
             "feature.shell" => Self::FeatureShell {
                 id: f.req("id", string)?,
                 feature: f.req("feature", string)?,

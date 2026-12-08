@@ -207,6 +207,17 @@ impl Engine {
                 let shape = Shape::Sweep { path: path.clone() };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
+            Command::FeatureLoft {
+                id,
+                sketch,
+                to,
+                operation,
+                body,
+            } => {
+                self.sketch_state(to)?;
+                let shape = Shape::Loft { to: to.clone() };
+                self.add_feature(id, sketch, shape, *operation, body.as_deref())
+            }
             Command::ImportStep { id, text } => {
                 self.fresh_id(id)?;
                 let read = mogambo_exchange::step_read::from_step(text, id, &self.tolerance)
@@ -874,6 +885,16 @@ impl Engine {
                 mogambo_modeling::sweep(id, sketch, &s.sketch, s.plane, &segments).map_err(|e| {
                     CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
                 })
+            }
+            Shape::Loft { to } => {
+                let t = self.sketch_state(to)?;
+                mogambo_modeling::loft(id, (sketch, &s.sketch, s.plane), (to, &t.sketch, t.plane))
+                    .map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::FeatureFailed,
+                            format!("feature \"{id}\": {e}"),
+                        )
+                    })
             }
             Shape::Pattern { .. }
             | Shape::Blend { .. }

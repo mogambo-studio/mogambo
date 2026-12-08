@@ -66,6 +66,10 @@ pub(crate) enum Shape {
     Sweep {
         path: String,
     },
+    /// A loft from the profile to the one in another sketch.
+    Loft {
+        to: String,
+    },
     /// Another feature's tool, reflected in the plane through `origin`
     /// with unit `normal`.
     Mirror {
@@ -92,6 +96,7 @@ impl Feature {
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
         self.sketch == sketch_id
             || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
+            || matches!(&self.shape, Shape::Loft { to } if to == sketch_id)
     }
 }
 
@@ -150,6 +155,7 @@ impl Engine {
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
             | Command::FeatureSweep { .. }
+            | Command::FeatureLoft { .. }
             | Command::FeatureShell { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }

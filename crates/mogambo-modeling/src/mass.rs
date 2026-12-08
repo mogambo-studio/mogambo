@@ -220,6 +220,33 @@ impl FaceIntegrator<'_> {
     fn inner(&self, u: f64, v: f64) -> Moments {
         let mut m = Moments::default();
         let max = self.u_period.map(|_| MAX_ANGLE);
+        // A NURBS surface is smooth only within each knot span: one rule
+        // per span.
+        if let Surface::Nurbs(n) = self.surface {
+            let (lo, hi) = (self.u0.min(u), self.u0.max(u));
+            let mut cuts = vec![self.u0];
+            let mut inside: Vec<f64> = n
+                .knots()
+                .0
+                .iter()
+                .copied()
+                .filter(|&k| k > lo && k < hi)
+                .collect();
+            inside.dedup();
+            if u < self.u0 {
+                inside.reverse();
+            }
+            cuts.extend(inside);
+            cuts.push(u);
+            for w2 in cuts.windows(2) {
+                for (s, w) in nodes(w2[0], w2[1], None) {
+                    let d = self.surface.derivatives(s, v);
+                    let n = d.du.cross(d.dv);
+                    m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);
+                }
+            }
+            return m;
+        }
         for (s, w) in nodes(self.u0, u, max) {
             let d = self.surface.derivatives(s, v);
             let n = d.du.cross(d.dv);

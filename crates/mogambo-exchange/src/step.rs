@@ -199,6 +199,39 @@ impl Writer {
                 let (big, small) = (self.length(t.major_radius()), self.length(t.minor_radius()));
                 self.add(format!("TOROIDAL_SURFACE('',{a},{big},{small})"))
             }
+            Surface::Nurbs(n) => {
+                let (p, q) = n.degrees();
+                let (cu, cv) = n.counts();
+                let (ku, kv) = n.knots();
+                let mut rows = Vec::with_capacity(cu);
+                for i in 0..cu {
+                    let row: Vec<String> = (0..cv)
+                        .map(|j| self.point(n.points()[i * cv + j]))
+                        .collect();
+                    rows.push(format!("({})", row.join(",")));
+                }
+                let rows = rows.join(",");
+                let (mu, uu) = knot_runs(ku);
+                let (mv, uv) = knot_runs(kv);
+                let knots = format!("({mu}),({mv}),({uu}),({uv}),.UNSPECIFIED.");
+                if n.weights().iter().all(|&w| w == 1.0) {
+                    self.add(format!(
+                        "B_SPLINE_SURFACE_WITH_KNOTS('',{p},{q},({rows}),.UNSPECIFIED.,.F.,.F.,.F.,{knots})"
+                    ))
+                } else {
+                    let weights: Vec<String> = (0..cu)
+                        .map(|i| {
+                            let w: Vec<String> =
+                                (0..cv).map(|j| real(n.weights()[i * cv + j])).collect();
+                            format!("({})", w.join(","))
+                        })
+                        .collect();
+                    self.add(format!(
+                        "( BOUNDED_SURFACE() B_SPLINE_SURFACE({p},{q},({rows}),.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS({knots}) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(({})) REPRESENTATION_ITEM('') SURFACE() )",
+                        weights.join(",")
+                    ))
+                }
+            }
         }
     }
 
@@ -207,6 +240,24 @@ impl Writer {
     /// curve Mogambo holds.
     fn curve(&mut self, c: &Curve, t0: f64, t1: f64) -> String {
         match c {
+            Curve::Nurbs(n) => {
+                // The whole curve; the edge's vertices bound it.
+                let poles: Vec<String> = n.points().iter().map(|&p| self.point(p)).collect();
+                let poles = poles.join(",");
+                let (m, u) = knot_runs(n.knots());
+                let p = n.degree();
+                if n.weights().iter().all(|&w| w == 1.0) {
+                    self.add(format!(
+                        "B_SPLINE_CURVE_WITH_KNOTS('',{p},({poles}),.UNSPECIFIED.,.F.,.F.,({m}),({u}),.UNSPECIFIED.)"
+                    ))
+                } else {
+                    let w: Vec<String> = n.weights().iter().map(|&w| real(w)).collect();
+                    self.add(format!(
+                        "( BOUNDED_CURVE() B_SPLINE_CURVE({p},({poles}),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS(({m}),({u}),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(({})) REPRESENTATION_ITEM('') )",
+                        w.join(",")
+                    ))
+                }
+            }
             Curve::Intersection(i) => {
                 let pieces = i.bezier_pieces(t0, t1);
                 let mut poles = Vec::with_capacity(3 * pieces.len() + 1);
@@ -383,6 +434,28 @@ fn text(s: &str) -> String {
 
 /// A STEP real: the shortest decimal that reads back as the same `f64`,
 /// always with a decimal point and an upper-case exponent.
+/// A knot vector as STEP writes it: the multiplicities and the distinct
+/// values, each comma-separated.
+fn knot_runs(knots: &[f64]) -> (String, String) {
+    let mut mult: Vec<usize> = Vec::new();
+    let mut vals: Vec<f64> = Vec::new();
+    for &k in knots {
+        if vals.last() == Some(&k) {
+            *mult.last_mut().expect("a value has a count") += 1;
+        } else {
+            vals.push(k);
+            mult.push(1);
+        }
+    }
+    (
+        mult.iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+        vals.iter().map(|&v| real(v)).collect::<Vec<_>>().join(","),
+    )
+}
+
 fn real(x: f64) -> String {
     let x = if x == 0.0 { 0.0 } else { x };
     let s = format!("{x:?}");

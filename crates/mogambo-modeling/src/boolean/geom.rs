@@ -313,7 +313,7 @@ enum Meridian {
 /// A surface of revolution's axis, as its frame's Z, and meridian.
 fn revolution(s: &Surface) -> Option<(Frame3, Meridian)> {
     match s {
-        Surface::Plane(_) => None,
+        Surface::Plane(_) | Surface::Nurbs(_) => None,
         Surface::Cylinder(c) => Some((
             *c.frame(),
             Meridian::Line {
@@ -555,6 +555,14 @@ fn revolution_pair(tol: &Tolerance, a: &Surface, b: &Surface) -> SurfaceSurface 
 /// natural normal points to.
 pub(crate) fn signed_distance(p: Point3, surface: &Surface) -> f64 {
     match surface {
+        Surface::Nurbs(n) => {
+            // The distance to the closest point, on the side the normal
+            // there points to.
+            let (u, v) = n.closest_parameters(p);
+            let r = p - n.point(u, v);
+            let d = r.norm();
+            if r.dot(n.normal(u, v)) < 0.0 { -d } else { d }
+        }
         Surface::Plane(pl) => pl.frame().to_local(p)[2],
         Surface::Cylinder(c) => {
             let [x, y, _] = c.frame().to_local(p);
@@ -593,6 +601,7 @@ fn local(surface: &Surface) -> (Frame3, f64) {
         Surface::Cone(c) => (*c.frame(), if c.radius() > 0.0 { c.radius() } else { 1.0 }),
         Surface::Sphere(s) => (*s.frame(), s.radius()),
         Surface::Torus(t) => (*t.frame(), t.major_radius()),
+        Surface::Nurbs(_) => (Frame3::WORLD, 1.0),
     }
 }
 
@@ -604,6 +613,7 @@ fn implicit(surface: &Surface, l: f64, [x, y, z, w]: &[Vec<f64>; 4]) -> Vec<f64>
     let sq = |a: &[f64]| poly::mul(a, a);
     let rho2 = poly::add(&sq(x), &sq(y));
     match surface {
+        Surface::Nurbs(_) => unreachable!("NURBS surfaces are sampled, not solved"),
         Surface::Plane(_) => z.clone(),
         Surface::Cylinder(c) => {
             let r = c.radius() / l;
@@ -656,6 +666,7 @@ fn charts(curve: &Curve, range: (f64, f64), f: &Frame3, l: f64) -> Vec<Chart> {
     let point = |p: Point3| f.to_local(p).map(|k| k / l);
     let vector = |v: Vec3| f.vector_to_local(v).map(|k| k / l);
     let (frame, a, b) = match curve {
+        Curve::Intersection(_) | Curve::Nurbs(_) => unreachable!("sampled, not charted"),
         Curve::Line(line) => {
             let (o, d) = (point(line.origin()), vector(line.direction()));
             let coord = |k: usize| vec![o[k], d[k]];
@@ -668,7 +679,6 @@ fn charts(curve: &Curve, range: (f64, f64), f: &Frame3, l: f64) -> Vec<Chart> {
         }
         Curve::Circle(c) => (c.frame(), c.radius(), c.radius()),
         Curve::Ellipse(e) => (e.frame(), e.major_radius(), e.minor_radius()),
-        Curve::Intersection(_) => unreachable!("sampled, not charted"),
     };
     let c = point(frame.origin());
     let ax = vector(frame.x() * a);
@@ -769,7 +779,9 @@ fn general_curve_surface(
     if lies_in {
         return CurveSurface::Contained;
     }
-    if let Curve::Intersection(_) = curve {
+    if matches!(curve, Curve::Intersection(_) | Curve::Nurbs(_))
+        || matches!(surface, Surface::Nurbs(_))
+    {
         return CurveSurface::Points(sampled_roots(curve, (lo, hi), surface, res));
     }
     CurveSurface::Points(curve_roots(curve, (lo, hi), surface, res))
@@ -779,15 +791,21 @@ fn general_curve_surface(
 /// distance is sampled along each smooth piece, sign changes are bisected,
 /// and close approaches are searched for a touch.
 fn sampled_roots(curve: &Curve, (lo, hi): (f64, f64), surface: &Surface, res: f64) -> Vec<f64> {
-    const PER_PIECE: usize = 8;
+    // A freeform surface can be crossed anywhere along a straight piece,
+    // so it is sampled more finely.
+    let per_piece: usize = match (curve, surface) {
+        (_, Surface::Nurbs(_)) => 256,
+        (Curve::Nurbs(n), _) => 16 * n.degree(),
+        _ => 8,
+    };
     let g = |t: f64| signed_distance(curve.point(t), surface);
     let mut cuts = vec![lo];
     cuts.extend(curve.breaks(lo, hi));
     cuts.push(hi);
     let mut ts = Vec::new();
     for w in cuts.windows(2) {
-        for k in 0..PER_PIECE {
-            ts.push(w[0] + (w[1] - w[0]) * k as f64 / PER_PIECE as f64);
+        for k in 0..per_piece {
+            ts.push(w[0] + (w[1] - w[0]) * k as f64 / per_piece as f64);
         }
     }
     ts.push(hi);
@@ -810,7 +828,13 @@ fn sampled_roots(curve: &Curve, (lo, hi): (f64, f64), surface: &Surface, res: f6
                     y = m;
                 }
             }
-            found.push(polish(curve, surface, 0.5 * (x + y)));
+            // A change of sign is a crossing only where the curve is on the
+            // surface: beside a freeform patch's edge the sign can change
+            // without one.
+            let t = polish(curve, surface, 0.5 * (x + y));
+            if g(t).abs() <= 10.0 * res {
+                found.push(t);
+            }
         }
         // A close approach without a crossing may be a touch.
         if k > 0
@@ -899,7 +923,12 @@ pub(crate) fn ray_surface(
             let Ok(line) = Curve::line(&Tolerance::default(), o, d) else {
                 return Vec::new();
             };
-            curve_roots(&line, (0.0, max_t), surface, res)
+            let roots = if matches!(surface, Surface::Nurbs(_)) {
+                sampled_roots(&line, (0.0, max_t), surface, res)
+            } else {
+                curve_roots(&line, (0.0, max_t), surface, res)
+            };
+            roots
                 .into_iter()
                 .map(|t| {
                     let p = line.point(t);

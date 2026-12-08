@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mogambo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="layout">
+  <section id="side" aria-label="Document">
+    <header class="panel-head">
+      <h1>Source</h1>
+      <span id="build-state" class="pill" role="status">Not built</span>
+    </header>
+    <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off"
+              aria-label="Document source"></textarea>
+    <section id="report" aria-label="Build report">
+      <div id="error" hidden></div>
+      <h2>Bodies</h2>
+      <ul id="bodies"></ul>
+      <h2>Expectations</h2>
+      <ul id="expectations"></ul>
+    </section>
+  </section>
+  <section id="view" aria-label="Model view">
+    <canvas id="canvas"></canvas>
+    <nav id="view-buttons" aria-label="Views">
+      <button data-view="fit" title="Fit all (⌘0)">Fit</button>
+      <button data-view="front" title="Front (⌘1)">Front</button>
+      <button data-view="top" title="Top (⌘2)">Top</button>
+      <button data-view="right" title="Right (⌘3)">Right</button>
+      <button data-view="iso" title="Isometric (⌘4)">Iso</button>
+      <button data-view="edges" title="Show or hide edges" aria-pressed="true">Edges</button>
+    </nav>
+    <footer id="status">
+      <span id="hover">Drag to orbit · Shift-drag to pan · Scroll or pinch to zoom</span>
+      <span id="stats"></span>
+    </footer>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

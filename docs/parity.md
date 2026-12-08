@@ -80,6 +80,8 @@ limits), **planned**.
 | Migration of feature history from other CAD systems | 5 | planned |
 | Feature recognition: imported solids become editable features, simple features first | 5 | planned |
 | Familiar mouse, keyboard and workflow presets | 2 | planned |
+| Desktop application: window, native menus, open and save, live rebuild while editing the document | 2 | partial: macOS; Windows and Linux shells next |
+| 3D viewport: shaded faces, crisp edges, orbit, pan, zoom, standard views, face picking by persistent name | 2 | done, in the application |
 | Migration guides per system | 5 | planned |
 
 ## Collaboration and data management

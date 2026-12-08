@@ -88,6 +88,50 @@ jobs:
       - name: Build the kernel crates for WebAssembly
         run: cargo build --locked --release --target wasm32-unknown-unknown -p mogambo-math -p mogambo-geometry -p mogambo-topology -p mogambo-sketch -p mogambo-modeling -p mogambo-exchange -p mogambo-json -p mogambo-engine -p mogambo-document
 
+  app-macos:
+    name: macOS application
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the pinned toolchain, with both Apple targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build the app and its disk image
+        run: tools/macos-app.sh out
+      - name: Open a model, render it and keep the picture
+        run: |
+          out/Mogambo.app/Contents/MacOS/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/snapshot.png
+          test "$(wc -c < out/snapshot.png)" -gt 20000
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mogambo-macos
+          path: |
+            out/*.dmg
+            out/snapshot.png
+          if-no-files-found: error
+
+  interface:
+    name: Interface types
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Check the interface's JSDoc types
+        # A tool, never shipped: pinned exactly (records 0015, 0016).
+        run: npx --yes -p typescript@5.9.3 tsc -p crates/mogambo-app/ui
+
   python:
     name: Python (${{ matrix.os }})
     strategy:

@@ -117,7 +117,8 @@ impl Engine {
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
             | Command::Export3mf { .. }
-            | Command::ExportStep { .. } => {
+            | Command::ExportStep { .. }
+            | Command::ExportView { .. } => {
                 // These commands change several things in turn; undo them all
                 // if any step fails.
                 let before = self.state.clone();

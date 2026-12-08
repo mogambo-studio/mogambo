@@ -7,6 +7,7 @@
 pub mod step;
 pub mod stl;
 pub mod threemf;
+pub mod view;
 mod zip;
 
 /// A 64-bit FNV-1a checksum of `bytes`, written as 16 hexadecimal digits.

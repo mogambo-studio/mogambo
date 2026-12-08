@@ -92,6 +92,10 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
   the same meshes as 3MF, with units and one named object per body.
 - `{"op": "export.step", "bodies": ["b"], "file": "b.step"}`: AP214 with
   exact geometry, in millimetres.
+- `{"op": "export.view", "bodies": ["b"], "file": "b.mview", "chord": 0.01}`
+  (`chord` optional): what a viewport needs, in Mogambo's own format: a
+  mesh per face with normals from the exact surface, a polyline per edge,
+  and their persistent names. For showing models, not for exchange.
 
 ## Transactions
 

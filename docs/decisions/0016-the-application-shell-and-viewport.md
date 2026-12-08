@@ -155,3 +155,28 @@ new record.
   parts and modest assemblies; the upgrade path above covers the rest.
 - One crate contains `unsafe` code. It is kept small, reviewed as a unit
   and touched only to talk to the operating system.
+
+## Progress
+
+The macOS shell exists (`crates/mogambo-app`):
+
+- AppKit and WKWebView are reached through the Objective-C runtime alone,
+  in about 800 lines: a window, native menus with the standard shortcuts,
+  open and save panels, the unsaved-changes alert, and documents opened
+  from the Finder.
+- The interface's files and the viewport's meshes come through the
+  `mogambo:` scheme; meshes travel in a binary view format that the engine
+  writes with a new command, `export.view`, so the application uses only
+  the command API.
+- The viewport draws shaded faces with normals from the exact surfaces,
+  edges as screen-space lines, and picks faces through an identifier
+  buffer, naming the face under the cursor.
+- `--snapshot` renders the first frame to a file and quits; continuous
+  integration builds the app and its disk image on macOS and checks the
+  picture.
+
+Deliberately simple for now: the engine runs on the main thread, not its
+own, because documents build in milliseconds; it moves to a thread when a
+measured build makes the interface stutter. The app is signed ad hoc, so
+it runs where it was built and elsewhere only once the person allows it;
+signing for distribution needs a Developer ID and Apple's notarisation.

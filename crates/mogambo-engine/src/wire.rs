@@ -226,6 +226,11 @@ impl Command {
                 file: f.req("file", string)?,
                 chord: f.opt("chord", number)?,
             },
+            "export.view" => Self::ExportView {
+                bodies: f.req("bodies", strings)?,
+                file: f.req("file", string)?,
+                chord: f.opt("chord", number)?,
+            },
             "export.step" => Self::ExportStep {
                 bodies: f.req("bodies", strings)?,
                 file: f.req("file", string)?,

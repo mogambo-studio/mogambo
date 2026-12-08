@@ -15,6 +15,6 @@ mod revolve;
 pub use boolean::{BooleanError, BooleanOp, boolean};
 pub use extrude::{ExtrudeError, extrude};
 pub use mass::{MassError, MassProperties, mass_properties};
-pub use mesh::{Mesh, MeshError, MeshOptions, tessellate};
+pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};
 pub use revolve::{RevolveError, revolve};

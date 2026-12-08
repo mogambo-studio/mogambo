@@ -129,6 +129,13 @@ pub fn build(source: &str) -> BuildReport {
 /// Builds a document, then runs extra commands on the result, such as
 /// exports.
 pub fn build_exporting(source: &str, after: &[Command]) -> BuildReport {
+    build_then(source, &|_| after.to_vec())
+}
+
+/// Builds a document, then runs the commands `after` makes from the
+/// identifiers of the bodies built, such as an export of every body. They
+/// run only if the build succeeds.
+pub fn build_then(source: &str, after: &dyn Fn(&[String]) -> Vec<Command>) -> BuildReport {
     let mut report = BuildReport {
         error: None,
         expectations: Vec::new(),
@@ -278,7 +285,11 @@ impl Builder {
         })
     }
 
-    fn run(&mut self, doc: &Document, after: &[Command]) -> R<Vec<ExpectationResult>> {
+    fn run(
+        &mut self,
+        doc: &Document,
+        after: &dyn Fn(&[String]) -> Vec<Command>,
+    ) -> R<Vec<ExpectationResult>> {
         let mut expects = Vec::new();
         for item in &doc.items {
             match &item.kind {
@@ -301,8 +312,9 @@ impl Builder {
         for (e, pos) in &expects {
             results.push(self.check(e, *pos)?);
         }
-        for c in after {
-            self.exec(c, Pos::default())?;
+        let bodies: Vec<String> = self.engine.snapshot().bodies.into_keys().collect();
+        for c in after(&bodies) {
+            self.exec(&c, Pos::default())?;
         }
         Ok(results)
     }

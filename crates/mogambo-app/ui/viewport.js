@@ -1,0 +1,598 @@
+// @ts-check
+// The viewport: Mogambo's own renderer on WebGL 2 (record 0016).
+//
+// Faces are shaded from the exact surface normals the engine sends. Edges
+// are drawn as quads a fixed number of pixels wide, built on the GPU from
+// each segment's ends, so they stay crisp at every zoom. Picking renders
+// every face in a colour that encodes its index and reads the pixel under
+// the cursor, which maps back to the face's persistent name.
+//
+// The interface to the rest of the application is small on purpose: show
+// a view, run a camera command, report what is under the cursor. A WebGPU
+// or native renderer can replace this one behind it.
+
+/** @typedef {import("./view-format.js").View} View */
+
+const FACE_VS = `#version 300 es
+in vec3 position;
+in vec3 normal;
+in float face;
+uniform mat4 viewProj;
+uniform mat3 rotation;
+out vec3 vNormal;
+flat out float vFace;
+void main() {
+  vNormal = rotation * normal;
+  vFace = face;
+  gl_Position = viewProj * vec4(position, 1.0);
+}`;
+
+const FACE_FS = `#version 300 es
+precision highp float;
+in vec3 vNormal;
+flat in float vFace;
+uniform float hovered;
+out vec4 color;
+void main() {
+  vec3 n = normalize(vNormal);
+  // A light at the eye, a little above, and a soft sky above the model.
+  vec3 light = normalize(vec3(0.25, 0.45, 1.0));
+  float diffuse = max(dot(n, light), 0.0);
+  float back = max(dot(n, vec3(0.0, 0.0, 1.0)), 0.0);
+  vec3 halfway = normalize(light + vec3(0.0, 0.0, 1.0));
+  float spec = pow(max(dot(n, halfway), 0.0), 48.0);
+  vec3 base = abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26) : vec3(0.70, 0.75, 0.82);
+  vec3 c = base * (0.30 + 0.55 * diffuse + 0.15 * back) + vec3(0.18) * spec;
+  color = vec4(pow(c, vec3(1.0 / 1.1)), 1.0);
+}`;
+
+const PICK_FS = `#version 300 es
+precision highp float;
+flat in float vFace;
+in vec3 vNormal;
+out vec4 color;
+void main() {
+  float id = vFace + 1.0;
+  color = vec4(mod(id, 256.0), mod(floor(id / 256.0), 256.0), floor(id / 65536.0), 255.0) / 255.0;
+}`;
+
+const EDGE_VS = `#version 300 es
+in vec2 corner;
+in vec3 a;
+in vec3 b;
+uniform mat4 viewProj;
+uniform vec2 size;
+uniform float width;
+void main() {
+  vec4 pa = viewProj * vec4(a, 1.0);
+  vec4 pb = viewProj * vec4(b, 1.0);
+  vec2 sa = pa.xy / pa.w * size;
+  vec2 sb = pb.xy / pb.w * size;
+  vec2 dir = sb - sa;
+  float len = length(dir);
+  dir = len > 0.0 ? dir / len : vec2(1.0, 0.0);
+  vec2 across = vec2(-dir.y, dir.x);
+  vec4 p = mix(pa, pb, corner.x);
+  // Out to the side by half the width, and past the ends by the same, so
+  // joined segments leave no gaps.
+  vec2 offset = (across * corner.y + dir * (corner.x * 2.0 - 1.0)) * width * 0.5;
+  p.xy += offset / size * p.w;
+  // Drawn just in front of the faces they lie on.
+  p.z -= 0.0005 * p.w;
+  gl_Position = p;
+}`;
+
+const EDGE_FS = `#version 300 es
+precision highp float;
+uniform vec3 tint;
+out vec4 color;
+void main() { color = vec4(tint, 1.0); }`;
+
+/**
+ * @param {WebGL2RenderingContext} gl
+ * @param {string} vs
+ * @param {string} fs
+ */
+function program(gl, vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of /** @type {[number, string][]} */ ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]])) {
+    const s = /** @type {WebGLShader} */ (gl.createShader(type));
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s) ?? "shader failed");
+    }
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(p) ?? "program failed");
+  }
+  return p;
+}
+
+// ---- Small vector helpers -------------------------------------------------
+
+/** @typedef {[number, number, number]} V3 */
+
+/** @param {V3} a @param {V3} b @returns {V3} */
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** @param {V3} a @param {V3} b */
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** @param {V3} a @returns {V3} */
+const unit = (a) => {
+  const n = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / n, a[1] / n, a[2] / n];
+};
+/** @param {V3} v @param {V3} axis @param {number} angle @returns {V3} */
+function rotate(v, axis, angle) {
+  // Rodrigues' formula.
+  const k = unit(axis);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const kv = cross(k, v);
+  const kd = dot(k, v) * (1 - c);
+  return [v[0] * c + kv[0] * s + k[0] * kd, v[1] * c + kv[1] * s + k[1] * kd, v[2] * c + kv[2] * s + k[2] * kd];
+}
+
+/** Named views: the direction to the eye and the up direction, Z up. */
+const VIEWS = /** @type {Record<string, [V3, V3]>} */ ({
+  front: [[0, -1, 0], [0, 0, 1]],
+  top: [[0, 0, 1], [0, 1, 0]],
+  right: [[1, 0, 0], [0, 0, 1]],
+  iso: [unit([1, -1, 0.8]), [0, 0, 1]],
+});
+
+export class Viewport {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {(info: { face: string | null, body: string | null }) => void} onHover
+   */
+  constructor(canvas, onHover) {
+    const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true });
+    if (!gl) {
+      throw new Error("WebGL 2 is not available");
+    }
+    this.gl = gl;
+    this.canvas = canvas;
+    this.onHover = onHover;
+    this.faceProgram = program(gl, FACE_VS, FACE_FS);
+    this.pickProgram = program(gl, FACE_VS, PICK_FS);
+    this.edgeProgram = program(gl, EDGE_VS, EDGE_FS);
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.faces = null;
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.edges = null;
+    /** @type {{ body: string, face: string }[]} */
+    this.faceNames = [];
+    this.hovered = -1;
+    this.showEdges = true;
+    /** @type {V3} */
+    this.eye = VIEWS.iso[0];
+    /** @type {V3} */
+    this.up = VIEWS.iso[1];
+    /** @type {V3} */
+    this.target = [0, 0, 0];
+    this.scale = 50;
+    this.radius = 50;
+    /** @type {V3} */
+    this.center = [0, 0, 0];
+    this.frame = 0;
+    /** @type {{ fb: WebGLFramebuffer, color: WebGLRenderbuffer, depth: WebGLRenderbuffer, w: number, h: number } | null} */
+    this.pickTarget = null;
+    this.triangles = 0;
+    this.listen();
+    new ResizeObserver(() => this.draw()).observe(canvas);
+  }
+
+  /**
+   * Shows a model, replacing the last. Keeps the camera unless `fit`.
+   * @param {View} view
+   * @param {boolean} fit
+   */
+  show(view, fit) {
+    const gl = this.gl;
+    // Every face into one buffer: x y z nx ny nz face.
+    let vertexCount = 0;
+    let indexCount = 0;
+    let segmentCount = 0;
+    for (const b of view.bodies) {
+      for (const f of b.faces) {
+        vertexCount += f.vertices.length / 6;
+        indexCount += f.indices.length;
+      }
+      for (const e of b.edges) {
+        segmentCount += Math.max(0, e.points.length / 3 - 1);
+      }
+    }
+    const vertices = new Float32Array(vertexCount * 7);
+    const indices = new Uint32Array(indexCount);
+    this.faceNames = [];
+    let v = 0;
+    let i = 0;
+    for (const b of view.bodies) {
+      for (const f of b.faces) {
+        const id = this.faceNames.length;
+        this.faceNames.push({ body: b.name, face: f.name });
+        const base = v;
+        for (let k = 0; k < f.vertices.length; k += 6) {
+          vertices.set(f.vertices.subarray(k, k + 6), v * 7);
+          vertices[v * 7 + 6] = id;
+          v++;
+        }
+        for (let k = 0; k < f.indices.length; k++) {
+          indices[i++] = f.indices[k] + base;
+        }
+      }
+    }
+    const segments = new Float32Array(segmentCount * 6);
+    let s = 0;
+    for (const b of view.bodies) {
+      for (const e of b.edges) {
+        for (let k = 0; k + 5 < e.points.length; k += 3) {
+          segments.set(e.points.subarray(k, k + 6), s * 6);
+          s++;
+        }
+      }
+    }
+    this.release();
+    this.faces = this.faceBuffers(vertices, indices);
+    this.edges = this.edgeBuffers(segments);
+    this.triangles = indexCount / 3;
+    this.hovered = -1;
+
+    const finite = view.min.every(Number.isFinite);
+    this.center = finite
+      ? /** @type {V3} */ ([0, 1, 2].map((k) => (view.min[k] + view.max[k]) / 2))
+      : [0, 0, 0];
+    this.radius = finite
+      ? Math.max(1e-3, Math.hypot(view.max[0] - view.min[0], view.max[1] - view.min[1], view.max[2] - view.min[2]) / 2)
+      : 50;
+    if (fit) {
+      this.fit();
+    }
+    this.draw();
+  }
+
+  release() {
+    const gl = this.gl;
+    for (const part of [this.faces, this.edges]) {
+      if (part) {
+        gl.deleteVertexArray(part.vao);
+      }
+    }
+    this.faces = null;
+    this.edges = null;
+  }
+
+  /** @param {Float32Array} vertices @param {Uint32Array} indices */
+  faceBuffers(vertices, indices) {
+    const gl = this.gl;
+    const vao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
+    gl.bindVertexArray(vao);
+    const vb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    for (const prog of [this.faceProgram, this.pickProgram]) {
+      for (const [name, size, offset] of /** @type {[string, number, number][]} */ ([["position", 3, 0], ["normal", 3, 12], ["face", 1, 24]])) {
+        const loc = gl.getAttribLocation(prog, name);
+        if (loc >= 0) {
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 28, offset);
+        }
+      }
+    }
+    gl.bindVertexArray(null);
+    return { vao, count: indices.length };
+  }
+
+  /** @param {Float32Array} segments */
+  edgeBuffers(segments) {
+    const gl = this.gl;
+    const prog = this.edgeProgram;
+    const vao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
+    gl.bindVertexArray(vao);
+    // Two triangles per segment: along (0 or 1) and across (-1 or 1).
+    const corners = new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]);
+    const cb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cb);
+    gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(prog, "corner");
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    const sb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sb);
+    gl.bufferData(gl.ARRAY_BUFFER, segments, gl.STATIC_DRAW);
+    for (const [name, offset] of /** @type {[string, number][]} */ ([["a", 0], ["b", 12]])) {
+      const loc = gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, offset);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+    return { vao, count: segments.length / 6 };
+  }
+
+  // ---- Camera -------------------------------------------------------------
+
+  /** The camera's right, up and back (towards the eye) directions. */
+  basis() {
+    const z = unit(this.eye);
+    let x = cross(this.up, z);
+    if (Math.hypot(x[0], x[1], x[2]) < 1e-9) {
+      x = cross([0, 1, 0], z);
+    }
+    x = unit(x);
+    const y = cross(z, x);
+    return { x, y, z };
+  }
+
+  /** Half the visible width and height, in model units. */
+  extent() {
+    const w = this.canvas.width || 1;
+    const h = this.canvas.height || 1;
+    const aspect = w / h;
+    return { hw: this.scale * aspect, hh: this.scale };
+  }
+
+  /** The combined view and orthographic projection, column-major. */
+  viewProj() {
+    const { x, y, z } = this.basis();
+    const { hw, hh } = this.extent();
+    const depth = this.radius * 4 + Math.hypot(...this.target.map((t, k) => t - this.center[k]));
+    const t = this.target;
+    // Rows of the view rotation, scaled into clip space.
+    const sx = 1 / hw;
+    const sy = 1 / hh;
+    const sz = -1 / depth;
+    const m = new Float32Array(16);
+    const rows = /** @type {[V3, number][]} */ ([[x, sx], [y, sy], [z, sz]]);
+    rows.forEach(([r, s], row) => {
+      m[0 + row] = r[0] * s;
+      m[4 + row] = r[1] * s;
+      m[8 + row] = r[2] * s;
+      m[12 + row] = -dot(r, t) * s;
+    });
+    m[15] = 1;
+    return m;
+  }
+
+  /** The view rotation, for normals, column-major. */
+  rotation() {
+    const { x, y, z } = this.basis();
+    return new Float32Array([x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]);
+  }
+
+  fit() {
+    this.target = /** @type {V3} */ ([...this.center]);
+    const w = this.canvas.width || 1;
+    const h = this.canvas.height || 1;
+    const aspect = w / h;
+    this.scale = (this.radius * 1.08) / Math.min(1, aspect);
+  }
+
+  /** @param {string} command */
+  command(command) {
+    if (command === "fit") {
+      this.fit();
+    } else if (command === "edges") {
+      this.showEdges = !this.showEdges;
+    } else if (VIEWS[command]) {
+      [this.eye, this.up] = VIEWS[command];
+      this.fit();
+    }
+    this.draw();
+  }
+
+  // ---- Drawing ------------------------------------------------------------
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+  }
+
+  draw() {
+    if (this.frame) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.render();
+    });
+  }
+
+  render() {
+    this.resize();
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (dark) {
+      gl.clearColor(0.13, 0.14, 0.16, 1);
+    } else {
+      gl.clearColor(0.93, 0.94, 0.96, 1);
+    }
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    const vp = this.viewProj();
+    if (this.faces) {
+      gl.useProgram(this.faceProgram);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.faceProgram, "viewProj"), false, vp);
+      gl.uniformMatrix3fv(gl.getUniformLocation(this.faceProgram, "rotation"), false, this.rotation());
+      gl.uniform1f(gl.getUniformLocation(this.faceProgram, "hovered"), this.hovered);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      gl.bindVertexArray(this.faces.vao);
+      gl.drawElements(gl.TRIANGLES, this.faces.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    if (this.edges && this.showEdges && this.edges.count > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      gl.useProgram(this.edgeProgram);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
+      gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
+      gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 1.4 * dpr);
+      const tint = dark ? [0.82, 0.85, 0.9] : [0.12, 0.13, 0.16];
+      gl.uniform3f(gl.getUniformLocation(this.edgeProgram, "tint"), tint[0], tint[1], tint[2]);
+      gl.bindVertexArray(this.edges.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.edges.count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  /**
+   * The index of the face under a point of the canvas, in CSS pixels, or
+   * -1 for none.
+   * @param {number} px
+   * @param {number} py
+   */
+  pick(px, py) {
+    if (!this.faces) {
+      return -1;
+    }
+    const gl = this.gl;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (!this.pickTarget || this.pickTarget.w !== w || this.pickTarget.h !== h) {
+      if (this.pickTarget) {
+        gl.deleteFramebuffer(this.pickTarget.fb);
+        gl.deleteRenderbuffer(this.pickTarget.color);
+        gl.deleteRenderbuffer(this.pickTarget.depth);
+      }
+      const fb = /** @type {WebGLFramebuffer} */ (gl.createFramebuffer());
+      const color = /** @type {WebGLRenderbuffer} */ (gl.createRenderbuffer());
+      const depth = /** @type {WebGLRenderbuffer} */ (gl.createRenderbuffer());
+      gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+      this.pickTarget = { fb, color, depth, w, h };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickTarget.fb);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(this.pickProgram);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.pickProgram, "viewProj"), false, this.viewProj());
+    gl.uniformMatrix3fv(gl.getUniformLocation(this.pickProgram, "rotation"), false, this.rotation());
+    gl.bindVertexArray(this.faces.vao);
+    gl.drawElements(gl.TRIANGLES, this.faces.count, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(null);
+    const dpr = window.devicePixelRatio || 1;
+    const x = Math.min(w - 1, Math.max(0, Math.round(px * dpr)));
+    const y = Math.min(h - 1, Math.max(0, Math.round(h - 1 - py * dpr)));
+    const pixel = new Uint8Array(4);
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return pixel[0] + pixel[1] * 256 + pixel[2] * 65536 - 1;
+  }
+
+  // ---- Input --------------------------------------------------------------
+
+  listen() {
+    const c = this.canvas;
+    /** @type {{ x: number, y: number, pan: boolean } | null} */
+    let drag = null;
+    c.addEventListener("pointerdown", (e) => {
+      c.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 || e.button === 1 };
+    });
+    c.addEventListener("pointerup", () => {
+      drag = null;
+    });
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    c.addEventListener("pointermove", (e) => {
+      if (drag) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        if (drag.pan) {
+          this.pan(dx, dy);
+        } else {
+          this.orbit(dx, dy);
+        }
+        this.draw();
+        return;
+      }
+      const rect = c.getBoundingClientRect();
+      const id = this.pick(e.clientX - rect.left, e.clientY - rect.top);
+      if (id !== this.hovered) {
+        this.hovered = id;
+        const n = this.faceNames[id];
+        this.onHover({ face: n ? n.face : null, body: n ? n.body : null });
+        this.draw();
+      }
+    });
+    c.addEventListener("pointerleave", () => {
+      if (this.hovered !== -1) {
+        this.hovered = -1;
+        this.onHover({ face: null, body: null });
+        this.draw();
+      }
+    });
+    c.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const rect = c.getBoundingClientRect();
+        // Pinching arrives as a wheel with the control key.
+        const amount = e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * 0.0015;
+        this.zoom(Math.exp(amount), e.clientX - rect.left, e.clientY - rect.top);
+        this.draw();
+      },
+      { passive: false },
+    );
+  }
+
+  /** Turntable orbit: about the model's Z axis, then about the camera's right.
+   * @param {number} dx @param {number} dy */
+  orbit(dx, dy) {
+    const k = 0.008;
+    this.eye = rotate(this.eye, [0, 0, 1], -dx * k);
+    this.up = rotate(this.up, [0, 0, 1], -dx * k);
+    const { x } = this.basis();
+    this.eye = rotate(this.eye, x, -dy * k);
+    this.up = rotate(this.up, x, -dy * k);
+  }
+
+  /** @param {number} dx @param {number} dy */
+  pan(dx, dy) {
+    const { x, y } = this.basis();
+    const perPixel = (2 * this.scale) / (this.canvas.clientHeight || 1);
+    this.target = /** @type {V3} */ (this.target.map((t, k) => t - (x[k] * dx - y[k] * dy) * perPixel));
+  }
+
+  /** Zooms by `factor`, keeping the point under the cursor still.
+   * @param {number} factor @param {number} px @param {number} py */
+  zoom(factor, px, py) {
+    const { x, y } = this.basis();
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const before = (2 * this.scale) / h;
+    this.scale = Math.min(this.radius * 50, Math.max(this.radius * 1e-4, this.scale * factor));
+    const after = (2 * this.scale) / h;
+    const ox = px - w / 2;
+    const oy = h / 2 - py;
+    const d = before - after;
+    this.target = /** @type {V3} */ (this.target.map((t, k) => t + (x[k] * ox + y[k] * oy) * d));
+  }
+
+  /** A PNG of the current frame, as a data URL. */
+  snapshot() {
+    this.render();
+    return this.canvas.toDataURL("image/png");
+  }
+}

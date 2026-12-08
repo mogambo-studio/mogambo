@@ -108,6 +108,25 @@ impl std::error::Error for MeshError {}
 
 /// Meshes a solid.
 pub fn tessellate(body: &Body, options: &MeshOptions) -> Result<Mesh, MeshError> {
+    tessellate_parts(body, options).map(|p| p.mesh)
+}
+
+/// A mesh of a solid that keeps track of where each face and edge went,
+/// for showing the model: a viewport shades faces and draws edges.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MeshParts {
+    /// The mesh of the whole solid.
+    pub mesh: Mesh,
+    /// Each face and the range of `mesh.triangles` that covers it.
+    pub faces: Vec<(FaceId, core::ops::Range<usize>)>,
+    /// Each edge as the indices of its samples in `mesh.positions`, from
+    /// its start to its end.
+    pub edges: Vec<(EdgeId, Vec<u32>)>,
+}
+
+/// Meshes a solid, keeping each face's triangles together and each edge's
+/// samples. The mesh is the one [`tessellate`] makes.
+pub fn tessellate_parts(body: &Body, options: &MeshOptions) -> Result<MeshParts, MeshError> {
     if body.kind() != BodyKind::Solid {
         return Err(MeshError::NotSolid);
     }
@@ -150,11 +169,18 @@ pub fn tessellate(body: &Body, options: &MeshOptions) -> Result<Mesh, MeshError>
         samples.push(vertex_index[&edge.end()]);
         edge_samples.insert(e, samples);
     }
+    let mut faces = Vec::new();
     for f in body.face_ids() {
         let triangles = face_triangles(body, f, &mut mesh.positions, &edge_samples, options)?;
+        let start = mesh.triangles.len();
         mesh.triangles.extend(triangles);
+        faces.push((f, start..mesh.triangles.len()));
     }
-    Ok(mesh)
+    Ok(MeshParts {
+        mesh,
+        faces,
+        edges: edge_samples.into_iter().collect(),
+    })
 }
 
 /// Parameters strictly inside `(t0, t1)` at which to sample an

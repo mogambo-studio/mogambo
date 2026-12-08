@@ -165,6 +165,20 @@ pub enum Command {
         file: String,
     },
 
+    /// Meshes bodies for showing them, in Mogambo's own view format: a
+    /// mesh per face with smooth normals and a polyline per edge, all
+    /// carrying persistent names. Meant for viewports such as the
+    /// application's, not for exchange.
+    ExportView {
+        /// The bodies to write.
+        bodies: Vec<String>,
+        /// The file name, ending in `.mview`. A bare name, as for STL.
+        file: String,
+        /// The greatest distance between a curved surface and its
+        /// triangles, in document units. Defaults to 0.01 mm.
+        chord: Option<f64>,
+    },
+
     /// Opens a transaction. Transactions nest.
     TxBegin {},
 

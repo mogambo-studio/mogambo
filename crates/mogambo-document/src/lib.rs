@@ -10,7 +10,7 @@ mod build;
 mod syntax;
 mod write;
 
-pub use build::{BuildError, BuildReport, ExpectationResult, build, build_exporting};
+pub use build::{BuildError, BuildReport, ExpectationResult, build, build_exporting, build_then};
 pub use syntax::{
     Arg, Document, Expect, Expr, Feature, Item, ItemKind, Line, Plane, Pos, Sketch, SketchStmt,
     SyntaxError, Tolerance, parse,

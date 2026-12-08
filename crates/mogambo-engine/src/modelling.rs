@@ -1,17 +1,18 @@
 //! Sketches, features and measurements of bodies.
 
-use mogambo_exchange::{checksum, step, stl, threemf};
+use mogambo_exchange::{checksum, step, stl, threemf, view};
 
 /// The mesh file formats.
 #[derive(Clone, Copy)]
 enum MeshFormat {
     Stl,
     ThreeMf,
+    View,
 }
 use mogambo_math::{Frame3, Point3, Vec3};
 use mogambo_modeling::{
     BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean, extrude,
-    mass_properties, revolve, tessellate,
+    mass_properties, revolve, tessellate_parts,
 };
 use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure};
 
@@ -151,6 +152,11 @@ impl Engine {
                 chord,
             } => self.export_mesh(bodies, file, *chord, MeshFormat::ThreeMf),
             Command::ExportStep { bodies, file } => self.export_step(bodies, file),
+            Command::ExportView {
+                bodies,
+                file,
+                chord,
+            } => self.export_mesh(bodies, file, *chord, MeshFormat::View),
             _ => unreachable!("not a modelling command"),
         }
     }
@@ -167,6 +173,7 @@ impl Engine {
             match format {
                 MeshFormat::Stl => ".stl",
                 MeshFormat::ThreeMf => ".3mf",
+                MeshFormat::View => ".mview",
             },
         )?;
         if bodies.is_empty() {
@@ -192,24 +199,38 @@ impl Engine {
                 self.state.bodies.get(id).ok_or_else(|| {
                     unknown(id, "body", self.state.bodies.keys().map(String::as_str))
                 })?;
-            let mesh = tessellate(body, &options).map_err(|e| {
+            let parts = tessellate_parts(body, &options).map_err(|e| {
                 CommandError::new(ErrorCode::ExportFailed, format!("body \"{id}\": {e}"))
                     .with_involved(vec![id.clone()])
             })?;
-            meshes.push(mesh);
+            meshes.push(parts);
         }
         let mm = self.tolerance.unit().millimetres();
         let bytes = match format {
-            MeshFormat::Stl => stl::to_binary(&meshes, mm),
+            MeshFormat::Stl => {
+                let plain: Vec<mogambo_modeling::Mesh> =
+                    meshes.iter().map(|p| p.mesh.clone()).collect();
+                stl::to_binary(&plain, mm)
+            }
             MeshFormat::ThreeMf => {
-                let named: Vec<(&str, &mogambo_modeling::Mesh)> =
-                    bodies.iter().map(String::as_str).zip(&meshes).collect();
+                let named: Vec<(&str, &mogambo_modeling::Mesh)> = bodies
+                    .iter()
+                    .map(String::as_str)
+                    .zip(meshes.iter().map(|p| &p.mesh))
+                    .collect();
                 threemf::to_3mf(&named, mm)
+            }
+            MeshFormat::View => {
+                let mut list = Vec::with_capacity(bodies.len());
+                for (id, parts) in bodies.iter().zip(&meshes) {
+                    list.push((id.as_str(), self.body(id)?, parts));
+                }
+                view::to_view(&list, mm)
             }
         };
         let outcome = Outcome::Exported {
             file: file.to_owned(),
-            triangles: Some(meshes.iter().map(|m| m.triangles.len()).sum()),
+            triangles: Some(meshes.iter().map(|m| m.mesh.triangles.len()).sum()),
             bytes: bytes.len(),
             checksum: checksum(&bytes),
         };

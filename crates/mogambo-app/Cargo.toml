@@ -1,0 +1,26 @@
+[package]
+name = "mogambo-app"
+description = "The Mogambo desktop application: a native shell around the system's web view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mogambo-app"
+path = "src/main.rs"
+
+[dependencies]
+mogambo-document.workspace = true
+mogambo-engine.workspace = true
+mogambo-json.workspace = true
+
+# The one crate allowed `unsafe` code: it talks to the operating system
+# (record 0016). Every other lint follows the workspace.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+disallowed_methods = "deny"

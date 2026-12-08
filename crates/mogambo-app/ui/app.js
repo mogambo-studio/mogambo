@@ -1,0 +1,214 @@
+// @ts-check
+// The application's interface. It speaks to the native shell in JSON
+// messages; every change to the model goes through the document builder
+// and the engine's commands (record 0016).
+
+import { parseView } from "./view-format.js";
+import { Viewport } from "./viewport.js";
+
+/**
+ * @typedef {{ line: number, column: number }} At
+ * @typedef {{ at: At, code: string, message: string, hint?: string }} BuildError
+ * @typedef {{ id?: string, measure: string, body: string, expected: number,
+ *   actual: number | null, allowed: number, met: boolean }} Expectation
+ * @typedef {{ faces: number, edges: number, vertices: number }} BodyInfo
+ * @typedef {{ ok: boolean, error?: BuildError, expectations: Expectation[],
+ *   document?: { bodies: Record<string, BodyInfo> }, view: string | null, ms: number }} BuildReply
+ */
+
+/** @type {{ postMessage(message: string): void } | undefined} */
+// @ts-ignore: provided by WKWebView in the application.
+const native = window.webkit?.messageHandlers?.mogambo;
+
+/** @param {string} id */
+const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+const source = /** @type {HTMLTextAreaElement} */ ($("source"));
+const buildState = $("build-state");
+const errorBox = $("error");
+const bodiesList = $("bodies");
+const expectationsList = $("expectations");
+const hover = $("hover");
+const stats = $("stats");
+
+const viewport = new Viewport(/** @type {HTMLCanvasElement} */ ($("canvas")), ({ face, body }) => {
+  hover.textContent = face ? `${face}  ·  ${body}` : "Drag to orbit · Shift-drag to pan · Scroll or pinch to zoom";
+});
+
+// ---- Requests to the shell ------------------------------------------------
+
+let nextId = 1;
+/** @type {Map<number, (reply: any) => void>} */
+const pending = new Map();
+
+/**
+ * @param {string} op
+ * @param {Record<string, unknown>} [fields]
+ * @returns {Promise<any>}
+ */
+function request(op, fields = {}) {
+  if (!native) {
+    return Promise.reject(new Error("not running inside the Mogambo application"));
+  }
+  const id = nextId++;
+  return new Promise((resolve) => {
+    pending.set(id, resolve);
+    native.postMessage(JSON.stringify({ id, op, ...fields }));
+  });
+}
+
+let snapshotWanted = false;
+let firstModel = true;
+
+// ---- Building -------------------------------------------------------------
+
+let building = false;
+let again = false;
+
+async function build() {
+  if (building) {
+    again = true;
+    return;
+  }
+  building = true;
+  buildState.textContent = "Building…";
+  buildState.className = "pill";
+  try {
+    /** @type {BuildReply} */
+    const reply = await request("build", { source: source.value });
+    showReport(reply);
+    if (reply.view) {
+      const response = await fetch(reply.view);
+      if (response.ok) {
+        const view = parseView(await response.arrayBuffer());
+        viewport.show(view, firstModel);
+        firstModel = false;
+        stats.textContent = `${view.bodies.length} ${view.bodies.length === 1 ? "body" : "bodies"} · ${viewport.triangles.toLocaleString()} triangles · built in ${reply.ms.toFixed(0)} ms`;
+        if (snapshotWanted) {
+          snapshotWanted = false;
+          requestAnimationFrame(() => request("snapshot", { png: viewport.snapshot() }));
+        }
+      }
+    }
+  } finally {
+    building = false;
+    if (again) {
+      again = false;
+      build();
+    }
+  }
+}
+
+/** @param {BuildReply} reply */
+function showReport(reply) {
+  if (reply.error) {
+    const e = reply.error;
+    buildState.textContent = "Error";
+    buildState.className = "pill bad";
+    errorBox.hidden = false;
+    errorBox.textContent = `Line ${e.at.line}, column ${e.at.column}: ${e.message}${e.hint ? `\n${e.hint}` : ""}`;
+  } else {
+    const unmet = reply.expectations.filter((x) => !x.met).length;
+    buildState.textContent = unmet ? `${unmet} expectation${unmet === 1 ? "" : "s"} not met` : "Built";
+    buildState.className = unmet ? "pill bad" : "pill ok";
+    errorBox.hidden = true;
+  }
+  bodiesList.replaceChildren(
+    ...Object.entries(reply.document?.bodies ?? {}).map(([name, b]) =>
+      row(name, `${b.faces} faces · ${b.edges} edges`),
+    ),
+  );
+  expectationsList.replaceChildren(
+    ...reply.expectations.map((x) => {
+      const li = row(`${x.measure} of ${x.body}`, x.actual === null ? "not measured" : `${fmt(x.actual)} (want ${fmt(x.expected)})`);
+      li.className = x.met ? "met" : "unmet";
+      return li;
+    }),
+  );
+}
+
+/** @param {number} v */
+const fmt = (v) => (Math.abs(v) >= 1000 ? v.toFixed(1) : v.toPrecision(6));
+
+/** @param {string} label @param {string} value */
+function row(label, value) {
+  const li = document.createElement("li");
+  const a = document.createElement("span");
+  a.textContent = label;
+  const b = document.createElement("span");
+  b.className = "muted";
+  b.textContent = value;
+  li.append(a, b);
+  return li;
+}
+
+// ---- Editing --------------------------------------------------------------
+
+/** @type {number | undefined} */
+let editTimer;
+/** @type {number | undefined} */
+let buildTimer;
+
+source.addEventListener("input", () => {
+  clearTimeout(editTimer);
+  clearTimeout(buildTimer);
+  editTimer = window.setTimeout(() => request("edit", { source: source.value }), 150);
+  // Rebuild once typing pauses: models build in milliseconds.
+  buildTimer = window.setTimeout(build, 500);
+});
+
+source.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    source.setRangeText("  ", source.selectionStart, source.selectionEnd, "end");
+    source.dispatchEvent(new Event("input"));
+  }
+});
+
+for (const button of document.querySelectorAll("#view-buttons button")) {
+  button.addEventListener("click", () => {
+    const view = /** @type {HTMLElement} */ (button).dataset.view ?? "fit";
+    viewport.command(view);
+    if (view === "edges") {
+      button.setAttribute("aria-pressed", String(viewport.showEdges));
+    }
+  });
+}
+
+// ---- Messages from the shell ----------------------------------------------
+
+/** @param {any} message */
+function receive(message) {
+  if (typeof message.id === "number" && pending.has(message.id)) {
+    const resolve = /** @type {(reply: any) => void} */ (pending.get(message.id));
+    pending.delete(message.id);
+    resolve(message);
+    return;
+  }
+  switch (message.event) {
+    case "document":
+      source.value = message.source;
+      snapshotWanted = Boolean(message.snapshot);
+      firstModel = true;
+      build();
+      break;
+    case "build":
+      build();
+      break;
+    case "view": {
+      viewport.command(message.command);
+      const button = document.querySelector(`#view-buttons button[data-view="${message.command}"]`);
+      if (button && message.command === "edges") {
+        button.setAttribute("aria-pressed", String(viewport.showEdges));
+      }
+      break;
+    }
+  }
+}
+
+// @ts-ignore: the shell calls `window.mogambo.receive`.
+window.mogambo = { receive };
+
+request("hello").then(receive, (e) => {
+  hover.textContent = String(e.message ?? e);
+});

@@ -40,6 +40,10 @@ exists today:
   specified in [`docs/format`](docs/format/document.md)),
 - the `mogambo` command line, which also serves the engine over the Model
   Context Protocol (`crates/mogambo-cli`),
+- the start of the desktop application, on macOS so far: a native window
+  and menus around the system's web view, with a document editor that
+  rebuilds as you type and our own WebGL viewport (`crates/mogambo-app`,
+  [record 0016](docs/decisions/0016-the-application-shell-and-viewport.md)),
 - deterministic random inputs for property tests (`crates/mogambo-testkit`),
 - continuous integration that proves identical output on Linux, macOS and
   Windows, on both x86-64 and ARM.
@@ -92,6 +96,14 @@ example `"units": "in"`.
 The same script produces the same report, byte for byte, on every supported
 platform. When a command fails, the report says which one, why, and what would
 fix it.
+
+## The application
+
+On a Mac, `tools/macos-app.sh` builds `target/macos/Mogambo.app` and a disk
+image to install it from; `cargo run --release -p mogambo-app -- FILE.mog`
+runs it straight from the source tree. Edit the document on the left and
+the model rebuilds as you type. Drag to orbit, shift-drag to pan, scroll or
+pinch to zoom; the face under the cursor is named in the status bar.
 
 ## From Python
 

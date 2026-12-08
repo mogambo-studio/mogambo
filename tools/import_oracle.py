@@ -30,6 +30,7 @@ from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GeomAbs import GeomAbs_Line
 
@@ -45,7 +46,7 @@ def filleted_box():
     fillet = BRepFilletAPI_MakeFillet(box)
     explorer = TopExp_Explorer(box, TopAbs_EDGE)
     while explorer.More():
-        edge = explorer.Current()
+        edge = TopoDS.Edge_s(explorer.Current())
         curve = BRepAdaptor_Curve(edge)
         if curve.GetType() == GeomAbs_Line and abs(curve.Line().Direction().Z()) > 0.99:
             fillet.Add(4.0, edge)

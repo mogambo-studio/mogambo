@@ -12,6 +12,13 @@
 // or native renderer can replace this one behind it.
 
 /** @typedef {import("./view-format.js").View} View */
+/**
+ * A sketch as the viewport draws it: its plane, its solved points and
+ * radii, its curves by the points they use, and which points may move.
+ * @typedef {{ origin: number[], normal: number[], x_axis: number[],
+ *   points: Record<string, [number, number]>, radii: Record<string, number>,
+ *   curves: { kind: string, id: string, points: string[] }[], movable: string[] }} Sketch2D
+ */
 
 const FACE_VS = `#version 300 es
 in vec3 position;
@@ -189,6 +196,12 @@ export class Viewport {
     /** Which faces are chosen, one texel each.
      * @type {((face: string) => boolean) | null} */
     this.chooser = null;
+    /** @type {Sketch2D | null} */
+    this.sketch = null;
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.sketchEdges = null;
+    /** @type {((point: string, x: number, y: number) => void) | null} */
+    this.onMove = null;
     this.chosenTexture = gl.createTexture();
     this.uploadChosen();
     this.listen();
@@ -263,6 +276,89 @@ export class Viewport {
       this.fit();
     }
     this.draw();
+  }
+
+  /**
+   * Shows a sketch over the model, square to its plane, or none. Its
+   * movable points can be dragged; `onMove` hears where one was let go.
+   * @param {Sketch2D | null} sketch
+   * @param {(point: string, x: number, y: number) => void} [onMove]
+   */
+  showSketch(sketch, onMove) {
+    this.sketch = sketch;
+    this.onMove = onMove ?? null;
+    if (sketch) {
+      const z = unit(sketch.normal);
+      const x = unit(sketch.x_axis);
+      this.eye = z;
+      this.up = cross(z, x);
+    }
+    this.uploadSketch();
+    this.draw();
+  }
+
+  /** The model-space position of sketch coordinates.
+   * @param {[number, number]} p @returns {V3} */
+  sketchPoint(p) {
+    const s = /** @type {Sketch2D} */ (this.sketch);
+    const x = unit(s.x_axis);
+    const y = cross(unit(s.normal), x);
+    return [0, 1, 2].map((k) => s.origin[k] + x[k] * p[0] + y[k] * p[1]);
+  }
+
+  uploadSketch() {
+    const gl = this.gl;
+    if (this.sketchEdges) {
+      gl.deleteVertexArray(this.sketchEdges.vao);
+      this.sketchEdges = null;
+    }
+    const s = this.sketch;
+    if (!s) {
+      return;
+    }
+    /** @type {number[]} */
+    const segs = [];
+    /** @param {V3} a @param {V3} b */
+    const seg = (a, b) => segs.push(...a, ...b);
+    /** @param {[number, number]} c @param {number} r @param {number} a0 @param {number} a1 */
+    const arc = (c, r, a0, a1) => {
+      const n = Math.max(8, Math.ceil(((a1 - a0) / (2 * Math.PI)) * 96));
+      let prev = this.sketchPoint([c[0] + r * Math.cos(a0), c[1] + r * Math.sin(a0)]);
+      for (let i = 1; i <= n; i++) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        const next = this.sketchPoint([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+        seg(prev, next);
+        prev = next;
+      }
+    };
+    for (const c of s.curves) {
+      const p = c.points.map((id) => s.points[id]);
+      if (p.some((q) => !q)) {
+        continue;
+      }
+      if (c.kind === "line") {
+        seg(this.sketchPoint(p[0]), this.sketchPoint(p[1]));
+      } else if (c.kind === "circle") {
+        arc(p[0], s.radii[c.id] ?? 1, 0, 2 * Math.PI);
+      } else {
+        const [cen, from, to] = p;
+        const r = Math.hypot(from[0] - cen[0], from[1] - cen[1]);
+        const a0 = Math.atan2(from[1] - cen[1], from[0] - cen[0]);
+        let a1 = Math.atan2(to[1] - cen[1], to[0] - cen[0]);
+        if (a1 <= a0) {
+          a1 += 2 * Math.PI;
+        }
+        arc(cen, r, a0, a1);
+      }
+    }
+    // Each point as a small cross, a hundredth of the view across.
+    const size = this.scale * 0.015;
+    for (const [id, p] of Object.entries(s.points)) {
+      const k = s.movable.includes(id) ? size : size * 0.6;
+      seg(this.sketchPoint([p[0] - k, p[1]]), this.sketchPoint([p[0] + k, p[1]]));
+      seg(this.sketchPoint([p[0], p[1] - k]), this.sketchPoint([p[0], p[1] + k]));
+    }
+    this.sketchEdges = this.edgeBuffers(new Float32Array(segs));
   }
 
   /**
@@ -488,7 +584,84 @@ export class Viewport {
       gl.bindVertexArray(this.edges.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.edges.count);
     }
+    if (this.sketchEdges && this.sketchEdges.count > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.edgeProgram);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
+      gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
+      gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 2.0 * dpr);
+      gl.uniform3f(gl.getUniformLocation(this.edgeProgram, "tint"), 0.18, 0.44, 0.9);
+      gl.bindVertexArray(this.sketchEdges.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.sketchEdges.count);
+      gl.enable(gl.DEPTH_TEST);
+    }
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * The model-space point under a point of the canvas on the sketch's
+   * plane, in sketch coordinates.
+   * @param {number} px @param {number} py
+   * @returns {[number, number] | null}
+   */
+  onSketch(px, py) {
+    const s = this.sketch;
+    if (!s) {
+      return null;
+    }
+    const { x, y, z } = this.basis();
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    const per = (2 * this.scale) / h;
+    const ox = (px - w / 2) * per;
+    const oy = (h / 2 - py) * per;
+    /** @type {V3} */
+    const p0 = [0, 1, 2].map((k) => this.target[k] + x[k] * ox + y[k] * oy);
+    const n = unit(s.normal);
+    const along = dot(z, n);
+    if (Math.abs(along) < 1e-9) {
+      return null;
+    }
+    const t = dot(/** @type {V3} */ ([0, 1, 2].map((k) => s.origin[k] - p0[k])), n) / along;
+    const q = [0, 1, 2].map((k) => p0[k] + z[k] * t - s.origin[k]);
+    const sx = unit(s.x_axis);
+    const sy = cross(n, sx);
+    return [dot(/** @type {V3} */ (q), sx), dot(/** @type {V3} */ (q), sy)];
+  }
+
+  /**
+   * The movable sketch point nearest a point of the canvas, within a few
+   * pixels.
+   * @param {number} px @param {number} py
+   */
+  sketchPointAt(px, py) {
+    const s = this.sketch;
+    if (!s) {
+      return null;
+    }
+    const vp = this.viewProj();
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    let best = null;
+    let bestD = 10;
+    for (const id of s.movable) {
+      const p = s.points[id];
+      if (!p) {
+        continue;
+      }
+      const q = this.sketchPoint(p);
+      const cx = vp[0] * q[0] + vp[4] * q[1] + vp[8] * q[2] + vp[12];
+      const cy = vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13];
+      const sx = ((cx + 1) / 2) * w;
+      const sy = ((1 - cy) / 2) * h;
+      const d = Math.hypot(sx - px, sy - py);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
   }
 
   /**
@@ -548,15 +721,39 @@ export class Viewport {
     const c = this.canvas;
     /** @type {{ x: number, y: number, pan: boolean } | null} */
     let drag = null;
+    /** @type {string | null} */
+    let dragging = null;
     c.addEventListener("pointerdown", (e) => {
       c.setPointerCapture(e.pointerId);
+      const rect = c.getBoundingClientRect();
+      if (this.sketch && e.button === 0 && !e.shiftKey) {
+        dragging = this.sketchPointAt(e.clientX - rect.left, e.clientY - rect.top);
+        if (dragging) {
+          return;
+        }
+      }
       drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 || e.button === 1 };
     });
     c.addEventListener("pointerup", () => {
+      if (dragging && this.sketch && this.onMove) {
+        const p = this.sketch.points[dragging];
+        this.onMove(dragging, p[0], p[1]);
+      }
+      dragging = null;
       drag = null;
     });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("pointermove", (e) => {
+      if (dragging && this.sketch) {
+        const rect = c.getBoundingClientRect();
+        const p = this.onSketch(e.clientX - rect.left, e.clientY - rect.top);
+        if (p) {
+          this.sketch.points[dragging] = p;
+          this.uploadSketch();
+          this.draw();
+        }
+        return;
+      }
       if (drag) {
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;

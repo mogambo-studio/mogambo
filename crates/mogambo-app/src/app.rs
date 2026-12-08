@@ -60,6 +60,8 @@ pub struct App {
     view: Option<(u32, Vec<u8>)>,
     generation: u32,
     snapshot: Option<PathBuf>,
+    /// A sketch or feature to choose once the model is built.
+    select: Option<String>,
 }
 
 impl App {
@@ -79,7 +81,15 @@ impl App {
             view: None,
             generation: 0,
             snapshot,
+            select: None,
         })
+    }
+
+    /// Chooses a sketch or feature once the model is built, as if the
+    /// person had: for snapshots of the sketcher.
+    pub fn selecting(mut self, select: Option<String>) -> Self {
+        self.select = select;
+        self
     }
 
     /// The window title.
@@ -162,6 +172,32 @@ impl App {
                         }
                         self.build()
                     }
+                    "movePoint" => {
+                        let field =
+                            |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+                        let num = |k: &str| req.get(k).and_then(Value::as_f64);
+                        match (num("x"), num("y")) {
+                            (Some(x), Some(y)) => {
+                                match self.move_point(&field("sketch"), &field("point"), x, y) {
+                                    Ok(()) => {
+                                        actions.push(Action::Retitle);
+                                        Value::object([(
+                                            "source",
+                                            Value::from(self.source.as_str()),
+                                        )])
+                                    }
+                                    Err(e) => Value::object([("error", Value::from(e))]),
+                                }
+                            }
+                            _ => Value::object([("error", Value::from("`x` and `y` are numbers"))]),
+                        }
+                    }
+                    "log" => {
+                        if let Some(m) = req.get("message").and_then(Value::as_str) {
+                            eprintln!("page: {m}");
+                        }
+                        Value::object(Vec::<(&str, Value)>::new())
+                    }
                     "menu" => {
                         if let Some(item) = req.get("item").and_then(Value::as_str) {
                             actions.push(Action::Menu(item.to_owned()));
@@ -210,6 +246,10 @@ impl App {
             ("source", Value::from(self.source.as_str())),
             ("edited", Value::from(self.is_edited())),
             ("snapshot", Value::from(self.snapshot.is_some())),
+            (
+                "select",
+                self.select.as_deref().map_or(Value::Null, Value::from),
+            ),
         ])
     }
 
@@ -255,7 +295,16 @@ impl App {
                 .iter()
                 .filter_map(|item| {
                     let (kind, name, body) = match &item.kind {
-                        mogambo_document::ItemKind::Sketch(s) => ("sketch", s.id.clone(), None),
+                        mogambo_document::ItemKind::Sketch(s) => {
+                            return Some(Value::object([
+                                ("kind", Value::from("sketch")),
+                                ("name", Value::from(s.id.as_str())),
+                                ("body", Value::Null),
+                                ("line", Value::from(item.pos.line)),
+                                ("curves", sketch_curves(s)),
+                                ("movable", movable_points(s)),
+                            ]));
+                        }
                         mogambo_document::ItemKind::Feature(f) => {
                             let body = f.args.iter().find(|a| a.name == "body").and_then(|a| {
                                 match &a.value {
@@ -349,6 +398,110 @@ impl App {
     }
 }
 
+impl App {
+    /// Moves a sketch point by rewriting its statement's coordinates.
+    /// Only points written with plain numbers move; one placed by an
+    /// expression keeps the meaning its author gave it.
+    fn move_point(&mut self, sketch: &str, point: &str, x: f64, y: f64) -> Result<(), String> {
+        let doc = mogambo_document::parse(&self.source).map_err(|e| e.message)?;
+        let s = doc
+            .items
+            .iter()
+            .find_map(|i| match &i.kind {
+                mogambo_document::ItemKind::Sketch(s) if s.id == sketch => Some(s),
+                _ => None,
+            })
+            .ok_or_else(|| format!("no sketch is called {sketch}"))?;
+        let line = s
+            .lines
+            .iter()
+            .find(|l| matches!(&l.stmt, mogambo_document::SketchStmt::Point { id, .. } if id == point))
+            .ok_or_else(|| format!("no point {point} in {sketch}"))?;
+        if !movable_points(s)
+            .as_array()
+            .is_some_and(|m| m.iter().any(|v| v.as_str() == Some(point)))
+        {
+            return Err(format!("{point} is placed by an expression"));
+        }
+        let round = |v: f64| {
+            let r = (v * 100.0).round() / 100.0;
+            let t = format!("{r}");
+            if t == "-0" { String::from("0") } else { t }
+        };
+        let mut lines: Vec<String> = self.source.split('\n').map(str::to_owned).collect();
+        let text = lines
+            .get_mut(line.pos.line - 1)
+            .ok_or("the point's line is missing")?;
+        let start = text
+            .find(" at (")
+            .ok_or("the point's statement has no coordinates")?;
+        let end = text[start..]
+            .find(')')
+            .ok_or("the point's statement has no coordinates")?
+            + start;
+        text.replace_range(start..=end, &format!(" at ({}, {})", round(x), round(y)));
+        self.source = lines.join("\n");
+        Ok(())
+    }
+}
+
+/// A sketch's lines, circles and arcs, by the points they use.
+fn sketch_curves(s: &mogambo_document::Sketch) -> Value {
+    use mogambo_document::SketchStmt;
+    Value::Array(
+        s.lines
+            .iter()
+            .filter_map(|l| match &l.stmt {
+                SketchStmt::Line { id, from, to } => Some(Value::object([
+                    ("kind", Value::from("line")),
+                    ("id", Value::from(id.as_str())),
+                    ("points", Value::from(vec![from.as_str(), to.as_str()])),
+                ])),
+                SketchStmt::Circle { id, centre, .. } => Some(Value::object([
+                    ("kind", Value::from("circle")),
+                    ("id", Value::from(id.as_str())),
+                    ("points", Value::from(vec![centre.as_str()])),
+                ])),
+                SketchStmt::Arc {
+                    id,
+                    centre,
+                    from,
+                    to,
+                } => Some(Value::object([
+                    ("kind", Value::from("arc")),
+                    ("id", Value::from(id.as_str())),
+                    (
+                        "points",
+                        Value::from(vec![centre.as_str(), from.as_str(), to.as_str()]),
+                    ),
+                ])),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// The points of a sketch written with plain numbers, which can be dragged.
+fn movable_points(s: &mogambo_document::Sketch) -> Value {
+    use mogambo_document::{Expr, SketchStmt};
+    let plain = |e: &Expr| match e {
+        Expr::Number { unit, .. } => unit.is_none(),
+        Expr::Neg(inner) => matches!(&**inner, Expr::Number { unit: None, .. }),
+        _ => false,
+    };
+    Value::Array(
+        s.lines
+            .iter()
+            .filter_map(|l| match &l.stmt {
+                SketchStmt::Point { id, at } if plain(&at[0]) && plain(&at[1]) => {
+                    Some(Value::from(id.as_str()))
+                }
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
 fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -410,6 +563,27 @@ mod tests {
         assert!(bytes.starts_with(b"MOGVIEW1"));
         assert!(app.serve("/index.html").is_some());
         assert!(app.serve("/view/999.mview").is_none());
+    }
+
+    #[test]
+    fn dragging_a_point_rewrites_only_plain_coordinates() {
+        let mut app = App::new(None, None).unwrap();
+        let doc = "mogambo 0\nunits mm\nkernel 1\n\nparam w = 10 mm\n\nsketch s on xy {\n  point a at (0, 0)  # corner\n  point b at (w, 0)\n}\n";
+        app.handle(
+            &Value::object([
+                ("id", Value::from(1)),
+                ("op", Value::from("edit")),
+                ("source", Value::from(doc)),
+            ])
+            .to_compact(),
+        );
+        let (reply, _) = app.handle(
+            r#"{"id": 2, "op": "movePoint", "sketch": "s", "point": "a", "x": 1.234, "y": -5}"#,
+        );
+        assert!(reply.contains("point a at (1.23, -5)  # corner"), "{reply}");
+        let (reply, _) = app
+            .handle(r#"{"id": 3, "op": "movePoint", "sketch": "s", "point": "b", "x": 1, "y": 1}"#);
+        assert!(reply.contains("placed by an expression"), "{reply}");
     }
 
     #[test]

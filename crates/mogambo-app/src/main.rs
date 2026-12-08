@@ -28,9 +28,11 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let mut file = None;
     let mut snapshot = None;
+    let mut select = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--select" => select = args.next(),
             "--snapshot" => match args.next() {
                 Some(p) => snapshot = Some(PathBuf::from(p)),
                 None => {
@@ -48,7 +50,7 @@ fn main() -> ExitCode {
         }
     }
     let app = match app::App::new(file, snapshot.clone()) {
-        Ok(a) => a,
+        Ok(a) => a.selecting(select),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::FAILURE;

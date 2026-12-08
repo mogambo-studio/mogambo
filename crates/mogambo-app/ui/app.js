@@ -12,9 +12,13 @@ import { Viewport } from "./viewport.js";
  * @typedef {{ id?: string, measure: string, body: string, expected: number,
  *   actual: number | null, allowed: number, met: boolean }} Expectation
  * @typedef {{ faces: number, edges: number, vertices: number }} BodyInfo
- * @typedef {{ kind: string, name: string, body: string | null, line: number }} TreeItem
+ * @typedef {{ kind: string, name: string, body: string | null, line: number,
+ *   curves?: { kind: string, id: string, points: string[] }[], movable?: string[] }} TreeItem
+ * @typedef {{ origin: number[], normal: number[], x_axis: number[],
+ *   points: Record<string, [number, number]>, radii: Record<string, number> }} SketchInfo
  * @typedef {{ ok: boolean, error?: BuildError, expectations: Expectation[],
- *   document?: { bodies: Record<string, BodyInfo> }, view: string | null, ms: number,
+ *   document?: { bodies: Record<string, BodyInfo>, sketches: Record<string, SketchInfo> },
+ *   view: string | null, ms: number,
  *   tree: TreeItem[] }} BuildReply
  */
 
@@ -55,6 +59,8 @@ const expectationsList = $("expectations");
 const treeList = $("tree");
 /** @type {string | null} */
 let selected = null;
+/** @type {BuildReply | null} */
+let lastReply = null;
 const hover = $("hover");
 const stats = $("stats");
 
@@ -85,6 +91,16 @@ function request(op, fields = {}) {
 }
 
 let snapshotWanted = false;
+/** @type {string | null} */
+let selectWanted = null;
+
+// Errors in the page go to the shell, which prints them.
+window.addEventListener("error", (e) => {
+  request("log", { message: `${e.message} at ${e.filename}:${e.lineno}` });
+});
+window.addEventListener("unhandledrejection", (e) => {
+  request("log", { message: String(e.reason?.stack ?? e.reason) });
+});
 let firstModel = true;
 
 // ---- Building -------------------------------------------------------------
@@ -103,7 +119,9 @@ async function build() {
   try {
     /** @type {BuildReply} */
     const reply = await request("build", { source: source.value });
+    lastReply = reply;
     showReport(reply);
+    refreshSketch();
     if (!reply.view && snapshotWanted) {
       // Nothing to show: take the picture anyway, so a test run ends.
       snapshotWanted = false;
@@ -116,12 +134,24 @@ async function build() {
         viewport.show(view, firstModel);
         firstModel = false;
         stats.textContent = `${view.bodies.length} ${view.bodies.length === 1 ? "body" : "bodies"} · ${viewport.triangles.toLocaleString()} triangles · built in ${reply.ms.toFixed(0)} ms`;
+        if (selectWanted) {
+          const item = reply.tree.find((t) => t.name === selectWanted);
+          selectWanted = null;
+          if (item) {
+            select(item);
+          }
+        }
         if (snapshotWanted) {
           snapshotWanted = false;
-          requestAnimationFrame(() => request("snapshot", { png: viewport.snapshot() }));
+          // A timer, not an animation frame: a window the system thinks
+          // unseen, as on a locked screen, gets no frames, and the
+          // snapshot renders on its own.
+          setTimeout(() => request("snapshot", { png: viewport.snapshot() }), 0);
         }
       }
     }
+  } catch (e) {
+    request("log", { message: `build failed: ${/** @type {any} */ (e)?.stack ?? e}` });
   } finally {
     building = false;
     if (again) {
@@ -187,6 +217,7 @@ function select(item) {
     li.setAttribute("aria-selected", String(name === selected));
   }
   const prefix = selected;
+  refreshSketch();
   viewport.highlight(prefix ? (face) => face.startsWith(`${prefix}:`) || face.startsWith(`${prefix}.`) || face.includes(`(${prefix}:`) : null);
   if (prefix) {
     const lines = source.value.split("\n");
@@ -195,6 +226,39 @@ function select(item) {
     source.setSelectionRange(start, start + (lines[item.line - 1] ?? "").length);
     const lineHeight = parseFloat(getComputedStyle(source).lineHeight) || 18;
     source.scrollTop = Math.max(0, (item.line - 3) * lineHeight);
+  }
+}
+
+/** Shows the chosen sketch over the model, if a sketch is chosen. */
+function refreshSketch() {
+  const item = lastReply?.tree.find((t) => t.name === selected && t.kind === "sketch");
+  const info = item ? lastReply?.document?.sketches?.[item.name] : undefined;
+  if (!item || !info) {
+    if (viewport.sketch) {
+      viewport.showSketch(null);
+    }
+    return;
+  }
+  const already = viewport.sketch !== null;
+  viewport.showSketch(
+    {
+      ...info,
+      points: Object.fromEntries(Object.entries(info.points).map(([k, v]) => [k, [v[0], v[1]]])),
+      curves: item.curves ?? [],
+      movable: item.movable ?? [],
+    },
+    async (point, x, y) => {
+      const reply = await request("movePoint", { sketch: item.name, point, x, y });
+      if (reply.source) {
+        source.value = reply.source;
+        build();
+      } else if (reply.error) {
+        hover.textContent = reply.error;
+      }
+    },
+  );
+  if (!already) {
+    viewport.fit();
   }
 }
 
@@ -260,6 +324,7 @@ function receive(message) {
     case "document":
       source.value = message.source;
       snapshotWanted = Boolean(message.snapshot);
+      selectWanted = message.select ?? null;
       firstModel = true;
       build();
       break;

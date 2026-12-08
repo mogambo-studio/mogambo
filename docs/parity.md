@@ -17,6 +17,7 @@ limits), **planned**.
 | Feature | Stage | Status |
 |---|---|---|
 | Sketches: lines, arcs, circles, points | 1 | done |
+| Interactive sketching in the application | 2 | partial: sketches shown on their planes, points dragged and solved; drawing new curves by hand next |
 | Sketch constraints and dimensions, with diagnostics | 1 | done |
 | Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | planned |
 | Driven (reference) dimensions, equations, global variables | 2 | planned |

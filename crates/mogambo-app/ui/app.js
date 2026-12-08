@@ -121,6 +121,13 @@ async function build() {
     const reply = await request("build", { source: source.value });
     lastReply = reply;
     showReport(reply);
+    if (selectWanted) {
+      const item = reply.tree.find((t) => t.name === selectWanted);
+      selectWanted = null;
+      if (item && selected !== item.name) {
+        select(item);
+      }
+    }
     refreshSketch();
     if (!reply.view && snapshotWanted) {
       // Nothing to show: take the picture anyway, so a test run ends.
@@ -134,13 +141,6 @@ async function build() {
         viewport.show(view, firstModel);
         firstModel = false;
         stats.textContent = `${view.bodies.length} ${view.bodies.length === 1 ? "body" : "bodies"} · ${viewport.triangles.toLocaleString()} triangles · built in ${reply.ms.toFixed(0)} ms`;
-        if (selectWanted) {
-          const item = reply.tree.find((t) => t.name === selectWanted);
-          selectWanted = null;
-          if (item) {
-            select(item);
-          }
-        }
         if (snapshotWanted) {
           snapshotWanted = false;
           // A timer, not an animation frame: a window the system thinks
@@ -237,6 +237,7 @@ function refreshSketch() {
     if (viewport.sketch) {
       viewport.showSketch(null);
     }
+    sketcher.leave();
     return;
   }
   const already = viewport.sketch !== null;
@@ -260,7 +261,439 @@ function refreshSketch() {
   if (!already) {
     viewport.fit();
   }
+  sketcher.enter(item.name, item.curves ?? []);
 }
+
+// ---- Drawing in a sketch --------------------------------------------------
+//
+// Every tool turns into an edit of the document's text, made by the shell
+// (sketchDraw, sketchConstrain, sketchDelete), which is then built like any
+// other change. Clicking an existing point reuses it, so lines join.
+
+/**
+ * A place a tool was clicked: an existing point's name, or coordinates.
+ * @typedef {string | [number, number]} Place
+ */
+
+const sketchTools = $("sketch-tools");
+const newSketch = /** @type {HTMLSelectElement} */ ($("new-sketch"));
+const dimensionInput = /** @type {HTMLInputElement} */ ($("dimension-value"));
+const deleteButton = /** @type {HTMLButtonElement} */ ($("sketch-delete"));
+
+/** Points of each tool before it makes its shape. */
+const CLICKS = /** @type {Record<string, number>} */ ({ line: 2, rectangle: 2, circle: 2, arc: 3 });
+
+const sketcher = {
+  /** @type {string | null} */
+  sketch: null,
+  /** @type {{ kind: string, id: string, points: string[] }[]} */
+  curves: [],
+  tool: "select",
+  /** @type {Set<string>} */
+  chosen: new Set(),
+  /** @type {Place[]} */
+  clicks: [],
+  /** @type {[number, number] | null} */
+  cursor: null,
+  /** @type {{ kind: string, refs: string[] } | null} */
+  pendingDimension: null,
+
+  /** @param {string} name @param {{ kind: string, id: string, points: string[] }[]} curves */
+  enter(name, curves) {
+    if (this.sketch !== name) {
+      this.sketch = name;
+      this.chosen = new Set();
+      this.clicks = [];
+      this.setTool("select");
+    }
+    this.curves = curves;
+    // Forget what is no longer there.
+    const s = viewport.sketch;
+    for (const id of [...this.chosen]) {
+      if (!curves.some((c) => c.id === id) && !(s && id in s.points)) {
+        this.chosen.delete(id);
+      }
+    }
+    viewport.onSketchClick = (p, hit, shift) => this.click(p, hit, shift);
+    viewport.onSketchHover = (p, hit) => this.hover(p, hit);
+    for (const el of sketchTools.querySelectorAll("[data-in-sketch]")) {
+      /** @type {HTMLElement} */ (el).hidden = false;
+    }
+    this.update();
+  },
+
+  leave() {
+    if (this.sketch === null) {
+      return;
+    }
+    this.sketch = null;
+    this.chosen = new Set();
+    this.clicks = [];
+    this.hideDimension();
+    viewport.onSketchClick = null;
+    viewport.onSketchHover = null;
+    viewport.dragPoints = true;
+    for (const el of sketchTools.querySelectorAll("[data-in-sketch]")) {
+      /** @type {HTMLElement} */ (el).hidden = true;
+    }
+  },
+
+  /** @param {string} tool */
+  setTool(tool) {
+    this.tool = tool;
+    this.clicks = [];
+    viewport.dragPoints = tool === "select";
+    for (const b of sketchTools.querySelectorAll("[data-tool]")) {
+      b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.tool === tool));
+    }
+    hover.textContent =
+      tool === "select"
+        ? "Click to choose · Shift-click to add · Drag points to move them"
+        : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
+    this.update();
+  },
+
+  /** The coordinates of a place.
+   * @param {Place} place @returns {[number, number] | null} */
+  where(place) {
+    if (typeof place !== "string") {
+      return place;
+    }
+    return viewport.sketch?.points[place] ?? null;
+  },
+
+  /** @param {string} id */
+  kindOf(id) {
+    return this.curves.find((c) => c.id === id)?.kind ?? (viewport.sketch && id in viewport.sketch.points ? "point" : null);
+  },
+
+  /** @param {[number, number]} p @param {import("./viewport.js").SketchHit} hit @param {boolean} shift */
+  click(p, hit, shift) {
+    if (this.tool === "select") {
+      const id = hit.point ?? hit.curve;
+      if (!id) {
+        this.chosen.clear();
+      } else if (shift) {
+        if (this.chosen.has(id)) {
+          this.chosen.delete(id);
+        } else {
+          this.chosen.add(id);
+        }
+      } else if (this.chosen.size === 1 && this.chosen.has(id)) {
+        this.chosen.clear();
+      } else {
+        this.chosen = new Set([id]);
+      }
+      this.hideDimension();
+      this.update();
+      return;
+    }
+    this.clicks.push(hit.point ?? p);
+    if (this.clicks.length >= CLICKS[this.tool]) {
+      const at = this.clicks;
+      this.clicks = [];
+      this.draw(at);
+    }
+    this.update();
+  },
+
+  /** @param {[number, number]} p @param {import("./viewport.js").SketchHit} hit */
+  hover(p, hit) {
+    this.cursor = hit.point ? this.where(hit.point) : p;
+    if (this.tool !== "select" && this.clicks.length > 0) {
+      this.update();
+    }
+  },
+
+  /** Makes the current tool's shape from its places.
+   * @param {Place[]} at */
+  async draw(at) {
+    /** @type {Record<string, unknown>} */
+    const fields = { sketch: this.sketch, kind: this.tool, at };
+    if (this.tool === "circle") {
+      const c = this.where(at[0]);
+      const r = this.where(at[1]);
+      if (!c || !r) {
+        return;
+      }
+      fields.at = [at[0]];
+      fields.radius = Math.hypot(r[0] - c[0], r[1] - c[1]);
+    }
+    const tool = this.tool;
+    const reply = await this.edit("sketchDraw", fields);
+    // Lines go on from where the last one ended.
+    if (reply && tool === "line" && this.tool === "line" && reply.points?.[1]) {
+      this.clicks = [reply.points[1]];
+    }
+  },
+
+  /** Sends an edit; on success shows the new source and builds.
+   * @param {string} op @param {Record<string, unknown>} fields */
+  async edit(op, fields) {
+    const reply = await request(op, fields);
+    if (reply.error) {
+      hover.textContent = reply.error;
+      return null;
+    }
+    source.value = reply.source;
+    build();
+    return reply;
+  },
+
+  /** The chosen things, by kind. */
+  sorted() {
+    /** @type {Record<string, string[]>} */
+    const by = { point: [], line: [], round: [] };
+    for (const id of this.chosen) {
+      const k = this.kindOf(id);
+      if (k === "point" || k === "line") {
+        by[k].push(id);
+      } else if (k === "circle" || k === "arc") {
+        by.round.push(id);
+      }
+    }
+    return { ...by, n: this.chosen.size };
+  },
+
+  /**
+   * What a constraint button would add for the chosen things, or null.
+   * @param {string} name
+   * @returns {{ kind: string, refs: string[] }[] | null}
+   */
+  constraintFor(name) {
+    const { point: P, line: L, round: R, n } = this.sorted();
+    switch (name) {
+      case "horizontal":
+      case "vertical":
+        return L.length > 0 && L.length === n ? L.map((l) => ({ kind: name, refs: [l] })) : null;
+      case "coincident":
+        if (n !== 2) return null;
+        if (P.length === 2) return [{ kind: "coincident", refs: P }];
+        if (P.length === 1 && L.length === 1) return [{ kind: "point_on_line", refs: [P[0], L[0]] }];
+        if (P.length === 1 && R.length === 1) return [{ kind: "point_on_circle", refs: [P[0], R[0]] }];
+        return null;
+      case "parallel":
+      case "perpendicular":
+        return L.length === 2 && n === 2 ? [{ kind: name, refs: L }] : null;
+      case "equal":
+        if (L.length === 2 && n === 2) return [{ kind: "equal_length", refs: L }];
+        if (R.length === 2 && n === 2) return [{ kind: "equal_radius", refs: R }];
+        return null;
+      case "tangent":
+        return L.length === 1 && R.length === 1 && n === 2 ? [{ kind: "tangent", refs: [L[0], R[0]] }] : null;
+      case "dimension": {
+        const d = this.dimension();
+        return d ? [{ kind: d.kind, refs: d.refs }] : null;
+      }
+    }
+    return null;
+  },
+
+  /** The dimension the chosen things take, with its current value.
+   * @returns {{ kind: string, refs: string[], value: number } | null} */
+  dimension() {
+    const { point: P, line: L, round: R, n } = this.sorted();
+    const pt = (/** @type {string} */ id) => viewport.sketch?.points[id];
+    const ends = (/** @type {string} */ l) => this.curves.find((c) => c.id === l)?.points ?? [];
+    if (n === 1 && L.length === 1) {
+      const [a, b] = ends(L[0]);
+      const pa = pt(a);
+      const pb = pt(b);
+      return pa && pb ? { kind: "distance", refs: [a, b], value: Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) } : null;
+    }
+    if (n === 2 && P.length === 2) {
+      const pa = pt(P[0]);
+      const pb = pt(P[1]);
+      return pa && pb ? { kind: "distance", refs: P, value: Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) } : null;
+    }
+    if (n === 1 && R.length === 1) {
+      const c = this.curves.find((x) => x.id === R[0]);
+      if (!c) return null;
+      if (c.kind === "circle") {
+        return { kind: "diameter", refs: R, value: 2 * (viewport.sketch?.radii[R[0]] ?? 0) };
+      }
+      const cen = pt(c.points[0]);
+      const from = pt(c.points[1]);
+      return cen && from ? { kind: "radius", refs: R, value: Math.hypot(from[0] - cen[0], from[1] - cen[1]) } : null;
+    }
+    if (n === 2 && L.length === 2) {
+      const dir = (/** @type {string} */ l) => {
+        const [a, b] = ends(l).map(pt);
+        return a && b ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0;
+      };
+      let deg = Math.abs(((dir(L[1]) - dir(L[0])) * 180) / Math.PI) % 180;
+      return { kind: "angle", refs: L, value: deg };
+    }
+    if (n === 2 && P.length === 1 && L.length === 1) {
+      const p = pt(P[0]);
+      const [a, b] = ends(L[0]).map(pt);
+      if (!p || !a || !b) return null;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const value = Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / len;
+      return { kind: "point_line_distance", refs: [P[0], L[0]], value };
+    }
+    return null;
+  },
+
+  /** @param {string} name */
+  async constrain(name) {
+    if (name === "dimension") {
+      const d = this.dimension();
+      if (!d) return;
+      this.pendingDimension = { kind: d.kind, refs: d.refs };
+      dimensionInput.hidden = false;
+      dimensionInput.value = String(Math.round(d.value * 100) / 100);
+      dimensionInput.focus();
+      dimensionInput.select();
+      return;
+    }
+    const all = this.constraintFor(name);
+    if (!all) return;
+    for (const c of all) {
+      const reply = await request("sketchConstrain", { sketch: this.sketch, kind: c.kind, refs: c.refs });
+      if (reply.error) {
+        hover.textContent = reply.error;
+        break;
+      }
+      source.value = reply.source;
+    }
+    build();
+  },
+
+  hideDimension() {
+    this.pendingDimension = null;
+    dimensionInput.hidden = true;
+  },
+
+  async applyDimension() {
+    const d = this.pendingDimension;
+    const value = Number(dimensionInput.value);
+    if (!d || !Number.isFinite(value)) {
+      hover.textContent = "A dimension is a number";
+      return;
+    }
+    this.hideDimension();
+    await this.edit("sketchConstrain", { sketch: this.sketch, kind: d.kind, refs: d.refs, value });
+  },
+
+  async remove() {
+    if (this.chosen.size === 0) return;
+    const ids = [...this.chosen];
+    this.chosen = new Set();
+    await this.edit("sketchDelete", { sketch: this.sketch, ids });
+  },
+
+  /** Stops the tool's shape, or lets go of what is chosen. */
+  escape() {
+    if (this.clicks.length > 0) {
+      this.clicks = [];
+    } else if (this.tool !== "select") {
+      this.setTool("select");
+    } else {
+      this.chosen.clear();
+    }
+    this.hideDimension();
+    this.update();
+  },
+
+  /** The tool's preview from its places so far to the cursor.
+   * @returns {[number, number][][]} */
+  preview() {
+    const pts = this.clicks.map((c) => this.where(c));
+    const q = this.cursor;
+    if (pts.length === 0 || !q || pts.some((p) => !p)) {
+      return [];
+    }
+    const [a, b] = /** @type {[number, number][]} */ (pts);
+    /** @param {[number, number]} c @param {number} r @param {number} a0 @param {number} a1 */
+    const arc = (c, r, a0, a1) => {
+      /** @type {[number, number][]} */
+      const out = [];
+      for (let i = 0; i <= 64; i++) {
+        const t = a0 + ((a1 - a0) * i) / 64;
+        out.push([c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]);
+      }
+      return out;
+    };
+    switch (this.tool) {
+      case "line":
+        return [[a, q]];
+      case "rectangle":
+        return [[a, [q[0], a[1]], q, [a[0], q[1]], a]];
+      case "circle":
+        return [arc(a, Math.hypot(q[0] - a[0], q[1] - a[1]), 0, 2 * Math.PI)];
+      case "arc": {
+        if (!b) return [[a, q]];
+        const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const a0 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        let a1 = Math.atan2(q[1] - a[1], q[0] - a[0]);
+        if (a1 <= a0) a1 += 2 * Math.PI;
+        return [[a, b], arc(a, r, a0, a1)];
+      }
+    }
+    return [];
+  },
+
+  /** Shows the chosen things, the preview and which buttons apply. */
+  update() {
+    if (this.sketch === null) return;
+    viewport.markSketch(new Set(this.chosen), this.tool === "select" ? [] : this.preview());
+    for (const b of sketchTools.querySelectorAll("[data-constraint]")) {
+      const name = /** @type {HTMLElement} */ (b).dataset.constraint ?? "";
+      /** @type {HTMLButtonElement} */ (b).disabled = this.constraintFor(name) === null;
+    }
+    deleteButton.disabled = this.chosen.size === 0;
+  },
+};
+
+for (const b of sketchTools.querySelectorAll("[data-tool]")) {
+  b.addEventListener("click", () => sketcher.setTool(/** @type {HTMLElement} */ (b).dataset.tool ?? "select"));
+}
+for (const b of sketchTools.querySelectorAll("[data-constraint]")) {
+  b.addEventListener("click", () => sketcher.constrain(/** @type {HTMLElement} */ (b).dataset.constraint ?? ""));
+}
+deleteButton.addEventListener("click", () => sketcher.remove());
+dimensionInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    sketcher.applyDimension();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    sketcher.hideDimension();
+  }
+});
+newSketch.addEventListener("change", async () => {
+  const plane = newSketch.value;
+  newSketch.value = "";
+  if (!plane) return;
+  const reply = await request("sketchNew", { plane });
+  if (reply.error) {
+    hover.textContent = reply.error;
+    return;
+  }
+  source.value = reply.source;
+  selectWanted = reply.sketch;
+  build();
+});
+
+/** @type {Record<string, string>} */
+const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc" };
+window.addEventListener("keydown", (e) => {
+  const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
+  if (sketcher.sketch === null || typing || e.metaKey || e.ctrlKey || e.altKey) {
+    return;
+  }
+  if (e.key === "Escape") {
+    sketcher.escape();
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    sketcher.remove();
+  } else if (e.key === "d") {
+    sketcher.constrain("dimension");
+  } else if (TOOL_KEYS[e.key]) {
+    sketcher.setTool(TOOL_KEYS[e.key]);
+  }
+});
 
 /** @param {number} v */
 const fmt = (v) => (Math.abs(v) >= 1000 ? v.toFixed(1) : v.toPrecision(6));

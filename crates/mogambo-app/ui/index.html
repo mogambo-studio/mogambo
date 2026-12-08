@@ -26,6 +26,32 @@
   </section>
   <section id="view" aria-label="Model view">
     <canvas id="canvas"></canvas>
+    <nav id="sketch-tools" aria-label="Sketch">
+      <select id="new-sketch" aria-label="New sketch" title="Start a sketch on a plane">
+        <option value="">New sketch…</option>
+        <option value="xy">On XY</option>
+        <option value="yz">On YZ</option>
+        <option value="zx">On ZX</option>
+      </select>
+      <span class="sep" data-in-sketch hidden></span>
+      <button data-tool="select" data-in-sketch hidden title="Choose points and curves; drag points (Esc)">Select</button>
+      <button data-tool="line" data-in-sketch hidden title="Lines, one after another (L)">Line</button>
+      <button data-tool="rectangle" data-in-sketch hidden title="Rectangle by two corners (R)">Rectangle</button>
+      <button data-tool="circle" data-in-sketch hidden title="Circle by centre and rim (C)">Circle</button>
+      <button data-tool="arc" data-in-sketch hidden title="Arc by centre, start and end, anticlockwise (A)">Arc</button>
+      <span class="sep" data-in-sketch hidden></span>
+      <button data-constraint="horizontal" data-in-sketch hidden title="Make lines horizontal">Horizontal</button>
+      <button data-constraint="vertical" data-in-sketch hidden title="Make lines vertical">Vertical</button>
+      <button data-constraint="coincident" data-in-sketch hidden title="Join two points, or put a point on a curve">Coincident</button>
+      <button data-constraint="parallel" data-in-sketch hidden title="Make two lines parallel">Parallel</button>
+      <button data-constraint="perpendicular" data-in-sketch hidden title="Make two lines perpendicular">Perpendicular</button>
+      <button data-constraint="equal" data-in-sketch hidden title="Equal lengths or radii">Equal</button>
+      <button data-constraint="tangent" data-in-sketch hidden title="Make a line or arc tangent to a circle or arc">Tangent</button>
+      <button data-constraint="dimension" data-in-sketch hidden title="Distance, length, radius or angle (D)">Dimension</button>
+      <input id="dimension-value" type="text" inputmode="decimal" aria-label="Dimension value" hidden>
+      <span class="sep" data-in-sketch hidden></span>
+      <button id="sketch-delete" data-in-sketch hidden title="Delete what is chosen (⌫)">Delete</button>
+    </nav>
     <nav id="view-buttons" aria-label="Views">
       <button data-view="fit" title="Fit all (⌘0)">Fit</button>
       <button data-view="front" title="Front (⌘1)">Front</button>

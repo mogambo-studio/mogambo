@@ -18,6 +18,7 @@
  * @typedef {{ origin: number[], normal: number[], x_axis: number[],
  *   points: Record<string, [number, number]>, radii: Record<string, number>,
  *   curves: { kind: string, id: string, points: string[] }[], movable: string[] }} Sketch2D
+ * @typedef {{ point: string | null, curve: string | null }} SketchHit
  */
 
 const FACE_VS = `#version 300 es
@@ -202,6 +203,22 @@ export class Viewport {
     this.sketchEdges = null;
     /** @type {((point: string, x: number, y: number) => void) | null} */
     this.onMove = null;
+    /** The sketch's chosen points and curves, drawn highlighted.
+     * @type {Set<string>} */
+    this.chosenSketch = new Set();
+    /** A drawing tool's preview, as segments in sketch coordinates.
+     * @type {[number, number][][]} */
+    this.preview = [];
+    /** Whether movable points may be dragged. */
+    this.dragPoints = true;
+    /** Hears a click on the sketch's plane, with what was under it.
+     * @type {((p: [number, number], hit: SketchHit, shift: boolean) => void) | null} */
+    this.onSketchClick = null;
+    /** Hears the pointer moving over the sketch's plane.
+     * @type {((p: [number, number], hit: SketchHit) => void) | null} */
+    this.onSketchHover = null;
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.sketchMarks = null;
     this.chosenTexture = gl.createTexture();
     this.uploadChosen();
     this.listen();
@@ -306,59 +323,98 @@ export class Viewport {
     return /** @type {V3} */ ([0, 1, 2].map((k) => s.origin[k] + x[k] * p[0] + y[k] * p[1]));
   }
 
+  /**
+   * A sketch curve as a polyline in sketch coordinates, or null if its
+   * points are not solved.
+   * @param {{ kind: string, id: string, points: string[] }} c
+   * @returns {[number, number][] | null}
+   */
+  curvePolyline(c) {
+    const s = /** @type {Sketch2D} */ (this.sketch);
+    const p = c.points.map((id) => s.points[id]);
+    if (p.some((q) => !q)) {
+      return null;
+    }
+    /** @param {[number, number]} cen @param {number} r @param {number} a0 @param {number} a1 */
+    const arc = (cen, r, a0, a1) => {
+      const n = Math.max(8, Math.ceil(((a1 - a0) / (2 * Math.PI)) * 96));
+      /** @type {[number, number][]} */
+      const out = [];
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        out.push([cen[0] + r * Math.cos(a), cen[1] + r * Math.sin(a)]);
+      }
+      return out;
+    };
+    if (c.kind === "line") {
+      return [p[0], p[1]];
+    }
+    if (c.kind === "circle") {
+      return arc(p[0], s.radii[c.id] ?? 1, 0, 2 * Math.PI);
+    }
+    const [cen, from, to] = p;
+    const r = Math.hypot(from[0] - cen[0], from[1] - cen[1]);
+    const a0 = Math.atan2(from[1] - cen[1], from[0] - cen[0]);
+    let a1 = Math.atan2(to[1] - cen[1], to[0] - cen[0]);
+    if (a1 <= a0) {
+      a1 += 2 * Math.PI;
+    }
+    return arc(cen, r, a0, a1);
+  }
+
   uploadSketch() {
     const gl = this.gl;
-    if (this.sketchEdges) {
-      gl.deleteVertexArray(this.sketchEdges.vao);
-      this.sketchEdges = null;
+    for (const key of /** @type {const} */ (["sketchEdges", "sketchMarks"])) {
+      const b = this[key];
+      if (b) {
+        gl.deleteVertexArray(b.vao);
+        this[key] = null;
+      }
     }
     const s = this.sketch;
     if (!s) {
       return;
     }
     /** @type {number[]} */
-    const segs = [];
-    /** @param {V3} a @param {V3} b */
-    const seg = (a, b) => segs.push(...a, ...b);
-    /** @param {[number, number]} c @param {number} r @param {number} a0 @param {number} a1 */
-    const arc = (c, r, a0, a1) => {
-      const n = Math.max(8, Math.ceil(((a1 - a0) / (2 * Math.PI)) * 96));
-      let prev = this.sketchPoint([c[0] + r * Math.cos(a0), c[1] + r * Math.sin(a0)]);
-      for (let i = 1; i <= n; i++) {
-        const a = a0 + ((a1 - a0) * i) / n;
-        const next = this.sketchPoint([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
-        seg(prev, next);
-        prev = next;
+    const plain = [];
+    /** @type {number[]} */
+    const marked = [];
+    /** @param {number[]} out @param {[number, number][]} line */
+    const poly = (out, line) => {
+      for (let i = 1; i < line.length; i++) {
+        out.push(...this.sketchPoint(line[i - 1]), ...this.sketchPoint(line[i]));
       }
     };
     for (const c of s.curves) {
-      const p = c.points.map((id) => s.points[id]);
-      if (p.some((q) => !q)) {
-        continue;
-      }
-      if (c.kind === "line") {
-        seg(this.sketchPoint(p[0]), this.sketchPoint(p[1]));
-      } else if (c.kind === "circle") {
-        arc(p[0], s.radii[c.id] ?? 1, 0, 2 * Math.PI);
-      } else {
-        const [cen, from, to] = p;
-        const r = Math.hypot(from[0] - cen[0], from[1] - cen[1]);
-        const a0 = Math.atan2(from[1] - cen[1], from[0] - cen[0]);
-        let a1 = Math.atan2(to[1] - cen[1], to[0] - cen[0]);
-        if (a1 <= a0) {
-          a1 += 2 * Math.PI;
-        }
-        arc(cen, r, a0, a1);
+      const line = this.curvePolyline(c);
+      if (line) {
+        poly(this.chosenSketch.has(c.id) ? marked : plain, line);
       }
     }
     // Each point as a small cross, a hundredth of the view across.
     const size = this.scale * 0.015;
     for (const [id, p] of Object.entries(s.points)) {
       const k = s.movable.includes(id) ? size : size * 0.6;
-      seg(this.sketchPoint([p[0] - k, p[1]]), this.sketchPoint([p[0] + k, p[1]]));
-      seg(this.sketchPoint([p[0], p[1] - k]), this.sketchPoint([p[0], p[1] + k]));
+      const out = this.chosenSketch.has(id) ? marked : plain;
+      poly(out, [[p[0] - k, p[1]], [p[0] + k, p[1]]]);
+      poly(out, [[p[0], p[1] - k], [p[0], p[1] + k]]);
     }
-    this.sketchEdges = this.edgeBuffers(new Float32Array(segs));
+    for (const line of this.preview) {
+      poly(marked, line);
+    }
+    this.sketchEdges = this.edgeBuffers(new Float32Array(plain));
+    this.sketchMarks = this.edgeBuffers(new Float32Array(marked));
+  }
+
+  /**
+   * Chooses sketch points and curves to highlight, and a tool's preview.
+   * @param {Set<string>} chosen @param {[number, number][][]} preview
+   */
+  markSketch(chosen, preview) {
+    this.chosenSketch = chosen;
+    this.preview = preview;
+    this.uploadSketch();
+    this.draw();
   }
 
   /**
@@ -596,6 +652,18 @@ export class Viewport {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.sketchEdges.count);
       gl.enable(gl.DEPTH_TEST);
     }
+    if (this.sketchMarks && this.sketchMarks.count > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.edgeProgram);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
+      gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
+      gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 2.6 * dpr);
+      gl.uniform3f(gl.getUniformLocation(this.edgeProgram, "tint"), 0.95, 0.55, 0.15);
+      gl.bindVertexArray(this.sketchMarks.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.sketchMarks.count);
+      gl.enable(gl.DEPTH_TEST);
+    }
     gl.bindVertexArray(null);
   }
 
@@ -630,30 +698,35 @@ export class Viewport {
   }
 
   /**
-   * The movable sketch point nearest a point of the canvas, within a few
-   * pixels.
-   * @param {number} px @param {number} py
+   * Where sketch coordinates appear on the canvas, in CSS pixels.
+   * @param {[number, number]} p @returns {[number, number]}
    */
-  sketchPointAt(px, py) {
+  sketchToCanvas(p) {
+    const vp = this.viewProj();
+    const q = this.sketchPoint(p);
+    const cx = vp[0] * q[0] + vp[4] * q[1] + vp[8] * q[2] + vp[12];
+    const cy = vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13];
+    return [((cx + 1) / 2) * this.canvas.clientWidth, ((1 - cy) / 2) * this.canvas.clientHeight];
+  }
+
+  /**
+   * The sketch point nearest a point of the canvas, within a few pixels:
+   * any point, or only movable ones.
+   * @param {number} px @param {number} py @param {boolean} [movable]
+   */
+  sketchPointAt(px, py, movable = true) {
     const s = this.sketch;
     if (!s) {
       return null;
     }
-    const vp = this.viewProj();
-    const w = this.canvas.clientWidth;
-    const h = this.canvas.clientHeight;
     let best = null;
     let bestD = 10;
-    for (const id of s.movable) {
+    for (const id of movable ? s.movable : Object.keys(s.points)) {
       const p = s.points[id];
       if (!p) {
         continue;
       }
-      const q = this.sketchPoint(p);
-      const cx = vp[0] * q[0] + vp[4] * q[1] + vp[8] * q[2] + vp[12];
-      const cy = vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13];
-      const sx = ((cx + 1) / 2) * w;
-      const sy = ((1 - cy) / 2) * h;
+      const [sx, sy] = this.sketchToCanvas(p);
       const d = Math.hypot(sx - px, sy - py);
       if (d < bestD) {
         bestD = d;
@@ -661,6 +734,45 @@ export class Viewport {
       }
     }
     return best;
+  }
+
+  /**
+   * What of the sketch lies under a point of the canvas: a point within
+   * ten pixels, else a curve within six.
+   * @param {number} px @param {number} py @returns {SketchHit}
+   */
+  sketchHit(px, py) {
+    const s = this.sketch;
+    if (!s) {
+      return { point: null, curve: null };
+    }
+    const point = this.sketchPointAt(px, py, false);
+    if (point) {
+      return { point, curve: null };
+    }
+    let curve = null;
+    let bestD = 6;
+    for (const c of s.curves) {
+      const line = this.curvePolyline(c);
+      if (!line) {
+        continue;
+      }
+      const pts = line.map((p) => this.sketchToCanvas(p));
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, ay] = pts[i - 1];
+        const [bx, by] = pts[i];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+        const d = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+        if (d < bestD) {
+          bestD = d;
+          curve = c.id;
+        }
+      }
+    }
+    return { point: null, curve };
   }
 
   /**
@@ -722,10 +834,14 @@ export class Viewport {
     let drag = null;
     /** @type {string | null} */
     let dragging = null;
+    /** Where the pointer went down and whether it has moved since.
+     * @type {{ x: number, y: number, moved: boolean } | null} */
+    let press = null;
     c.addEventListener("pointerdown", (e) => {
       c.setPointerCapture(e.pointerId);
       const rect = c.getBoundingClientRect();
-      if (this.sketch && e.button === 0 && !e.shiftKey) {
+      press = e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false } : null;
+      if (this.sketch && this.dragPoints && e.button === 0 && !e.shiftKey) {
         dragging = this.sketchPointAt(e.clientX - rect.left, e.clientY - rect.top);
         if (dragging) {
           return;
@@ -733,17 +849,43 @@ export class Viewport {
       }
       drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 || e.button === 1 };
     });
-    c.addEventListener("pointerup", () => {
-      if (dragging && this.sketch && this.onMove) {
+    c.addEventListener("pointerup", (e) => {
+      const wasDragged = dragging !== null && press !== null && press.moved;
+      if (wasDragged && this.sketch && this.onMove && dragging) {
         const p = this.sketch.points[dragging];
         this.onMove(dragging, p[0], p[1]);
+      } else if (press && !press.moved && this.sketch && this.onSketchClick) {
+        // A click, not a drag: the sketcher's.
+        const rect = c.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const p = this.onSketch(px, py);
+        if (p) {
+          this.onSketchClick(p, this.sketchHit(px, py), e.shiftKey);
+        }
       }
       dragging = null;
       drag = null;
+      press = null;
     });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("pointermove", (e) => {
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) {
+        press.moved = true;
+      }
+      if (this.sketch && this.onSketchHover && !drag && !dragging) {
+        const rect = c.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const p = this.onSketch(px, py);
+        if (p) {
+          this.onSketchHover(p, this.sketchHit(px, py));
+        }
+      }
       if (dragging && this.sketch) {
+        if (press && !press.moved) {
+          return;
+        }
         const rect = c.getBoundingClientRect();
         const p = this.onSketch(e.clientX - rect.left, e.clientY - rect.top);
         if (p) {

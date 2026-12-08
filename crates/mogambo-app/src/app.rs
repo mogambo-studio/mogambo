@@ -192,6 +192,27 @@ impl App {
                             _ => Value::object([("error", Value::from("`x` and `y` are numbers"))]),
                         }
                     }
+                    "sketchNew" | "sketchDraw" | "sketchConstrain" | "sketchDelete" => {
+                        match self.sketch_edit(op, &req) {
+                            Ok(edit) => {
+                                actions.push(Action::Retitle);
+                                let mut v =
+                                    Value::object([("source", Value::from(self.source.as_str()))]);
+                                match edit {
+                                    SketchEdit::NewSketch(name) => {
+                                        v.set("sketch", Value::from(name))
+                                    }
+                                    SketchEdit::Drew(points) => v.set(
+                                        "points",
+                                        Value::Array(points.into_iter().map(Value::from).collect()),
+                                    ),
+                                    SketchEdit::Changed => {}
+                                }
+                                v
+                            }
+                            Err(e) => Value::object([("error", Value::from(e))]),
+                        }
+                    }
                     "log" => {
                         if let Some(m) = req.get("message").and_then(Value::as_str) {
                             eprintln!("page: {m}");
@@ -398,7 +419,93 @@ impl App {
     }
 }
 
+/// What a sketcher edit did, beyond changing the source.
+enum SketchEdit {
+    Changed,
+    NewSketch(String),
+    Drew(Vec<String>),
+}
+
 impl App {
+    /// Applies one of the sketcher's edits to the source.
+    fn sketch_edit(&mut self, op: &str, req: &Value) -> Result<SketchEdit, String> {
+        use crate::sketching::{At, Shape};
+        let text = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+        let names = |k: &str| -> Vec<String> {
+            req.get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let place = |v: Option<&Value>| -> Result<At, String> {
+            match v {
+                Some(Value::String(p)) => Ok(At::Point(p.clone())),
+                Some(v) => match v
+                    .as_array()
+                    .map(|a| a.iter().map(Value::as_f64).collect::<Vec<_>>())
+                {
+                    Some(xy) if xy.len() == 2 => match (xy[0], xy[1]) {
+                        (Some(x), Some(y)) => Ok(At::New(x, y)),
+                        _ => Err(String::from("a place is a point's name or [x, y]")),
+                    },
+                    _ => Err(String::from("a place is a point's name or [x, y]")),
+                },
+                None => Err(String::from("a place is missing")),
+            }
+        };
+        let at = |k: usize| {
+            place(
+                req.get("at")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.get(k)),
+            )
+        };
+        let sketch = text("sketch");
+        let (source, made) = match op {
+            "sketchNew" => {
+                let (s, n) = crate::sketching::new_sketch(&self.source, &text("plane"))?;
+                (s, Some(n))
+            }
+            "sketchDraw" => {
+                let shape = match text("kind").as_str() {
+                    "line" => Shape::Line(at(0)?, at(1)?),
+                    "rectangle" => Shape::Rectangle(at(0)?, at(1)?),
+                    "circle" => Shape::Circle(
+                        at(0)?,
+                        req.get("radius")
+                            .and_then(Value::as_f64)
+                            .ok_or("a circle needs a radius")?,
+                    ),
+                    "arc" => Shape::Arc(at(0)?, at(1)?, at(2)?),
+                    other => return Err(format!("no drawing tool is called \"{other}\"")),
+                };
+                let (source, points) = crate::sketching::draw(&self.source, &sketch, &shape)?;
+                self.source = source;
+                return Ok(SketchEdit::Drew(points));
+            }
+            "sketchConstrain" => (
+                crate::sketching::constrain(
+                    &self.source,
+                    &sketch,
+                    &text("kind"),
+                    &names("refs"),
+                    req.get("value").and_then(Value::as_f64),
+                )?,
+                None,
+            ),
+            _ => (
+                crate::sketching::delete(&self.source, &sketch, &names("ids"))?,
+                None,
+            ),
+        };
+        self.source = source;
+        Ok(made.map_or(SketchEdit::Changed, SketchEdit::NewSketch))
+    }
+
     /// Moves a sketch point by rewriting its statement's coordinates.
     /// Only points written with plain numbers move; one placed by an
     /// expression keeps the meaning its author gave it.

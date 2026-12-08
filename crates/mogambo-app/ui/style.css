@@ -135,6 +135,39 @@ h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacin
 #view-buttons button:hover { background: var(--bg); }
 #view-buttons button[aria-pressed="true"] { color: var(--accent); }
 
+#sketch-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 340px);
+  padding: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+
+#sketch-tools button, #sketch-tools select, #sketch-tools input {
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  border-radius: 5px;
+  padding: 3px 9px;
+  color: var(--text);
+  background: transparent;
+}
+
+#sketch-tools button { cursor: pointer; }
+#sketch-tools button:hover:not(:disabled) { background: var(--bg); }
+#sketch-tools button:disabled { opacity: 0.4; cursor: default; }
+#sketch-tools button[aria-pressed="true"] { color: var(--accent); background: var(--bg); }
+#sketch-tools .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--muted, #888); opacity: 0.4; }
+#sketch-tools input { width: 70px; background: var(--bg); }
+#sketch-tools [hidden] { display: none; }
+
 #status {
   position: absolute;
   left: 0;

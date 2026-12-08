@@ -17,7 +17,7 @@ limits), **planned**.
 | Feature | Stage | Status |
 |---|---|---|
 | Sketches: lines, arcs, circles, points | 1 | done |
-| Interactive sketching in the application | 2 | partial: sketches shown on their planes, points dragged and solved; drawing new curves by hand next |
+| Interactive sketching in the application | 2 | partial: sketches started on a plane, lines, rectangles, circles and arcs drawn by hand, constraints and dimensions added from the chosen curves, points dragged and solved; trimming and offsetting curves not yet |
 | Sketch constraints and dimensions, with diagnostics | 1 | done |
 | Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | planned |
 | Driven (reference) dimensions, equations, global variables | 2 | planned |
@@ -26,13 +26,13 @@ limits), **planned**.
 | Revolve | 1 | done |
 | Booleans of planes with any analytic surface, oblique cuts, coaxial and parallel surfaces | 1 | done |
 | Booleans of curved surfaces crossing at angles: cross holes, tees, oblique cuts of cones and tori | 2 | done, except surfaces meeting tangentially |
-| Booleans of freeform (NURBS) surfaces | 2 | planned |
+| Booleans of freeform (NURBS) surfaces | 2 | partial: NURBS faces cut, join and intersect with analytic and NURBS faces through projection-based marching; slow on large patches |
 | Sketch on a face, reference planes, axes and points | 2 | planned |
 | Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |
 | Shell, draft, rib, thicken | 2 | partial: shells of extrusions, exact, with an open end or closed |
 | Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |
-| Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, exact |
+| Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, and ruled lofts between two profiles of lines and arcs, all exact; no guide curves or lofts through more than two profiles |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |
 | Configurations and design tables | 5 | planned |
 | Direct editing: move, offset and delete faces, for native and imported solids | 2 | planned |
@@ -74,7 +74,7 @@ limits), **planned**.
 | STEP export, exact geometry and face names | 1 | done |
 | STL export | 1 | done |
 | 3MF export | 1 | done |
-| STEP import with healing | 2 | partial: solids on analytic surfaces, in any unit, names kept on round trips; no healing or freeform surfaces yet |
+| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, in any unit, names kept on round trips; no healing yet |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |
 | Native part and assembly files of other CAD systems | 5 | planned |

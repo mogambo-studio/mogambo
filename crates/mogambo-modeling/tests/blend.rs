@@ -162,3 +162,52 @@ fn chamfers_meet_at_a_corner() {
     let c = checked(blend("bevel", &b, &edges, Blend::Chamfer(1.0)).unwrap());
     assert!(volume(&c) < volume(&b));
 }
+
+/// A D: an arc and a line meeting at two points, so the same two faces
+/// meet along two edges. Extruded or revolved, the edges and vertices are
+/// told apart by the sketch points they come from (record 0007), and the
+/// names survive a change of size.
+#[test]
+fn faces_meeting_twice_have_distinct_named_edges() {
+    let d = |r: f64| {
+        let mut sk = Sketch::new(Tolerance::default());
+        sk.add_point("c", 20.0, 0.0).unwrap();
+        sk.add_point("a", 20.0, -r).unwrap();
+        sk.add_point("b", 20.0, r).unwrap();
+        sk.add_arc("round", "c", "a", "b").unwrap();
+        sk.add_line("flat", "b", "a").unwrap();
+        sk
+    };
+    let names = |body: &Body| {
+        let mut v: Vec<String> = body
+            .edge_ids()
+            .map(|e| body.names().text(body.edge(e).name()).to_owned())
+            .collect();
+        v.extend(
+            body.vertex_ids()
+                .map(|x| body.names().text(body.vertex(x).name()).to_owned()),
+        );
+        v.sort();
+        v
+    };
+    let small = extrude("boss", "d", &d(5.0), Frame3::WORLD, 3.0).unwrap();
+    let large = extrude("boss", "d", &d(7.0), Frame3::WORLD, 3.0).unwrap();
+    assert_eq!(names(&small), names(&large));
+    assert!(names(&small).iter().any(|n| n.ends_with("#1")));
+    let turned = mogambo_modeling::revolve(
+        "ring",
+        "d",
+        &d(5.0),
+        Frame3::WORLD,
+        [0.0, 0.0],
+        [0.0, 1.0],
+        360.0,
+    )
+    .unwrap();
+    let pi = PI;
+    // Pappus: the half disc's area about the Y axis, its centroid at
+    // 20 + 4r/3π.
+    let r = 5.0_f64;
+    let want = 2.0 * pi * (20.0 + 4.0 * r / (3.0 * pi)) * (pi * r * r / 2.0);
+    close("revolved D", volume(&turned), want);
+}

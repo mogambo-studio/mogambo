@@ -122,6 +122,10 @@ struct Builder<'a> {
     sketch: &'a str,
     cap_start: NameId,
     cap_end: NameId,
+    /// Each corner's vertical edge and vertices, with the sketch point it
+    /// rises from: the key that tells apart corners whose faces are the
+    /// same, as where a line and an arc meet twice.
+    joints: Vec<(EdgeId, VertexId, VertexId, String)>,
 }
 
 /// The edges along one segment, and the sense the loop runs along them.
@@ -158,6 +162,7 @@ impl<'a> Builder<'a> {
             sketch,
             cap_start,
             cap_end,
+            joints: Vec::new(),
         })
     }
 
@@ -194,6 +199,13 @@ impl<'a> Builder<'a> {
             }
             self.region(region)?;
         }
+        let edges: Vec<(EdgeId, String)> = self.joints.iter().map(|j| (j.0, j.3.clone())).collect();
+        let vertices: Vec<(VertexId, String)> = self
+            .joints
+            .iter()
+            .flat_map(|j| [(j.1, j.3.clone()), (j.2, j.3.clone())])
+            .collect();
+        self.b.give_ordinals(&edges, &vertices)?;
         self.b.finish().map_err(ExtrudeError::Invalid)
     }
 
@@ -337,6 +349,10 @@ impl<'a> Builder<'a> {
         let vertical = self
             .b
             .add_edge(line, [0.0, self.height], bottom, top, vertical_name);
+        if let Segment::Line { from_point, .. } | Segment::Arc { from_point, .. } = segment {
+            self.joints
+                .push((vertical, bottom, top, from_point.clone()));
+        }
         Ok(Corner {
             bottom,
             top,

@@ -197,3 +197,14 @@ Tests for naming are part of the verification strategy. For every operation:
 changing a parameter that does not change topology must preserve every name;
 changing one that does must change only the names the contract says it
 changes.
+
+## Note: faces meeting more than once
+
+Extrusions and revolutions name each edge between two side faces after
+those faces, and each corner vertex after the faces around it. Where a
+profile's curves meet twice, as a line and an arc do in a D, two edges
+would share a name. Such edges, and their vertices, take ordinals ordered
+by the identifiers of the sketch points they come from, which do not
+change when dimensions do: `edge(boss:side(d:flat); boss:side(d:round))#0`
+comes from the point whose identifier sorts first. Names that are already
+unique are unchanged.

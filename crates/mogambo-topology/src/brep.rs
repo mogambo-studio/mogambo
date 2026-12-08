@@ -466,6 +466,56 @@ impl BodyBuilder {
         self.body.vertices[vertex.index()].name = name;
     }
 
+    /// Tells apart edges, and vertices, that were given the same name: each
+    /// group sharing a name gets ordinals (`name#0`, `name#1`, ...) in the
+    /// order of the keys given with them, which the caller chooses to
+    /// survive edits, such as the identifiers of the sketch points they
+    /// come from (record 0007). Entities whose names are already unique
+    /// keep them; entities not listed are left alone.
+    pub fn give_ordinals(
+        &mut self,
+        edges: &[(EdgeId, String)],
+        vertices: &[(VertexId, String)],
+    ) -> Result<(), crate::NameError> {
+        let mut by_name: std::collections::BTreeMap<NameId, Vec<(String, EdgeId)>> =
+            std::collections::BTreeMap::new();
+        for (e, key) in edges {
+            by_name
+                .entry(self.body.edges[e.index()].name)
+                .or_default()
+                .push((key.clone(), *e));
+        }
+        for (base, mut group) in by_name {
+            if group.len() < 2 {
+                continue;
+            }
+            group.sort();
+            for (k, (_, e)) in group.into_iter().enumerate() {
+                let name = self.body.names.ordinal(base, k as u32)?;
+                self.body.edges[e.index()].name = name;
+            }
+        }
+        let mut by_name: std::collections::BTreeMap<NameId, Vec<(String, VertexId)>> =
+            std::collections::BTreeMap::new();
+        for (v, key) in vertices {
+            by_name
+                .entry(self.body.vertices[v.index()].name)
+                .or_default()
+                .push((key.clone(), *v));
+        }
+        for (base, mut group) in by_name {
+            if group.len() < 2 {
+                continue;
+            }
+            group.sort();
+            for (k, (_, v)) in group.into_iter().enumerate() {
+                let name = self.body.names.ordinal(base, k as u32)?;
+                self.body.vertices[v.index()].name = name;
+            }
+        }
+        Ok(())
+    }
+
     /// The start and end vertices of an edge already added.
     pub fn edge_ends(&self, edge: EdgeId) -> [VertexId; 2] {
         let e = &self.body.edges[edge.index()];

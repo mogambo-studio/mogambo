@@ -185,6 +185,8 @@ pub fn revolve(
         sketch: sketch_id,
         cap_start: None,
         cap_end: None,
+        joints: Vec::new(),
+        points: Vec::new(),
     };
     let (start, end) = (
         b.b.names().generated(feature, "cap.start", &[])?,
@@ -207,6 +209,11 @@ pub fn revolve(
         }
         b.region(region)?;
     }
+    let (joints, points) = (
+        core::mem::take(&mut b.joints),
+        core::mem::take(&mut b.points),
+    );
+    b.b.give_ordinals(&joints, &points)?;
     b.b.finish().map_err(RevolveError::Invalid)
 }
 
@@ -253,6 +260,11 @@ struct Builder<'a> {
     sketch: &'a str,
     cap_start: Option<NameId>,
     cap_end: Option<NameId>,
+    /// Circles swept by profile points, and the vertices on them, with the
+    /// sketch point each comes from: the key that tells apart joints whose
+    /// faces are the same, as where a line and an arc meet twice.
+    joints: Vec<(EdgeId, String)>,
+    points: Vec<(VertexId, String)>,
 }
 
 /// A profile vertex and what revolving it makes.
@@ -468,6 +480,9 @@ impl Builder<'_> {
                 self.b.names().generated(self.feature, "pole", &[source])?
             };
             let v = self.b.add_vertex(p, name);
+            if let Some(point) = seg.from_point() {
+                self.points.push((v, point.to_owned()));
+            }
             return Ok(Some(Corner {
                 start: v,
                 end: v,
@@ -499,6 +514,13 @@ impl Builder<'_> {
         };
         let span = if self.full { TAU } else { self.theta };
         let edge = self.b.add_edge(circle, [0.0, span], start, end, name);
+        if let Some(point) = seg.from_point() {
+            self.joints.push((edge, point.to_owned()));
+            self.points.push((start, point.to_owned()));
+            if end != start {
+                self.points.push((end, point.to_owned()));
+            }
+        }
         Ok(Some(Corner {
             start,
             end,

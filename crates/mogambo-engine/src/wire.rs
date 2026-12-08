@@ -266,6 +266,10 @@ impl Command {
                 file: f.req("file", string)?,
                 chord: f.opt("chord", number)?,
             },
+            "import.step" => Self::ImportStep {
+                id: f.req("id", string)?,
+                text: f.req("text", string)?,
+            },
             "export.step" => Self::ExportStep {
                 bodies: f.req("bodies", strings)?,
                 file: f.req("file", string)?,
@@ -554,6 +558,20 @@ impl Outcome {
                 ("redundant", names(redundant)),
                 ("rebuilt", names(rebuilt)),
             ]),
+            Self::Imported { bodies } => obj(vec![(
+                "imported",
+                Value::Array(
+                    bodies
+                        .iter()
+                        .map(|(b, f)| {
+                            Value::object([
+                                ("body", Value::from(b.as_str())),
+                                ("faces", Value::from(*f)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            )]),
             Self::BodyCreated {
                 body,
                 faces,

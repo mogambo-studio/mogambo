@@ -5,6 +5,7 @@
 //! always gives the same bytes.
 
 pub mod step;
+pub mod step_read;
 pub mod stl;
 pub mod threemf;
 pub mod view;

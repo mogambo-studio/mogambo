@@ -109,6 +109,12 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
   the same meshes as 3MF, with units and one named object per body.
 - `{"op": "export.step", "bodies": ["b"], "file": "b.step"}`: AP214 with
   exact geometry, in millimetres.
+- `{"op": "import.step", "id": "part", "text": "<the file's contents>"}`:
+  reads every solid in a STEP file into bodies, `part` for one solid and
+  `part.1`, `part.2` … for several. Faces on planes, cylinders, cones,
+  spheres and tori, edges that are lines, circles, ellipses or curves
+  Mogambo traced; lengths convert from the file's unit, and names Mogambo
+  wrote are kept. Reports `{"imported": [{"body": …, "faces": …}]}`.
 - `{"op": "export.view", "bodies": ["b"], "file": "b.mview", "chord": 0.01}`
   (`chord` optional): what a viewport needs, in Mogambo's own format: a
   mesh per face with normals from the exact surface, a polyline per edge,

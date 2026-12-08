@@ -30,6 +30,8 @@ exists today:
 - the engine and its command API: sketches, constraints, extrusions that
   make, join, cut or intersect bodies and rebuild when a dimension changes,
   and measurement (`crates/mogambo-engine`),
+- STEP import of solids on analytic surfaces (`mogambo import`), checked in
+  CI against files OpenCASCADE writes,
 - meshing and binary STL and 3MF export, closed meshes for 3D printing, and STEP
   export with exact geometry and persistent face names, checked in CI by
   reading it back with OpenCASCADE (`crates/mogambo-modeling`,

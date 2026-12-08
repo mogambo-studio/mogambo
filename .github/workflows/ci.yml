@@ -275,6 +275,8 @@ jobs:
           for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee; do
             oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
           done
+      - name: Read another kernel's STEP files
+        run: oracle/bin/python tools/import_oracle.py target/release/mogambo out/oracle
       - name: Stage 1's done test, timed, read back by another kernel
         run: |
           python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mog out/done

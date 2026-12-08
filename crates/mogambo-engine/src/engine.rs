@@ -56,6 +56,10 @@ pub(crate) enum Shape {
         source: String,
         motions: Vec<Transform3>,
     },
+    /// Bodies read from a file, kept as read.
+    Import {
+        bodies: Vec<(String, Body)>,
+    },
     /// Fillets or chamfers of the edges the queries select.
     Blend {
         edges: Vec<crate::command::EdgeQuery>,
@@ -126,6 +130,7 @@ impl Engine {
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
             | Command::FeatureBlend { .. }
+            | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
             | Command::Export3mf { .. }

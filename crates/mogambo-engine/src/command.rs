@@ -211,6 +211,18 @@ pub enum Command {
         chord: Option<f64>,
     },
 
+    /// Reads the solids of a STEP file, given as its text, into new
+    /// bodies: `id` for one solid, `id.1`, `id.2` and so on for several.
+    /// Faces must lie on planes, cylinders, cones, spheres or tori, and
+    /// edges be lines, circles, ellipses or curves Mogambo traced. Lengths
+    /// convert from the file's unit; names Mogambo wrote are kept.
+    ImportStep {
+        /// Identifier for the import, and for the body it makes.
+        id: String,
+        /// The file's contents.
+        text: String,
+    },
+
     /// Opens a transaction. Transactions nest.
     TxBegin {},
 
@@ -617,6 +629,11 @@ pub enum Outcome {
         /// A checksum of the file's contents (64-bit FNV-1a, hexadecimal),
         /// to compare outputs across runs and platforms.
         checksum: String,
+    },
+    /// Bodies were read from a file.
+    Imported {
+        /// The bodies made, with their face counts.
+        bodies: Vec<(String, usize)>,
     },
     /// The command succeeded and has nothing to report.
     Done {},

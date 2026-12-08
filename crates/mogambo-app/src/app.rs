@@ -250,29 +250,31 @@ impl App {
         let Ok(doc) = mogambo_document::parse(&self.source) else {
             return Value::Array(Vec::new());
         };
-        let items = doc
-            .items
-            .iter()
-            .filter_map(|item| {
-                let (kind, name, body) = match &item.kind {
-                    mogambo_document::ItemKind::Sketch(s) => ("sketch", s.id.clone(), None),
-                    mogambo_document::ItemKind::Feature(f) => {
-                        let body = f.args.iter().find(|a| a.name == "body").and_then(|a| match &a.value {
-                            mogambo_document::Expr::Name(n) => Some(n.clone()),
-                            _ => None,
-                        });
-                        (f.op.as_str(), f.id.clone(), body)
-                    }
-                    _ => return None,
-                };
-                Some(Value::object([
-                    ("kind", Value::from(kind)),
-                    ("name", Value::from(name)),
-                    ("body", body.map_or(Value::Null, Value::from)),
-                    ("line", Value::from(item.pos.line)),
-                ]))
-            })
-            .collect();
+        let items =
+            doc.items
+                .iter()
+                .filter_map(|item| {
+                    let (kind, name, body) = match &item.kind {
+                        mogambo_document::ItemKind::Sketch(s) => ("sketch", s.id.clone(), None),
+                        mogambo_document::ItemKind::Feature(f) => {
+                            let body = f.args.iter().find(|a| a.name == "body").and_then(|a| {
+                                match &a.value {
+                                    mogambo_document::Expr::Name(n) => Some(n.clone()),
+                                    _ => None,
+                                }
+                            });
+                            (f.op.as_str(), f.id.clone(), body)
+                        }
+                        _ => return None,
+                    };
+                    Some(Value::object([
+                        ("kind", Value::from(kind)),
+                        ("name", Value::from(name)),
+                        ("body", body.map_or(Value::Null, Value::from)),
+                        ("line", Value::from(item.pos.line)),
+                    ]))
+                })
+                .collect();
         Value::Array(items)
     }
 

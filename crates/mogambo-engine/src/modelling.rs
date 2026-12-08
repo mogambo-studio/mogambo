@@ -127,6 +127,46 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::ImportStep { id, text } => {
+                self.fresh_id(id)?;
+                let read = mogambo_exchange::step_read::from_step(text, id, &self.tolerance)
+                    .map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::InvalidValue,
+                            format!("the STEP file could not be read: {e}"),
+                        )
+                    })?;
+                let bodies: Vec<(String, mogambo_topology::Body)> = if read.len() == 1 {
+                    vec![(id.clone(), read.into_iter().next().expect("one body"))]
+                } else {
+                    read.into_iter()
+                        .enumerate()
+                        .map(|(k, b)| (format!("{id}.{}", k + 1), b))
+                        .collect()
+                };
+                for (name, _) in &bodies {
+                    if name != id && self.id_in_use(name) {
+                        return Err(CommandError::new(
+                            ErrorCode::DuplicateId,
+                            format!("\"{name}\" is already in use"),
+                        ));
+                    }
+                }
+                let summary = bodies
+                    .iter()
+                    .map(|(n, b)| (n.clone(), b.face_ids().len()))
+                    .collect();
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Import { bodies },
+                    operation: Operation::New,
+                    body: None,
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                Ok(Outcome::Imported { bodies: summary })
+            }
             Command::FeatureBlend {
                 id,
                 body,
@@ -517,7 +557,7 @@ impl Engine {
                 angle,
             } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
                 .map_err(|e| revolve_error(id, e)),
-            Shape::Pattern { .. } | Shape::Blend { .. } => {
+            Shape::Pattern { .. } | Shape::Blend { .. } | Shape::Import { .. } => {
                 unreachable!("only sketch features have a tool of their own")
             }
         }
@@ -532,6 +572,12 @@ impl Engine {
             operation,
             body,
         } = feature;
+        if let Shape::Import { bodies } = shape {
+            for (name, b) in bodies {
+                self.state.bodies.insert(name.clone(), b.clone());
+            }
+            return Ok(());
+        }
         if let Shape::Blend { edges, blend } = shape {
             let target = body.as_deref().expect("a blend acts on a body");
             let current = self.body(target)?;

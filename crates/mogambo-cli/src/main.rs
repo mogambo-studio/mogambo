@@ -13,6 +13,7 @@ const USAGE: &str = "\
 Usage:
   mogambo build <document.mog> [--export <file>]... [--output <file>] [--files <dir>]
   mogambo fmt <document.mog> [--check | --write]
+  mogambo import <file.step> [--export <file>]... [--files <dir>]
   mogambo run <script.json | -> [--output <file>] [--files <dir>]
   mogambo mcp [--files <dir>]
   mogambo serve
@@ -25,6 +26,10 @@ Each --export writes every body to a file whose extension (.step, .stl,
 
 `fmt` writes a document in canonical form to standard output; --write
 rewrites the file, --check fails if it is not already canonical.
+
+`import` reads the solids of a STEP file, checks them, and reports each
+one's faces, volume and area as JSON. Each --export writes them again, to
+.step, .stl or .3mf.
 
 `run` executes a command script and writes a JSON report to standard output,
 or to <file> with --output. Use `-` to read the script from standard input.
@@ -66,6 +71,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         Some("run") => run_script(&args[1..]),
         Some("build") => build_document(&args[1..]),
         Some("fmt") => format_document(&args[1..]),
+        Some("import") => import_step(&args[1..]),
         Some("serve") => {
             if args.len() > 1 {
                 return Err(format!("`serve` takes no arguments\n\n{USAGE}"));
@@ -217,6 +223,103 @@ fn build_document(args: &[String]) -> Result<ExitCode, String> {
     } else {
         ExitCode::from(1)
     })
+}
+
+fn import_step(args: &[String]) -> Result<ExitCode, String> {
+    use mogambo_engine::{Command, Engine, Outcome};
+    let mut input = None;
+    let mut exports = Vec::new();
+    let mut files_dir: Option<&String> = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--export" => exports.push(rest.next().ok_or("`--export` needs a file name")?.clone()),
+            "--files" => files_dir = Some(rest.next().ok_or("`--files` needs a directory")?),
+            _ if input.is_none() => input = Some(arg),
+            other => return Err(format!("unexpected argument `{other}`")),
+        }
+    }
+    let input = input.ok_or("`import` needs a STEP file")?;
+    let text = std::fs::read(input).map_err(|e| format!("cannot read `{input}`: {e}"))?;
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let stem: String = std::path::Path::new(input)
+        .file_stem()
+        .map(|s| {
+            s.to_string_lossy()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect()
+        })
+        .filter(|s: &String| !s.is_empty())
+        .unwrap_or_else(|| String::from("part"));
+    let mut engine = Engine::new();
+    let fail = |e: mogambo_engine::CommandError| {
+        let json = mogambo_json::Value::object([
+            ("ok", mogambo_json::Value::from(false)),
+            ("error", e.to_json()),
+        ]);
+        println!("{}", json.to_pretty());
+        Ok(ExitCode::from(1))
+    };
+    let bodies = match engine.execute(&Command::ImportStep { id: stem, text }) {
+        Ok(Outcome::Imported { bodies }) => bodies,
+        Ok(_) => unreachable!("an import reports its bodies"),
+        Err(e) => return fail(e),
+    };
+    let mut report = Vec::new();
+    for (body, faces) in &bodies {
+        let mass = engine.execute(&Command::MeasureMass { body: body.clone() });
+        let mut entry = vec![
+            ("body", mogambo_json::Value::from(body.as_str())),
+            ("faces", mogambo_json::Value::from(*faces)),
+        ];
+        if let Ok(Outcome::Mass { volume, area, .. }) = mass {
+            entry.push(("volume", mogambo_json::Value::from(volume)));
+            entry.push(("area", mogambo_json::Value::from(area)));
+        }
+        report.push(mogambo_json::Value::object(entry));
+    }
+    let names: Vec<String> = bodies.iter().map(|(b, _)| b.clone()).collect();
+    let dir = std::path::Path::new(files_dir.map_or(".", String::as_str));
+    for file in &exports {
+        let command = match file.rsplit('.').next() {
+            Some("step") => Command::ExportStep {
+                bodies: names.clone(),
+                file: file.clone(),
+            },
+            Some("stl") => Command::ExportStl {
+                bodies: names.clone(),
+                file: file.clone(),
+                chord: None,
+            },
+            Some("3mf") => Command::Export3mf {
+                bodies: names.clone(),
+                file: file.clone(),
+                chord: None,
+            },
+            _ => return Err(format!("`{file}`: export to .step, .stl or .3mf")),
+        };
+        if let Err(e) = engine.execute(&command) {
+            return fail(e);
+        }
+    }
+    for (name, bytes) in engine.files() {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes)
+            .map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+    }
+    let json = mogambo_json::Value::object([
+        ("ok", mogambo_json::Value::from(true)),
+        ("bodies", mogambo_json::Value::Array(report)),
+    ]);
+    println!("{}", json.to_pretty());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn format_document(args: &[String]) -> Result<ExitCode, String> {

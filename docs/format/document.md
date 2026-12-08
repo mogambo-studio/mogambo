@@ -142,11 +142,25 @@ revolve <name> {
   operation = ...                              # as for extrude
   body = <body>
 }
+
+pattern <name> {
+  feature = <feature>                          # one that joins, cuts or intersects
+  count = <number>                             # places in all, the original included
+  along = x | y | z | vector(<dx>, <dy>, <dz>) # in a row...
+  spacing = <length>
+  around = x | y | z | axis(<x>, <y>, <z>, <dx>, <dy>, <dz>)  # ...or around an axis
+  angle = <angle>                              # optional, 360 deg by default
+}
 ```
 
 A new body takes the feature's name; `join`, `cut` and `intersect` change
 the body named, which keeps its name. Arguments may come in any order; the
 canonical form keeps the order written.
+
+A pattern repeats a feature's tool and combines each copy with the same
+body in the same way; it follows the feature when that changes. Around a
+full turn the copies are spaced evenly; a smaller `angle` puts the last copy
+at it. Copy `k` is named as a feature `<name>.<k>` would be.
 
 ## Expectations
 

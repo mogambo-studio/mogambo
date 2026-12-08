@@ -9,7 +9,7 @@ enum MeshFormat {
     ThreeMf,
     View,
 }
-use mogambo_math::{Frame3, Point3, Vec3};
+use mogambo_math::{Frame3, Point3, Transform3, Vec3};
 use mogambo_modeling::{
     BooleanError, BooleanOp, ExtrudeError, MassError, MeshOptions, RevolveError, boolean, extrude,
     mass_properties, revolve, tessellate_parts,
@@ -18,7 +18,7 @@ use mogambo_sketch::{Constraint, FailureKind, Sketch, SketchError, SolveFailure}
 
 use crate::command::{
     AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
-    NamedPlane, Operation, Outcome, PlaneSpec,
+    NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec,
 };
 use crate::engine::{Engine, Feature, Shape, SketchState, finite};
 use crate::error::{CommandError, ErrorCode};
@@ -121,6 +121,12 @@ impl Engine {
                 };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
+            Command::FeaturePattern {
+                id,
+                feature,
+                count,
+                layout,
+            } => self.add_pattern(id, feature, *count, layout),
             Command::MeasureMass { body } => {
                 let b = self.state.bodies.get(body).ok_or_else(|| {
                     unknown(body, "body", self.state.bodies.keys().map(String::as_str))
@@ -407,6 +413,80 @@ impl Engine {
         })
     }
 
+    /// Adds a pattern of the earlier feature `source`.
+    fn add_pattern(
+        &mut self,
+        id: &str,
+        source: &str,
+        count: u32,
+        layout: &PatternLayout,
+    ) -> Result<Outcome, CommandError> {
+        self.fresh_id(id)?;
+        let Some(original) = self.state.features.iter().find(|f| f.id == source).cloned() else {
+            return Err(unknown(
+                source,
+                "feature",
+                self.state.features.iter().map(|f| f.id.as_str()),
+            ));
+        };
+        if matches!(original.shape, Shape::Pattern { .. }) {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!("\"{source}\" is itself a pattern"),
+            )
+            .with_hint("pattern the feature it repeats, with a larger count"));
+        }
+        let Some(target) = original.body.clone() else {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!("\"{source}\" makes a new body, which a pattern cannot repeat"),
+            )
+            .with_hint("pattern a feature that joins, cuts or intersects a body"));
+        };
+        let motions = pattern_motions(count, layout)?;
+        let feature = Feature {
+            id: id.to_owned(),
+            sketch: original.sketch.clone(),
+            shape: Shape::Pattern {
+                source: source.to_owned(),
+                motions,
+            },
+            operation: original.operation,
+            body: Some(target.clone()),
+        };
+        self.build(&feature)?;
+        self.state.features.push(feature);
+        let body = &self.state.bodies[&target];
+        Ok(Outcome::BodyCreated {
+            body: target,
+            faces: body.face_ids().len(),
+            edges: body.edge_ids().len(),
+            vertices: body.vertex_ids().len(),
+        })
+    }
+
+    /// The solid a sketch-based feature sweeps, named as feature `id`.
+    fn tool(
+        &self,
+        id: &str,
+        sketch: &str,
+        shape: &Shape,
+    ) -> Result<mogambo_topology::Body, CommandError> {
+        let s = self.sketch_state(sketch)?;
+        match shape {
+            Shape::Extrude { distance } => {
+                extrude(id, sketch, &s.sketch, s.plane, *distance).map_err(|e| extrude_error(id, e))
+            }
+            Shape::Revolve {
+                origin,
+                direction,
+                angle,
+            } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
+                .map_err(|e| revolve_error(id, e)),
+            Shape::Pattern { .. } => unreachable!("a pattern has no tool of its own"),
+        }
+    }
+
     /// Builds a feature's body from its current inputs.
     fn build(&mut self, feature: &Feature) -> Result<(), CommandError> {
         let Feature {
@@ -416,27 +496,45 @@ impl Engine {
             operation,
             body,
         } = feature;
-        let s = self.sketch_state(sketch)?;
-        let tool = match shape {
-            Shape::Extrude { distance } => extrude(id, sketch, &s.sketch, s.plane, *distance)
-                .map_err(|e| extrude_error(id, e))?,
-            Shape::Revolve {
-                origin,
-                direction,
-                angle,
-            } => revolve(id, sketch, &s.sketch, s.plane, *origin, *direction, *angle)
-                .map_err(|e| revolve_error(id, e))?,
-        };
-        let op = match operation {
-            Operation::New => {
-                self.state.bodies.insert(id.clone(), tool);
-                return Ok(());
+        if let Shape::Pattern { source, motions } = shape {
+            let original = self
+                .state
+                .features
+                .iter()
+                .find(|f| &f.id == source)
+                .cloned()
+                .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            for (k, motion) in motions.iter().enumerate() {
+                let copy = format!("{id}.{}", k + 1);
+                let tool = self.tool(&copy, sketch, &original.shape)?.moved(motion);
+                self.combine(id, *operation, body.as_deref(), tool)?;
             }
+            return Ok(());
+        }
+        let tool = self.tool(id, sketch, shape)?;
+        if *operation == Operation::New {
+            self.state.bodies.insert(id.clone(), tool);
+            return Ok(());
+        }
+        self.combine(id, *operation, body.as_deref(), tool)
+    }
+
+    /// Joins, cuts or intersects `tool` with the body `target`, for
+    /// feature `id`.
+    fn combine(
+        &mut self,
+        id: &str,
+        operation: Operation,
+        body: Option<&str>,
+        tool: mogambo_topology::Body,
+    ) -> Result<(), CommandError> {
+        let op = match operation {
+            Operation::New => unreachable!("new bodies are not combined"),
             Operation::Join => BooleanOp::Union,
             Operation::Cut => BooleanOp::Subtract,
             Operation::Intersect => BooleanOp::Intersect,
         };
-        let target = body.as_deref().expect("checked when the feature was made");
+        let target = body.expect("checked when the feature was made");
         let result = boolean(self.body(target)?, &tool, op).map_err(|e| boolean_error(id, e))?;
         match result {
             Some(b) => {
@@ -470,6 +568,56 @@ fn revolve_error(feature: &str, e: RevolveError) -> CommandError {
             CommandError::new(ErrorCode::InvalidProfile, message).with_involved(vec![c])
         }
         _ => CommandError::new(ErrorCode::FeatureFailed, message),
+    }
+}
+
+/// The motion of each copy of a pattern, the original excluded.
+fn pattern_motions(count: u32, layout: &PatternLayout) -> Result<Vec<Transform3>, CommandError> {
+    let bad = |what: &str| CommandError::new(ErrorCode::InvalidValue, what.to_owned());
+    match layout {
+        PatternLayout::Linear { direction, spacing } => {
+            let d = Vec3::from_array(*direction)
+                .normalized()
+                .filter(|d| d.is_finite())
+                .ok_or_else(|| bad("the pattern's `direction` has no length"))?;
+            let spacing = finite(*spacing, "spacing")?;
+            if spacing == 0.0 {
+                return Err(bad("the pattern's `spacing` is zero"));
+            }
+            Ok((1..count)
+                .map(|k| Transform3::translation(d * (spacing * f64::from(k))))
+                .collect())
+        }
+        PatternLayout::Circular {
+            origin,
+            axis,
+            angle,
+        } => {
+            let a = Vec3::from_array(*axis)
+                .normalized()
+                .filter(|a| a.is_finite())
+                .ok_or_else(|| bad("the pattern's `axis` has no length"))?;
+            let o = Point3::from_array(*origin);
+            if !o.is_finite() {
+                return Err(bad("the pattern's `origin` is not finite"));
+            }
+            let angle = finite(*angle, "angle")?;
+            if angle == 0.0 || angle.abs() > 360.0 {
+                return Err(bad(
+                    "the pattern's `angle` is between 0 and 360 degrees, not 0",
+                ));
+            }
+            // A full turn spaces the copies evenly; anything less puts the
+            // last copy at the angle given.
+            let step = if angle.abs() == 360.0 {
+                angle / f64::from(count)
+            } else {
+                angle / f64::from(count - 1)
+            };
+            Ok((1..count)
+                .map(|k| Transform3::rotation(o, a, step * f64::from(k)))
+                .collect())
+        }
     }
 }
 

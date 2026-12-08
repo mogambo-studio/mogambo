@@ -31,7 +31,7 @@ mod wire;
 
 pub use command::{
     AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
-    NamedPlane, Operation, Outcome, PlaneSpec, TransformSpec,
+    NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
 };
 pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};
 pub use error::{CommandError, ErrorCode};

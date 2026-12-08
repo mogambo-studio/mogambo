@@ -1,0 +1,43 @@
+mogambo 0
+units mm
+kernel 1
+
+# A flange: a disc with a bore and six bolt holes on a circle. The hole is
+# drawn once and a pattern repeats it.
+param outer = 100 mm
+param bore = 40 mm
+param thickness = 12 mm
+param pitch = 75 mm  # bolt circle diameter
+param bolt = 9 mm
+
+sketch disc on xy {
+  point o at (0, 0)
+  circle rim centre o diameter outer
+  circle hole centre o diameter bore
+}
+
+extrude flange {
+  sketch = disc
+  distance = thickness
+}
+
+sketch bolt_hole on xy {
+  point c at (pitch / 2, 0)
+  circle h centre c diameter bolt
+}
+
+extrude drill {
+  sketch = bolt_hole
+  distance = thickness
+  operation = cut
+  body = flange
+}
+
+pattern bolts {
+  feature = drill
+  around = z
+  count = 6
+}
+
+expect volume(flange) = 3.14159265358979 / 4 * (outer * outer - bore * bore - 6 * bolt * bolt) * thickness
+expect faces(flange) = 10

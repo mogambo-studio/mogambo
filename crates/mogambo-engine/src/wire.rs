@@ -11,7 +11,7 @@ use mogambo_json::Value;
 
 use crate::command::{
     AxisSpec, Command, ConstraintKind, ConstraintSpec, EntitySpec, FreeEntity, NamedAxis,
-    NamedPlane, Operation, Outcome, PlaneSpec, TransformSpec,
+    NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
 };
 use crate::engine::{BodySnapshot, DocumentSnapshot, SketchSnapshot};
 use crate::error::{CommandError, ErrorCode};
@@ -213,6 +213,29 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "feature.pattern" => {
+                let id = f.req("id", string)?;
+                let feature = f.req("feature", string)?;
+                let count = f.req("count", number)?;
+                if count.fract() != 0.0 || !(2.0..=1000.0).contains(&count) {
+                    return Err(format!(
+                        "`count` is a whole number from 2 to 1000, not {count}"
+                    ));
+                }
+                let linear = f.opt("linear", linear)?;
+                let circular = f.opt("circular", circular)?;
+                let layout = match (linear, circular) {
+                    (Some(l), None) => l,
+                    (None, Some(c)) => c,
+                    _ => return Err(String::from("a pattern is either `linear` or `circular`")),
+                };
+                Self::FeaturePattern {
+                    id,
+                    feature,
+                    count: count as u32,
+                    layout,
+                }
+            }
             "measure.mass" => Self::MeasureMass {
                 body: f.req("body", string)?,
             },
@@ -301,6 +324,27 @@ fn plane(v: &Value, at: &str) -> Result<PlaneSpec, String> {
     };
     f.finish()?;
     Ok(p)
+}
+
+fn linear(v: &Value, _: &str) -> Result<PatternLayout, String> {
+    let mut f = Fields::new(v, "a linear pattern")?;
+    let l = PatternLayout::Linear {
+        direction: f.req("direction", numbers::<3>)?,
+        spacing: f.req("spacing", number)?,
+    };
+    f.finish()?;
+    Ok(l)
+}
+
+fn circular(v: &Value, _: &str) -> Result<PatternLayout, String> {
+    let mut f = Fields::new(v, "a circular pattern")?;
+    let c = PatternLayout::Circular {
+        origin: f.req("origin", numbers::<3>)?,
+        axis: f.req("axis", numbers::<3>)?,
+        angle: f.opt("angle", number)?.unwrap_or(360.0),
+    };
+    f.finish()?;
+    Ok(c)
 }
 
 fn axis(v: &Value, at: &str) -> Result<AxisSpec, String> {

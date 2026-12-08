@@ -147,3 +147,115 @@ fn engine_errors_point_at_the_statement() {
     assert_eq!(e.pos.line, 12);
     assert_eq!(e.code, "invalid_value");
 }
+
+/// A plate with one hole, and `pattern` statements after it.
+fn plate_with(patterns: &str) -> String {
+    format!(
+        "{HEAD}sketch outline on xy {{
+  point a at (0, 0)
+  point b at (100, 0)
+  point c at (100, 40)
+  point d at (0, 40)
+  line s1 from a to b
+  line s2 from b to c
+  line s3 from c to d
+  line s4 from d to a
+}}
+
+extrude plate {{
+  sketch = outline
+  distance = 5
+}}
+
+sketch spot on xy {{
+  point o at (10, 20)
+  circle h centre o diameter 6
+}}
+
+extrude hole {{
+  sketch = spot
+  distance = 5
+  operation = cut
+  body = plate
+}}
+{patterns}"
+    )
+}
+
+#[test]
+fn patterns_repeat_a_feature_in_a_row_and_around_an_axis() {
+    let pi = core::f64::consts::PI;
+    let hole = pi * 9.0 * 5.0;
+    let row = plate_with(
+        "pattern row {\n  feature = hole\n  along = x\n  spacing = 25\n  count = 4\n}\n",
+    );
+    let r = build(&row);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let doc = r.document.unwrap();
+    let plate = &doc.bodies["plate"];
+    // Four holes: six faces of the block and one wall per hole.
+    assert_eq!(plate.faces, 10);
+
+    // Each copy's faces carry the copy's name.
+    let names = mogambo_document::build_then(&row, &|bodies| {
+        vec![mogambo_engine::Command::ExportView {
+            bodies: bodies.to_vec(),
+            file: String::from("v.mview"),
+            chord: None,
+        }]
+    });
+    let view = &names.files["v.mview"];
+    let text = String::from_utf8_lossy(view);
+    for k in 1..=3 {
+        assert!(
+            text.contains(&format!("row.{k}:side(spot:h)")),
+            "copy {k} unnamed"
+        );
+    }
+
+    // Half a turn about a vertical axis through the plate's middle puts
+    // the one copy at the far end.
+    let turn = plate_with(&format!(
+        "pattern turn {{\n  feature = hole\n  around = axis(50, 20, 0, 0, 0, 1)\n  count = 2\n  angle = 180 deg\n}}\n\nexpect volume(plate) = {}\n",
+        100.0 * 40.0 * 5.0 - 2.0 * hole
+    ));
+    let r = build(&turn);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}
+
+#[test]
+fn pattern_mistakes_are_explained() {
+    for (patterns, needle) in [
+        (
+            "pattern p {\n  feature = plate\n  along = x\n  spacing = 10\n  count = 2\n}\n",
+            "new body",
+        ),
+        (
+            "pattern p {\n  feature = hole\n  along = x\n  count = 2\n}\n",
+            "needs `spacing",
+        ),
+        (
+            "pattern p {\n  feature = hole\n  along = x\n  spacing = 10\n  count = 1\n}\n",
+            "from 2 to 1000",
+        ),
+        (
+            "pattern p {\n  feature = hole\n  around = z\n  along = x\n  count = 2\n}\n",
+            "one of the two",
+        ),
+        (
+            "pattern p {\n  feature = nothing\n  along = x\n  spacing = 10\n  count = 2\n}\n",
+            "nothing",
+        ),
+    ] {
+        let report = build(&plate_with(patterns));
+        let e = report
+            .error
+            .unwrap_or_else(|| panic!("no error for {patterns}"));
+        assert!(
+            e.message.contains(needle),
+            "{} does not mention {needle}",
+            e.message
+        );
+    }
+}

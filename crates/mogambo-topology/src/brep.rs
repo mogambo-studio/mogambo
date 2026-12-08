@@ -3,7 +3,7 @@
 //! See `docs/decisions/0009-boundary-representation.md`.
 
 use mogambo_geometry::{Curve, Surface};
-use mogambo_math::{Point3, Tolerance};
+use mogambo_math::{Point3, Tolerance, Transform3};
 
 use crate::check::{self, Problem};
 use crate::name::{NameId, NameTable};
@@ -322,6 +322,23 @@ impl Body {
     /// A curve from the body's geometry table.
     pub fn curve(&self, id: CurveId) -> &Curve {
         &self.curves[id.index()]
+    }
+
+    /// The body moved by a rigid motion. Topology, names and parameters
+    /// are unchanged: every curve and surface moves with its
+    /// parameterisation, so edge intervals still hold.
+    pub fn moved(&self, motion: &Transform3) -> Body {
+        let mut b = self.clone();
+        for s in &mut b.surfaces {
+            *s = s.transformed(motion);
+        }
+        for c in &mut b.curves {
+            *c = c.transformed(motion);
+        }
+        for v in &mut b.vertices {
+            v.point = motion.apply_point(v.point);
+        }
+        b
     }
 
     /// The face with the given canonical name, if any.

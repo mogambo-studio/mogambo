@@ -51,6 +51,11 @@ pub(crate) enum Shape {
         direction: [f64; 2],
         angle: f64,
     },
+    /// Another feature's tool, made again and moved by each motion.
+    Pattern {
+        source: String,
+        motions: Vec<Transform3>,
+    },
 }
 
 impl Feature {
@@ -114,6 +119,7 @@ impl Engine {
             | Command::SketchRemove { .. }
             | Command::FeatureExtrude { .. }
             | Command::FeatureRevolve { .. }
+            | Command::FeaturePattern { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
             | Command::Export3mf { .. }
@@ -183,7 +189,18 @@ impl Engine {
         self.state.points.contains_key(id)
             || self.state.sketches.contains_key(id)
             || self.state.bodies.contains_key(id)
-            || self.state.features.iter().any(|f| f.id() == id)
+            || self.state.features.iter().any(|f| {
+                f.id() == id
+                    // A pattern's copies are named as features `<id>.<k>`.
+                    || match &f.shape {
+                        Shape::Pattern { motions, .. } => id
+                            .strip_prefix(f.id())
+                            .and_then(|rest| rest.strip_prefix('.'))
+                            .and_then(|k| k.parse::<usize>().ok())
+                            .is_some_and(|k| k >= 1 && k <= motions.len()),
+                        _ => false,
+                    }
+            })
     }
 
     /// Accepts a new document-level identifier.

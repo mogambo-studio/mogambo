@@ -80,6 +80,14 @@ in degrees, defaults to 360, and may be negative. The profile must lie on
 one side of the axis, and may touch it, making cone tips and sphere poles.
 `operation` and `body` work as for extrusions.
 
+`{"op": "feature.pattern", "id": "p", "feature": "hole", "count": 6, "circular": {"origin": [0, 0, 0], "axis": [0, 0, 1], "angle": 360}}`
+repeats an earlier feature that joins, cuts or intersects a body, in
+`count` places counting the original: `"linear": {"direction": [x, y, z],
+"spacing": 20}` puts them in a row, `"circular"` around an axis (`angle`
+defaults to 360; a full turn spaces them evenly, a smaller angle puts the
+last copy at it). The pattern rebuilds with the feature it repeats. Copy
+`k` is named as a feature `p.k` would be: `p.2:side(spot:h)`.
+
 Faces are named after the features and sketch curves that made them, for
 example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 

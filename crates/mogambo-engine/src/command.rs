@@ -116,6 +116,22 @@ pub enum Command {
         body: Option<String>,
     },
 
+    /// Repeats an earlier feature that joins, cuts or intersects a body:
+    /// its tool is made again at each place of a row or a circle and
+    /// combined with the same body in the same way. Rebuilds whenever the
+    /// feature it repeats does. Copy `k` (from 1) is named as a feature
+    /// called `<id>.<k>` would be, so every face of it has its own name.
+    FeaturePattern {
+        /// Identifier for the pattern.
+        id: String,
+        /// The feature repeated.
+        feature: String,
+        /// How many places in all, the original included: 2 to 1000.
+        count: u32,
+        /// Where the copies go.
+        layout: PatternLayout,
+    },
+
     /// Measures the volume, area, centroid and inertia of a solid body,
     /// taking its density as one. Does not change the document.
     MeasureMass {
@@ -233,6 +249,29 @@ pub enum AxisSpec {
         origin: [f64; 2],
         /// Its direction; any non-zero length.
         direction: [f64; 2],
+    },
+}
+
+/// Where a pattern's copies go.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PatternLayout {
+    /// In a row: copy `k` moves `k · spacing` along `direction`.
+    Linear {
+        /// The direction in model space; any non-zero length.
+        direction: [f64; 3],
+        /// The distance between neighbours, in document units.
+        spacing: f64,
+    },
+    /// Around an axis: copy `k` turns by `k · angle / count` about the
+    /// axis for a full turn, or `k · angle / (count − 1)` otherwise, so the
+    /// last copy lands at `angle`.
+    Circular {
+        /// A point on the axis, in model space.
+        origin: [f64; 3],
+        /// The axis direction; any non-zero length.
+        axis: [f64; 3],
+        /// The angle the copies span, in degrees. 360 by default.
+        angle: f64,
     },
 }
 

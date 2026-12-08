@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use mogambo_engine::{
     AxisSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot, Engine,
-    EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PlaneSpec,
+    EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec,
 };
 use mogambo_json::Value;
 use mogambo_math::{LengthUnit, scalar};
@@ -839,6 +839,7 @@ impl Builder {
         }
         let allowed: &[&str] = match f.op.as_str() {
             "extrude" => &["sketch", "distance", "operation", "body"],
+            "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
         };
         for a in &f.args {
@@ -861,6 +862,11 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "pattern" {
+            let command = self.pattern(f, pos, &args)?;
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         let required = |name: &str| -> R<(&Expr, Pos)> {
             args.get(name)
                 .copied()
@@ -914,6 +920,108 @@ impl Builder {
         };
         self.exec(&command, pos)?;
         Ok(())
+    }
+
+    /// A pattern's command from its arguments.
+    fn pattern(&self, f: &Feature, pos: Pos, args: &BTreeMap<&str, (&Expr, Pos)>) -> R<Command> {
+        let feature = match args.get("feature") {
+            Some((Expr::Name(n), _)) => n.clone(),
+            Some((_, p)) => return Err(invalid(*p, "`feature` must be a name")),
+            None => return Err(invalid(pos, "`pattern` needs `feature = ...`")),
+        };
+        let (count_expr, count_pos) = args
+            .get("count")
+            .copied()
+            .ok_or_else(|| invalid(pos, "`pattern` needs `count = ...`"))?;
+        let count = self.as_dim(count_expr, count_pos, NONE)?;
+        if count.fract() != 0.0 || !(2.0..=1000.0).contains(&count) {
+            return Err(invalid(
+                count_pos,
+                "`count` is a whole number from 2 to 1000",
+            ));
+        }
+        /// A direction in model space: a named axis, or a call with three numbers.
+        fn direction(this: &Builder, e: &Expr, p: Pos, call: &str) -> R<Option<[f64; 3]>> {
+            Ok(match e {
+                Expr::Name(n) if n == "x" => Some([1.0, 0.0, 0.0]),
+                Expr::Name(n) if n == "y" => Some([0.0, 1.0, 0.0]),
+                Expr::Name(n) if n == "z" => Some([0.0, 0.0, 1.0]),
+                Expr::Call { name, args } if name == call && args.len() == 3 => Some([
+                    this.as_dim(&args[0], p, NONE)?,
+                    this.as_dim(&args[1], p, NONE)?,
+                    this.as_dim(&args[2], p, NONE)?,
+                ]),
+                _ => None,
+            })
+        }
+        let layout = match (args.get("along"), args.get("around")) {
+            (Some(&(e, p)), None) => {
+                let direction = direction(self, e, p, "vector")?
+                    .ok_or_else(|| invalid(p, "`along` is x, y, z or vector(dx, dy, dz)"))?;
+                let (s, sp) = args.get("spacing").copied().ok_or_else(|| {
+                    invalid(pos, "a pattern `along` a direction needs `spacing = ...`")
+                })?;
+                if args.contains_key("angle") {
+                    return Err(invalid(
+                        pos,
+                        "`angle` belongs to a pattern `around` an axis",
+                    ));
+                }
+                PatternLayout::Linear {
+                    direction,
+                    spacing: self.length(s, sp)?,
+                }
+            }
+            (None, Some(&(e, p))) => {
+                let (origin, axis) = match e {
+                    Expr::Call { name, args: a } if name == "axis" && a.len() == 6 => (
+                        [
+                            self.length(&a[0], p)?,
+                            self.length(&a[1], p)?,
+                            self.length(&a[2], p)?,
+                        ],
+                        [
+                            self.as_dim(&a[3], p, NONE)?,
+                            self.as_dim(&a[4], p, NONE)?,
+                            self.as_dim(&a[5], p, NONE)?,
+                        ],
+                    ),
+                    _ => (
+                        [0.0; 3],
+                        direction(self, e, p, "")?.ok_or_else(|| {
+                            invalid(p, "`around` is x, y, z or axis(x, y, z, dx, dy, dz)")
+                        })?,
+                    ),
+                };
+                if args.contains_key("spacing") {
+                    return Err(invalid(
+                        pos,
+                        "`spacing` belongs to a pattern `along` a direction",
+                    ));
+                }
+                let angle = match args.get("angle") {
+                    Some(&(e, p)) => self.angle(e, p)?,
+                    None => 360.0,
+                };
+                PatternLayout::Circular {
+                    origin,
+                    axis,
+                    angle,
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    pos,
+                    "a pattern goes `along` a direction or `around` an axis, one of the two",
+                ));
+            }
+        };
+        Ok(Command::FeaturePattern {
+            id: f.id.clone(),
+            feature,
+            count: count as u32,
+            layout,
+        })
     }
 
     // Expectations.

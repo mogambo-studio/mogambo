@@ -1,0 +1,136 @@
+# 0017. Freeform surfaces, offsets, sweeps and lofts
+
+Status: Accepted
+
+## Context
+
+So far every surface is analytic (planes, cylinders, cones, spheres and
+tori, record 0008), and the one curve without a closed form is the traced
+intersection (record 0013). That covers prismatic and turned parts. Stage 2
+also needs:
+
+- **Shell**: hollowing a solid, which offsets its faces.
+- **Sweep**: a profile moved along a path, such as a pipe, a spring or a
+  handle.
+- **Loft**: a solid through several profiles, such as a transition duct or
+  a bottle shoulder.
+- **Fillets where rounds meet**: the corner patches of a rolling ball.
+- **Import of other systems' models**, which are full of B-spline surfaces.
+
+Each of these produces, in general, a surface no analytic type describes.
+But many common cases do have exact analytic results:
+
+| Operation | Exact result |
+|---|---|
+| Offset of a plane, cylinder, cone, sphere or torus | the same kind of surface |
+| Line swept along a line, or turned about an axis in its plane | plane, cylinder, cone |
+| Circle swept along a line, or along an arc in a plane through its centre | cylinder, torus |
+| Loft between coaxial circles in parallel planes | cone |
+| Rolling ball at a corner of three planes | sphere |
+
+The forces, from records 0004, 0008, 0013 and 0014:
+
+- Exact geometry must stay exact. An analytic result must never become an
+  approximation because a general type was available.
+- Everything must stay deterministic, on every platform.
+- The kernel's algorithms (intersection, classification, meshing, mass,
+  exchange) must work for every surface type, so a new type adds work in
+  every one of them.
+- Other systems exchange freeform geometry as NURBS. Reading and writing
+  STEP without loss needs that type.
+
+## Options considered
+
+**1. NURBS for everything.** Represent analytic surfaces as rational
+B-splines too, as some kernels do. One code path, but analytic exactness
+and the closed-form intersections already built would be thrown away, and
+NURBS circles are rational with awkward parameterisations. Rejected.
+
+**2. Subdivision surfaces or meshes for freeform shapes.** Good for
+styling, but not exchangeable with mechanical CAD and not exact. Rejected
+for modelling.
+
+**3. Analytic first, NURBS where nothing else is exact.** Keep the analytic
+types and add rational B-spline curves and surfaces as the one general
+type. Every operation produces the analytic result where one exists and
+NURBS only otherwise. Chosen.
+
+## Decision
+
+### The general type
+
+NURBS curves and surfaces of any degree, rational or not, with clamped knot
+vectors. Closed surfaces are made of patches meeting at seams, as analytic
+closed surfaces already are. Evaluation uses de Boor's algorithm on the
+homogeneous control points, which uses only `+ − × ÷`, so it is
+deterministic everywhere (record 0004).
+
+### Two questions every surface answers
+
+Every algorithm that asks where a point is relative to a surface goes
+through two operations, which each type implements:
+
+- **evaluate** a point and its derivatives at given parameters;
+- **project** a point to its closest point on the surface, with that
+  point's parameters and normal.
+
+Analytic types answer both in closed form. NURBS project by subdividing
+into patches whose control polygons bound them, keeping the patches that
+can contain the closest point, and finishing with Newton's method; the
+same certification by bounds as the intersection search of record 0013.
+The marching intersection of record 0013 then works for any pair of
+surfaces, using projection where it now uses signed distance.
+
+### Exact where possible
+
+- Offsets of analytic surfaces are analytic: a plane moves, a cylinder,
+  sphere or torus changes a radius, a cone moves along its axis.
+- Sweeps along paths of lines and arcs are built from extrusions and
+  revolutions of the profile, one per path segment, so lines and arcs
+  give planes, cylinders, cones, spheres and tori. Paths must be tangent
+  where segments meet, so the pieces join without gaps.
+- Shells of extruded and revolved features offset the feature's profile in
+  its plane, which is exact for lines and arcs, and remove the result
+  from the body.
+- Lofts between profiles of lines and arcs with matching segments give
+  ruled surfaces, which are exact NURBS of degree one across; between
+  coaxial circles in parallel planes, a cone.
+- Mirrors reflect a feature's profile, which keeps every type.
+
+### Approximate where not, with a bound
+
+An offset of a NURBS surface, a sweep along a general curve, and a rolling
+ball's corner on general surfaces have no exact NURBS form. They are
+approximated by NURBS whose distance from the true surface is checked at
+many points and held to a hundredth of the resolution, as traced
+intersection curves are (record 0013). The bound is recorded with the
+surface.
+
+### Order of implementation
+
+1. Features whose results are analytic: mirror, sweeps along line and arc
+   paths, shells of extrusions and revolutions.
+2. NURBS curves and surfaces: evaluation, projection, meshing, mass
+   properties, STEP reading and writing.
+3. Lofts, ruled between matching profiles.
+4. Booleans with NURBS faces, through projection-based marching.
+5. Approximated surfaces: offsets of NURBS, general sweeps, rolling-ball
+   corners for fillets.
+
+Each step comes with closed-form checks where an exact answer exists, and
+round trips through another kernel (OpenCASCADE, as a test oracle) where it
+does not.
+
+## Consequences
+
+Common mechanical shapes (pipes, springs of arcs, shelled housings,
+mirrored halves, conical transitions) stay exact and fast, and use the
+intersections already proven.
+
+Every algorithm gains a NURBS case, through the two operations above.
+Projection onto a NURBS surface is the expensive one; bounding-box
+filtering and patch subdivision keep its cost near the size of the region
+asked about.
+
+Approximated surfaces are honest about it: they carry their error bound,
+and exchange writes them as the B-splines they are.

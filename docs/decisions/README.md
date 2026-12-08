@@ -26,6 +26,7 @@ each point in time stays readable.
 | [0014](0014-principles-for-growth.md) | Principles for growth | Accepted |
 | [0015](0015-no-avoidable-dependencies.md) | No avoidable dependencies | Accepted |
 | [0016](0016-the-application-shell-and-viewport.md) | The application shell and viewport | Accepted |
+| [0017](0017-freeform-surfaces.md) | Freeform surfaces, offsets, sweeps and lofts | Accepted |
 
 ## Open questions
 

@@ -177,7 +177,7 @@ impl Domain {
                         sweep: (u.t1 - u.t0) * turn * dir,
                     });
                 }
-                Curve::Ellipse(_) => segs.push(self.piece(u, None)?),
+                Curve::Ellipse(_) | Curve::Intersection(_) => segs.push(self.piece(u, None)?),
             }
         }
         Some(segs)
@@ -259,13 +259,33 @@ impl Domain {
             Sense::Same => (u.t0, u.t1),
             Sense::Reversed => (u.t1, u.t0),
         };
-        let n = match u.curve {
-            Curve::Line(_) => 1,
-            _ => (((tb - ta).abs() / (TAU / 64.0)).ceil() as usize).max(2),
+        let ts: Vec<f64> = match u.curve {
+            Curve::Line(_) => vec![ta, tb],
+            Curve::Intersection(_) => {
+                // Every point where the cubics meet, and one between each.
+                let mut breaks = u.curve.breaks(ta, tb);
+                if ta > tb {
+                    breaks.reverse();
+                }
+                let mut cuts = vec![ta];
+                cuts.extend(breaks);
+                cuts.push(tb);
+                let mut ts = Vec::with_capacity(2 * cuts.len());
+                for w in cuts.windows(2) {
+                    ts.push(w[0]);
+                    ts.push(0.5 * (w[0] + w[1]));
+                }
+                ts.push(tb);
+                ts
+            }
+            _ => {
+                let n = (((tb - ta).abs() / (TAU / 64.0)).ceil() as usize).max(2);
+                (0..=n)
+                    .map(|k| ta + (tb - ta) * k as f64 / n as f64)
+                    .collect()
+            }
         };
-        let ts: Vec<f64> = (0..=n)
-            .map(|k| ta + (tb - ta) * k as f64 / n as f64)
-            .collect();
+        let n = ts.len() - 1;
         let points: Vec<Point3> = (0..=n)
             .map(|k| match k {
                 0 => u.start,
@@ -286,7 +306,7 @@ impl Domain {
             .map(|k| self.sag(u.curve, ts[k], pts[k], ts[k + 1], pts[k + 1]))
             .collect();
         Some(Seg2::Curve {
-            curve: *u.curve,
+            curve: u.curve.clone(),
             ts,
             pts,
             sags,
@@ -482,7 +502,7 @@ fn shifted(s: &Seg2, dx: f64) -> Seg2 {
             pts,
             sags,
         } => Seg2::Curve {
-            curve: *curve,
+            curve: curve.clone(),
             ts: ts.clone(),
             pts: pts.iter().map(|&p| mv(p)).collect(),
             sags: sags.clone(),

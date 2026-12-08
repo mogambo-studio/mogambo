@@ -1,8 +1,10 @@
 //! The geometric questions booleans ask: where curves meet surfaces, where
 //! surfaces meet each other, where rays meet surfaces.
 //!
-//! Every answer is exact for the analytic cases handled. Cases not yet
-//! handled say so; nothing is approximated.
+//! Every answer is exact for the analytic cases handled. Surface pairs
+//! with no closed form answer `Unsupported` here and are traced by
+//! `march`; a traced curve meets a surface where sampling and bisection
+//! along its pieces find it.
 
 use mogambo_geometry::{Curve, Surface, TAU};
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar};
@@ -666,6 +668,7 @@ fn charts(curve: &Curve, range: (f64, f64), f: &Frame3, l: f64) -> Vec<Chart> {
         }
         Curve::Circle(c) => (c.frame(), c.radius(), c.radius()),
         Curve::Ellipse(e) => (e.frame(), e.major_radius(), e.minor_radius()),
+        Curve::Intersection(_) => unreachable!("sampled, not charted"),
     };
     let c = point(frame.origin());
     let ax = vector(frame.x() * a);
@@ -728,9 +731,9 @@ fn curve_roots(curve: &Curve, range: (f64, f64), surface: &Surface, res: f64) ->
             }
         }
     }
-    if curve.period().is_some() {
+    if let Some(p) = curve.period() {
         for t in &mut found {
-            *t = t.rem_euclid(TAU);
+            *t = t.rem_euclid(p);
         }
     }
     found.sort_by(f64::total_cmp);
@@ -766,7 +769,87 @@ fn general_curve_surface(
     if lies_in {
         return CurveSurface::Contained;
     }
+    if let Curve::Intersection(_) = curve {
+        return CurveSurface::Points(sampled_roots(curve, (lo, hi), surface, res));
+    }
     CurveSurface::Points(curve_roots(curve, (lo, hi), surface, res))
+}
+
+/// Where a curve with no polynomial form meets a surface: the signed
+/// distance is sampled along each smooth piece, sign changes are bisected,
+/// and close approaches are searched for a touch.
+fn sampled_roots(curve: &Curve, (lo, hi): (f64, f64), surface: &Surface, res: f64) -> Vec<f64> {
+    const PER_PIECE: usize = 8;
+    let g = |t: f64| signed_distance(curve.point(t), surface);
+    let mut cuts = vec![lo];
+    cuts.extend(curve.breaks(lo, hi));
+    cuts.push(hi);
+    let mut ts = Vec::new();
+    for w in cuts.windows(2) {
+        for k in 0..PER_PIECE {
+            ts.push(w[0] + (w[1] - w[0]) * k as f64 / PER_PIECE as f64);
+        }
+    }
+    ts.push(hi);
+    let values: Vec<f64> = ts.iter().map(|&t| g(t)).collect();
+    let mut found = Vec::new();
+    for k in 0..ts.len() - 1 {
+        let (a, b) = (values[k], values[k + 1]);
+        if a == 0.0 {
+            found.push(ts[k]);
+        } else if (a < 0.0) != (b < 0.0) && b != 0.0 {
+            let (mut x, mut y) = (ts[k], ts[k + 1]);
+            for _ in 0..80 {
+                let m = 0.5 * (x + y);
+                if m == x || m == y {
+                    break;
+                }
+                if (g(m) < 0.0) == (a < 0.0) {
+                    x = m;
+                } else {
+                    y = m;
+                }
+            }
+            found.push(polish(curve, surface, 0.5 * (x + y)));
+        }
+        // A close approach without a crossing may be a touch.
+        if k > 0
+            && (values[k - 1] < 0.0) == (a < 0.0)
+            && (b < 0.0) == (a < 0.0)
+            && a.abs() <= a.abs().min(values[k - 1].abs()).min(b.abs())
+        {
+            let (mut x, mut y) = (ts[k - 1], ts[k + 1]);
+            for _ in 0..100 {
+                let (m1, m2) = (x + (y - x) / 3.0, y - (y - x) / 3.0);
+                if g(m1).abs() < g(m2).abs() {
+                    y = m2;
+                } else {
+                    x = m1;
+                }
+            }
+            let t = 0.5 * (x + y);
+            if g(t).abs() <= res {
+                found.push(t);
+            }
+        }
+    }
+    if values[values.len() - 1] == 0.0 {
+        found.push(hi);
+    }
+    if let Some(p) = curve.period() {
+        for t in &mut found {
+            *t = t.rem_euclid(p);
+        }
+    }
+    found.sort_by(f64::total_cmp);
+    let mut out: Vec<f64> = Vec::new();
+    for t in found {
+        let p = curve.point(t);
+        if out.iter().all(|&u| curve.point(u).distance(p) > 10.0 * res) {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// Distances `t` in `(0, max_t]` along the ray from `o` in unit direction

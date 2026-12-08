@@ -10,12 +10,13 @@
 
 mod domain;
 mod geom;
+mod march;
 mod poly;
 
 use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
 
-use mogambo_geometry::{Curve, Surface, TAU};
+use mogambo_geometry::{Curve, Surface};
 use mogambo_math::{Point3, Tolerance, Vec3, scalar};
 use mogambo_topology::{Body, BodyBuilder, BodyKind, NameError, Problem, Sense};
 
@@ -152,11 +153,7 @@ struct WEdge {
 
 impl WEdge {
     fn speed(&self) -> f64 {
-        match &self.curve {
-            Curve::Circle(c) => c.radius(),
-            Curve::Ellipse(e) => e.major_radius(),
-            Curve::Line(_) => 1.0,
-        }
+        speed(&self.curve)
     }
 
     fn length(&self) -> f64 {
@@ -292,7 +289,7 @@ impl Work {
             let [t0, t1] = edge.interval();
             emap.insert(e, self.edges.len());
             self.edges.push(WEdge {
-                curve: *body.curve(edge.curve()),
+                curve: body.curve(edge.curve()).clone(),
                 t0,
                 t1,
                 v0: vmap[&edge.start()],
@@ -401,6 +398,15 @@ impl Work {
                     Curve::Line(_) => (1, 0.0),
                     Curve::Circle(c) => (16, 0.02 * c.radius()),
                     Curve::Ellipse(el) => (16, 0.02 * el.major_radius()),
+                    Curve::Intersection(i) => {
+                        // A cubic lies within the box of its control points.
+                        for piece in i.bezier_pieces(e.t0.min(e.t1), e.t0.max(e.t1)) {
+                            for p in piece {
+                                b.add(p, margin);
+                            }
+                        }
+                        (0, 0.0)
+                    }
                 };
                 for k in 0..=n {
                     let t = e.t0 + (e.t1 - e.t0) * k as f64 / n as f64;
@@ -437,6 +443,30 @@ impl Work {
             .collect();
     }
 
+    /// The box in which faces `fa` and `fb` could meet, with room to
+    /// spare so that a traced curve runs past both faces' boundaries.
+    fn trace_region(&self, fa: usize, fb: usize) -> march::Region {
+        let (a, b) = (&self.face_boxes[fa], &self.face_boxes[fb]);
+        let mut lo = [0.0; 3];
+        let mut hi = [0.0; 3];
+        for k in 0..3 {
+            lo[k] = a.lo[k].max(b.lo[k]);
+            hi[k] = a.hi[k].min(b.hi[k]);
+        }
+        let d: f64 = (0..3)
+            .map(|k| {
+                let e = (hi[k] - lo[k]).max(0.0);
+                e * e
+            })
+            .sum();
+        let pad = 0.02 * scalar::sqrt(d) + 100.0 * self.res();
+        for k in 0..3 {
+            lo[k] -= pad;
+            hi[k] += pad;
+        }
+        march::Region { lo, hi }
+    }
+
     fn unsupported(&self, a: &str, b: &str, what: &'static str) -> BooleanError {
         BooleanError::Unsupported {
             a: a.to_owned(),
@@ -470,14 +500,10 @@ impl Work {
                                 Some(p) => edge.t0 + (t - edge.t0).rem_euclid(p),
                                 None => t,
                             };
-                            let t = if t > edge.t1
-                                && t - edge.t1 > slack
-                                && edge.curve.period().is_some()
-                            {
+                            let t = match edge.curve.period() {
                                 // Just before the start of a closed edge.
-                                t - TAU
-                            } else {
-                                t
+                                Some(p) if t > edge.t1 && t - edge.t1 > slack => t - p,
+                                _ => t,
                             };
                             if t < edge.t0 - slack || t > edge.t1 + slack {
                                 continue;
@@ -527,11 +553,23 @@ impl Work {
                     &self.faces[fb].surface,
                 ) {
                     SurfaceSurface::Unsupported => {
-                        return Err(self.unsupported(
-                            &self.faces[fa].name,
-                            &self.faces[fb].name,
-                            "these two surfaces",
-                        ));
+                        // No closed form: trace the intersection where the
+                        // two faces could meet.
+                        match march::intersect(
+                            &self.tol,
+                            &self.faces[fa].surface,
+                            &self.faces[fb].surface,
+                            self.trace_region(fa, fb),
+                        ) {
+                            Some(c) => c,
+                            None => {
+                                return Err(self.unsupported(
+                                    &self.faces[fa].name,
+                                    &self.faces[fb].name,
+                                    "surfaces that meet tangentially",
+                                ));
+                            }
+                        }
                     }
                     SurfaceSurface::Coincident => continue,
                     SurfaceSurface::Curves(c) => c,
@@ -548,16 +586,17 @@ impl Work {
                         })
                         .collect();
                     on.sort_by(|x, y| x.0.total_cmp(&y.0));
-                    let closed = curve.period().is_some();
-                    let spans: Vec<(f64, usize, f64, usize)> = if closed {
+                    let period = curve.period();
+                    let closed = period.is_some();
+                    let spans: Vec<(f64, usize, f64, usize)> = if let Some(period) = period {
                         if on.is_empty() {
-                            // A whole circle with no vertex on it yet.
-                            let mid = curve.point(scalar::PI);
+                            // A whole closed curve with no vertex on it yet.
+                            let mid = curve.point(period / 2.0);
                             if self.contains(fa, mid) == Containment::Inside
                                 && self.contains(fb, mid) == Containment::Inside
                             {
                                 let v = self.vertex(curve.point(0.0));
-                                vec![(0.0, v, TAU, v)]
+                                vec![(0.0, v, period, v)]
                             } else {
                                 Vec::new()
                             }
@@ -568,7 +607,7 @@ impl Work {
                                     let (t1, v1) = if k + 1 < on.len() {
                                         on[k + 1]
                                     } else {
-                                        (on[0].0 + TAU, on[0].1)
+                                        (on[0].0 + period, on[0].1)
                                     };
                                     (t0, v0, t1, v1)
                                 })
@@ -591,7 +630,7 @@ impl Work {
                         }
                         let e = self.edges.len();
                         self.edges.push(WEdge {
-                            curve,
+                            curve: curve.clone(),
                             t0,
                             t1,
                             v0,
@@ -1127,7 +1166,7 @@ impl Work {
         let mut eids = BTreeMap::new();
         for (&e, &name) in &edge_names {
             let edge = &edges[e];
-            let c = b.add_curve(edge.curve);
+            let c = b.add_curve(edge.curve.clone());
             eids.insert(
                 e,
                 b.add_edge(c, [edge.t0, edge.t1], vids[&edge.v0], vids[&edge.v1], name),
@@ -1196,6 +1235,13 @@ impl Work {
         if rf.reversed { -n } else { n }
     }
 
+    /// Whether edge `e` runs along a seam of face `f`: the face's own
+    /// boundary uses it both ways.
+    fn is_seam(&self, e: usize, f: usize) -> bool {
+        let uses = || self.faces[f].loops.iter().flatten().filter(|u| u.0 == e);
+        uses().any(|u| u.1 == Sense::Same) && uses().any(|u| u.1 == Sense::Reversed)
+    }
+
     /// Joins faces that lie on one surface, facing the same way, across
     /// the edges between them.
     fn merge_faces(&self, faces: Vec<RFace>) -> Result<Vec<RFace>, BooleanError> {
@@ -1217,10 +1263,14 @@ impl Work {
                 ) == SurfaceSurface::Coincident;
             if same_surface && self.outward(a, mid).dot(self.outward(b, mid)) > 0.0 {
                 sets.join(k1, k2);
-                removed.insert(e);
+                // A seam stays: it is what lets a loop around a closed
+                // surface close in the surface's parameters.
+                if !(a.face == b.face && self.is_seam(e, a.face)) {
+                    removed.insert(e);
+                }
             }
         }
-        if removed.is_empty() {
+        if sets.groups().iter().all(|g| g.len() == 1) {
             return Ok(faces);
         }
         let mut out = Vec::new();
@@ -1386,6 +1436,7 @@ fn same_curve(a: &Curve, b: &Curve, res: f64) -> bool {
                 && (c.radius() - d.radius()).abs() <= 10.0 * res
                 && c.frame().z().cross(d.frame().z()).norm() <= 1e-9
         }
+        (Curve::Intersection(i), Curve::Intersection(j)) => i == j,
         (Curve::Ellipse(e), Curve::Ellipse(g)) => {
             e.frame().origin().distance(g.frame().origin()) <= 10.0 * res
                 && (e.major_radius() - g.major_radius()).abs() <= 10.0 * res
@@ -1444,21 +1495,33 @@ fn merge_edges(faces: &mut [RFace], edges: &mut Vec<WEdge>, keep: &BTreeSet<usiz
         };
         let n = edges.len();
         edges.push(joined);
+        // Only `e1` and `e2` meet at `v`, so every pass through it uses one
+        // straight after the other. A seam is passed twice, once each way,
+        // so each pair is replaced on its own, by the joined edge in the
+        // sense `e1` had there.
+        let pair = |x: usize, y: usize| (x == e1 && y == e2) || (x == e2 && y == e1);
         for rf in faces.iter_mut() {
             for l in &mut rf.loops {
-                let Some(&(_, s1)) = l.iter().find(|u| u.0 == e1) else {
+                let len = l.len();
+                if !l.iter().any(|u| u.0 == e1) {
                     continue;
-                };
-                let mut out = Vec::with_capacity(l.len());
-                let mut placed = false;
-                for &(x, s) in l.iter() {
-                    if x == e1 || x == e2 {
-                        if !placed {
-                            out.push((n, s1));
-                            placed = true;
-                        }
+                }
+                // Start where no pair is cut in two.
+                let r = (0..len)
+                    .find(|&r| !pair(l[(r + len - 1) % len].0, l[r].0))
+                    .unwrap_or(0);
+                let rotated: Vec<(usize, Sense)> = (0..len).map(|k| l[(r + k) % len]).collect();
+                let mut out = Vec::with_capacity(len);
+                let mut k = 0;
+                while k < len {
+                    let (x, s) = rotated[k];
+                    if k + 1 < len && pair(x, rotated[k + 1].0) {
+                        let s1 = if x == e1 { s } else { rotated[k + 1].1 };
+                        out.push((n, s1));
+                        k += 2;
                     } else {
                         out.push((x, s));
+                        k += 1;
                     }
                 }
                 *l = out;
@@ -1538,7 +1601,8 @@ fn speed(c: &Curve) -> f64 {
     match c {
         Curve::Circle(k) => k.radius(),
         Curve::Ellipse(e) => e.major_radius(),
-        Curve::Line(_) => 1.0,
+        // Parameterised by length.
+        Curve::Line(_) | Curve::Intersection(_) => 1.0,
     }
 }
 

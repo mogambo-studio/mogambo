@@ -166,8 +166,35 @@ than a table of cases, so later surfaces need little new code:
   winding number is summed over its copies a period apart, and a loop
   through a sphere's or cone's pole runs along the pole's line.
 
-Surface pairs with no closed form, step 5, are still refused with an error
-naming both faces.
+Step 5 is done for every pair of analytic surfaces. Where a pair has no
+closed form, the intersection is traced (the `Intersection` curve of
+record 0008):
+
+- **Every branch is found.** One surface's parameters are subdivided. The
+  other surface's signed distance changes no faster than the point moves,
+  so a cell whose centre is further from it than the cell's own reach
+  holds no intersection and is dropped. What remains is subdivided to a
+  small size and bisected to points on both surfaces. Only a closed loop
+  smaller than the smallest cell can be missed, which means the surfaces
+  almost touch.
+- **Each branch is traced** from such a point, stepping along the cross
+  product of the normals and returning to both surfaces by Newton's
+  method, inside a box around the two faces. Between points the curve is
+  a Hermite cubic; a step is kept only if the cubic's middle is within a
+  hundredth of the resolution of the true intersection.
+- **Surfaces meeting tangentially are refused**, naming both faces: there
+  the direction of the curve is undefined and tracing would guess.
+
+The fit is checked at the middle of each piece, where a cubic's error
+peaks; it is not yet a proven bound over the whole piece. Volumes of
+results agree with closed forms to about one part in 10⁹.
+
+Two faults surfaced with this work, both in how fragments of a closed
+surface are joined again: joining fragments across a seam removed the
+seam, leaving a loop round a torus that could not close in the surface's
+parameters; and joining two pieces of a seam that a face uses both ways
+dropped one of the uses. Seams are now kept, and each use is joined on its
+own.
 
 ## Consequences
 

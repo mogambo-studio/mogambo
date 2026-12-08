@@ -1,6 +1,10 @@
 use mogambo_math::{Frame3, Point3, Tolerance, Transform3, Vec3, scalar};
 
-use crate::{GeometryError, TAU, angle_of, check_length, check_point, wrap_angle};
+use std::sync::Arc;
+
+use crate::{
+    GeometryError, Intersection, Surface, TAU, angle_of, check_length, check_point, wrap_angle,
+};
 
 /// A straight line `P(t) = o + t·d`, with `d` a unit vector, so `t` is arc
 /// length from the origin `o`.
@@ -82,7 +86,10 @@ pub struct CurveDerivatives {
 }
 
 /// A curve in three dimensions.
-#[derive(Debug, Clone, Copy, PartialEq)]
+///
+/// Analytic curves are small values; an intersection curve is shared, so
+/// cloning any curve is cheap.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Curve {
     /// A straight line.
     Line(Line),
@@ -90,6 +97,8 @@ pub enum Curve {
     Circle(Circle),
     /// An ellipse.
     Ellipse(Ellipse),
+    /// Where two surfaces meet, when that has no closed form.
+    Intersection(Arc<Intersection>),
 }
 
 impl Curve {
@@ -129,11 +138,37 @@ impl Curve {
         }))
     }
 
+    /// One branch of the intersection of two surfaces, through `points`
+    /// on both with unit `tangents` there. A closed curve's points do not
+    /// repeat the first at the end.
+    pub fn intersection(
+        tol: &Tolerance,
+        surfaces: [Surface; 2],
+        points: Vec<Point3>,
+        tangents: Vec<Vec3>,
+        closed: bool,
+    ) -> Result<Self, GeometryError> {
+        Intersection::new(tol, surfaces, points, tangents, closed)
+            .map(|i| Self::Intersection(Arc::new(i)))
+    }
+
     /// The period of the parameter, if the curve is closed.
     pub fn period(&self) -> Option<f64> {
         match self {
             Self::Line(_) => None,
             Self::Circle(_) | Self::Ellipse(_) => Some(TAU),
+            Self::Intersection(i) => i.is_closed().then(|| i.length()),
+        }
+    }
+
+    /// The parameters strictly between `t0` and `t1` where the curve's
+    /// definition changes from one smooth piece to the next. Analytic
+    /// curves have none; an intersection curve breaks at its points.
+    /// Integration and sampling should not straddle these.
+    pub fn breaks(&self, t0: f64, t1: f64) -> Vec<f64> {
+        match self {
+            Self::Intersection(i) => i.breaks(t0, t1),
+            _ => Vec::new(),
         }
     }
 
@@ -170,6 +205,7 @@ impl Curve {
                     second: f.vector_to_world(-a * co, -b * s, 0.0),
                 }
             }
+            Self::Intersection(i) => i.derivatives(t),
         }
     }
 
@@ -189,6 +225,7 @@ impl Curve {
                 let [a, b, _] = e.frame.to_local(p);
                 ellipse_closest_parameter(e.major, e.minor, a, b)
             }
+            Self::Intersection(i) => i.closest_parameter(p),
         }
     }
 
@@ -208,6 +245,7 @@ impl Curve {
                 frame: e.frame.transformed(t),
                 ..*e
             }),
+            Self::Intersection(i) => Self::Intersection(Arc::new(i.transformed(t))),
         }
     }
 }

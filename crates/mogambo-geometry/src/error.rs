@@ -30,6 +30,8 @@ pub enum GeometryError {
         /// The minor radius given.
         minor: f64,
     },
+    /// An intersection curve's points do not make a curve.
+    BadIntersection(&'static str),
     /// A torus's major radius does not exceed its minor radius by more than
     /// the resolution, so the torus would intersect itself.
     TorusSelfIntersects {
@@ -63,6 +65,7 @@ impl fmt::Display for GeometryError {
                 f,
                 "ellipse major radius {major} is smaller than minor radius {minor}"
             ),
+            Self::BadIntersection(why) => write!(f, "intersection curve {why}"),
             Self::TorusSelfIntersects { major, minor } => write!(
                 f,
                 "torus major radius {major} must exceed minor radius {minor}"

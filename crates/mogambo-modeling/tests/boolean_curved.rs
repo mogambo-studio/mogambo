@@ -2,7 +2,7 @@
 //! ellipses, and cones, spheres and tori cut by planes and by each other,
 //! checked against closed forms.
 
-use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar::PI};
+use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar, scalar::PI};
 use mogambo_modeling::{
     BooleanError, BooleanOp, MeshOptions, boolean, extrude, mass_properties, revolve, tessellate,
 };
@@ -477,5 +477,136 @@ fn random_coaxial_solids_obey_the_volume_laws() {
                 assert_close(&format!("case {case} split"), s + i, va);
             }
         }
+    }
+}
+
+/// The volume common to a rod of radius `big` about the Z axis and one of
+/// radius `small` about a line parallel to X, offset by `e` along Y, both
+/// long enough to pass through each other: the integral over the small
+/// rod's section of the big rod's chord, computed with the substitution
+/// `y = e + small·sin θ` that makes the integrand smooth.
+fn crossing_volume(big: f64, small: f64, e: f64) -> f64 {
+    let n = 20_000;
+    let f = |th: f64| {
+        let (s, c) = scalar::sin_cos(th);
+        let y = e + small * s;
+        4.0 * scalar::sqrt((big * big - y * y).max(0.0)) * small * c * small * c
+    };
+    // Simpson's rule on [-π/2, π/2].
+    let h = PI / n as f64;
+    let mut sum = f(-PI / 2.0) + f(PI / 2.0);
+    for k in 1..n {
+        let w = if k % 2 == 1 { 4.0 } else { 2.0 };
+        sum += w * f(-PI / 2.0 + h * k as f64);
+    }
+    sum * h / 3.0
+}
+
+fn assert_traced(what: &str, got: f64, want: f64) {
+    // Traced curves are held to a hundredth of the resolution, so volumes
+    // agree to about that times the boundary's length and size.
+    assert!(
+        (got - want).abs() <= 2e-8 * (1.0 + want.abs()),
+        "{what}: {got} vs {want}"
+    );
+}
+
+#[test]
+fn a_cross_drilled_shaft() {
+    let (big, small, len) = (10.0, 4.0, 60.0);
+    let shaft = rod_in("shaft", Frame3::WORLD, big, -len / 2.0, len / 2.0);
+    let across = Frame3::new(Point3::ORIGIN, Vec3::X, Vec3::Y).unwrap();
+    let pin = rod_in("pin", across, small, -20.0, 20.0);
+    let common = crossing_volume(big, small, 0.0);
+    let shaft_v = PI * big * big * len;
+    let pin_v = PI * small * small * 40.0;
+    let cut = run(&shaft, &pin, BooleanOp::Subtract);
+    assert_traced("shaft − pin", volume(&cut), shaft_v - common);
+    let both = run(&shaft, &pin, BooleanOp::Intersect);
+    assert_traced("shaft ∩ pin", volume(&both), common);
+    let joined = run(&shaft, &pin, BooleanOp::Union);
+    assert_traced("shaft ∪ pin", volume(&joined), shaft_v + pin_v - common);
+}
+
+#[test]
+fn an_offset_cross_hole_and_a_blind_one() {
+    let (big, small, e) = (10.0, 3.0, 4.0);
+    let shaft = rod_in("shaft", Frame3::WORLD, big, -30.0, 30.0);
+    let across = Frame3::new(Point3::new(0.0, e, 5.0), Vec3::X, Vec3::Y).unwrap();
+    let pin = rod_in("pin", across, small, -20.0, 20.0);
+    let cut = run(&shaft, &pin, BooleanOp::Subtract);
+    let shaft_v = PI * big * big * 60.0;
+    assert_traced(
+        "offset hole",
+        volume(&cut),
+        shaft_v - crossing_volume(big, small, e),
+    );
+    // A blind hole ending on the axis removes half as much.
+    let blind = rod_in("blind", across, small, 0.0, 20.0);
+    let cut = run(&shaft, &blind, BooleanOp::Subtract);
+    assert_traced(
+        "blind hole",
+        volume(&cut),
+        shaft_v - crossing_volume(big, small, e) / 2.0,
+    );
+}
+
+#[test]
+fn an_oblique_cut_through_a_cone_and_a_torus() {
+    // No closed form here: the laws must hold and every result must mesh.
+    let sk = polygon(&[[0.0, 0.0], [8.0, 0.0], [3.0, 12.0], [0.0, 12.0]]);
+    let frustum = turn_in("frustum", &sk, Frame3::WORLD);
+    let cut = half_space(
+        "cut",
+        Point3::new(0.0, 5.0, 0.0),
+        Vec3::new(0.3, 1.0, 0.2).normalized().unwrap(),
+    );
+    let total = volume(&Some(frustum.clone()));
+    let below = volume(&run(&frustum, &cut, BooleanOp::Subtract));
+    let above = volume(&run(&frustum, &cut, BooleanOp::Intersect));
+    assert_traced("frustum split", below + above, total);
+    assert!(below > 0.0 && above > 0.0);
+
+    let mut ring = Sketch::new(Tolerance::default());
+    ring.add_point("o", 10.0, 0.0).unwrap();
+    ring.add_circle("c", "o", 3.0).unwrap();
+    let torus = turn_in("torus", &ring, Frame3::WORLD);
+    let cut = half_space(
+        "cut",
+        Point3::new(2.0, 1.0, 0.0),
+        Vec3::new(0.2, 1.0, 0.5).normalized().unwrap(),
+    );
+    let total = volume(&Some(torus.clone()));
+    let below = volume(&run(&torus, &cut, BooleanOp::Subtract));
+    let above = volume(&run(&torus, &cut, BooleanOp::Intersect));
+    assert_traced("torus split", below + above, total);
+}
+
+/// Planes through a torus (its axis is Y here) that leave pieces crossing
+/// its seams: through the axis, across it, and oblique, so that cut curves
+/// run round the tube and round the axis.
+#[test]
+fn torus_pieces_keep_their_seams() {
+    let mut ring = Sketch::new(Tolerance::default());
+    ring.add_point("o", 10.0, 0.0).unwrap();
+    ring.add_circle("c", "o", 3.0).unwrap();
+    let torus = turn_in("torus", &ring, Frame3::WORLD);
+    let total = volume(&Some(torus.clone()));
+    for (o, n) in [
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.3]),
+        ([0.0, 0.0, 0.0], [1.0, 0.4, 0.3]),
+        ([0.0, 1.0, 0.0], [0.0, 1.0, 0.3]),
+        ([0.0, 1.0, 0.0], [0.1, 1.0, 0.0]),
+        ([10.0, 0.0, 0.0], [1.0, 0.3, 0.2]),
+        ([12.0, 1.0, 0.0], [1.0, 0.5, 0.7]),
+    ] {
+        let cut = half_space(
+            "cut",
+            Point3::new(o[0], o[1], o[2]),
+            Vec3::new(n[0], n[1], n[2]).normalized().unwrap(),
+        );
+        let below = volume(&run(&torus, &cut, BooleanOp::Subtract));
+        let above = volume(&run(&torus, &cut, BooleanOp::Intersect));
+        assert_traced(&format!("{o:?} {n:?}"), below + above, total);
     }
 }

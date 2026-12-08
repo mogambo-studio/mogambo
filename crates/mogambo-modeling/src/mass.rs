@@ -386,7 +386,10 @@ fn coedge_moments(
         Sense::Same => (t0, t1),
         Sense::Reversed => (t1, t0),
     };
-    let max = curve.period().map(|_| MAX_ANGLE);
+    let max = match curve {
+        mogambo_geometry::Curve::Intersection(_) => None,
+        _ => curve.period().map(|_| MAX_ANGLE),
+    };
     let mut here = start;
     // Each Gauss rule must see the surface parameters change smoothly. A
     // curve passing close to a pole sweeps through `u` quickly there, so
@@ -398,9 +401,23 @@ fn coedge_moments(
         None => 1,
     };
     let step = (to - from) / pieces as f64;
-    for k in 0..pieces {
-        let a = from + step * k as f64;
-        split(curve, it, a, a + step, here, 0, &mut spans);
+    // An intersection curve is a chain of cubics; each rule covers one.
+    let mut breaks = curve.breaks(from, to);
+    if from > to {
+        breaks.reverse();
+    }
+    if breaks.is_empty() {
+        for k in 0..pieces {
+            let a = from + step * k as f64;
+            split(curve, it, a, a + step, here, 0, &mut spans);
+        }
+    } else {
+        let mut cuts = vec![from];
+        cuts.extend(breaks);
+        cuts.push(to);
+        for w in cuts.windows(2) {
+            split(curve, it, w[0], w[1], here, 0, &mut spans);
+        }
     }
     // Where nothing needed splitting, the nodes are computed exactly as
     // over the whole stretch, so results do not change by a rounding.

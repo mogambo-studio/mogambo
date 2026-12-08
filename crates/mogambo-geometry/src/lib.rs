@@ -14,10 +14,12 @@
 
 mod curve;
 mod error;
+mod intersection;
 mod surface;
 
 pub use curve::{Circle, Curve, CurveDerivatives, Ellipse, Line};
 pub use error::GeometryError;
+pub use intersection::Intersection;
 pub use surface::{Cone, Cylinder, Plane, Sphere, Surface, SurfaceDerivatives, Torus};
 
 use mogambo_math::scalar;

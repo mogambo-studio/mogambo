@@ -13,7 +13,7 @@
 //! built.
 
 use core::fmt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use mogambo_geometry::{Surface, TAU};
 use mogambo_math::{Point3, Tolerance, Vec3, scalar};
@@ -125,18 +125,25 @@ pub fn tessellate(body: &Body, options: &MeshOptions) -> Result<Mesh, MeshError>
         let edge = body.edge(e);
         let curve = body.curve(edge.curve());
         let [t0, t1] = edge.interval();
-        let n = match curve {
-            mogambo_geometry::Curve::Line(_) => 1,
-            mogambo_geometry::Curve::Circle(c) => segments(t1 - t0, c.radius(), options),
+        let uniform = |n: usize| -> Vec<f64> {
+            (1..n)
+                .map(|k| t0 + (t1 - t0) * k as f64 / n as f64)
+                .collect()
+        };
+        let inner: Vec<f64> = match curve {
+            mogambo_geometry::Curve::Line(_) => Vec::new(),
+            mogambo_geometry::Curve::Circle(c) => uniform(segments(t1 - t0, c.radius(), options)),
             mogambo_geometry::Curve::Ellipse(el) => {
                 // The tightest bend of an ellipse has radius b²/a.
                 let r = el.minor_radius() * el.minor_radius() / el.major_radius();
-                segments(t1 - t0, r, options)
+                uniform(segments(t1 - t0, r, options))
+            }
+            mogambo_geometry::Curve::Intersection(_) => {
+                intersection_samples(curve, t0, t1, options)
             }
         };
         let mut samples = vec![vertex_index[&edge.start()]];
-        for k in 1..n {
-            let t = t0 + (t1 - t0) * k as f64 / n as f64;
+        for t in inner {
             mesh.positions.push(curve.point(t));
             samples.push((mesh.positions.len() - 1) as u32);
         }
@@ -148,6 +155,41 @@ pub fn tessellate(body: &Body, options: &MeshOptions) -> Result<Mesh, MeshError>
         mesh.triangles.extend(triangles);
     }
     Ok(mesh)
+}
+
+/// Parameters strictly inside `(t0, t1)` at which to sample an
+/// intersection curve: its own pieces, each divided as an arc of the
+/// radius its turning implies.
+fn intersection_samples(
+    curve: &mogambo_geometry::Curve,
+    t0: f64,
+    t1: f64,
+    o: &MeshOptions,
+) -> Vec<f64> {
+    let mut cuts = vec![t0];
+    cuts.extend(curve.breaks(t0, t1));
+    cuts.push(t1);
+    let mut out = Vec::new();
+    for (i, w) in cuts.windows(2).enumerate() {
+        if i > 0 {
+            out.push(w[0]);
+        }
+        let (a, b) = (curve.derivatives(w[0]).first, curve.derivatives(w[1]).first);
+        let turn = match (a.normalized(), b.normalized()) {
+            (Some(a), Some(b)) => scalar::acos(a.dot(b).clamp(-1.0, 1.0)),
+            _ => 0.0,
+        };
+        let length = w[1] - w[0];
+        let n = if turn > 1e-12 {
+            segments(turn, length / turn, o)
+        } else {
+            1
+        };
+        for k in 1..n {
+            out.push(w[0] + length * k as f64 / n as f64);
+        }
+    }
+    out
 }
 
 /// The number of chords for a sweep of `sweep` radians at radius `r`.
@@ -226,7 +268,7 @@ fn face_triangles(
             k.frame().z().cross(axis.z()).norm() > 1e-9
                 || scalar::sqrt(x * x + y * y) > res_of(body)
         }
-        mogambo_geometry::Curve::Ellipse(_) => true,
+        mogambo_geometry::Curve::Ellipse(_) | mogambo_geometry::Curve::Intersection(_) => true,
     };
     let curves = || {
         face.loops()
@@ -491,20 +533,30 @@ fn face_triangles(
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        let inside = |q: [f64; 2]| {
-            let mut crossings = 0;
-            for &(a, b) in &all_sides {
-                if (a[1] > q[1]) != (b[1] > q[1]) {
-                    let x = a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
-                    if q[0] < x {
-                        crossings += 1;
-                    }
-                }
-            }
-            crossings % 2 == 1
+        // Grid points are tested a row at a time: the boundary's crossings
+        // of the row are found once, and only sides near the row are
+        // measured against.
+        let crossings = |y: f64| {
+            let mut xs: Vec<f64> = all_sides
+                .iter()
+                .filter(|(a, b)| (a[1] > y) != (b[1] > y))
+                .map(|&(a, b)| a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+                .collect();
+            xs.sort_by(f64::total_cmp);
+            xs
         };
-        let near_boundary = |q: [f64; 2]| {
-            all_sides.iter().any(|&(a, b)| {
+        // Inside if an odd number of crossings lie to the right.
+        let inside =
+            |xs: &[f64], q: [f64; 2]| (xs.len() - xs.partition_point(|&x| x <= q[0])) % 2 == 1;
+        let sides_near = |y: f64| -> Vec<([f64; 2], [f64; 2])> {
+            all_sides
+                .iter()
+                .filter(|(a, b)| a[1].min(b[1]) - margin <= y && y <= a[1].max(b[1]) + margin)
+                .copied()
+                .collect()
+        };
+        let near_boundary = |near: &[([f64; 2], [f64; 2])], q: [f64; 2]| {
+            near.iter().any(|&(a, b)| {
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                 let len2 = dx * dx + dy * dy;
                 let t = if len2 == 0.0 {
@@ -520,8 +572,10 @@ fn face_triangles(
         let rows = ((hi[1] - lo[1]) / gy).ceil() as usize;
         // Each triangle by its sides, so that a point can be found by
         // walking from the last one placed rather than by searching all.
-        let mut sides: BTreeMap<(usize, usize), usize> = BTreeMap::new();
-        let register = |sides: &mut BTreeMap<(usize, usize), usize>, t: usize, tri: [usize; 3]| {
+        // Only ever looked up, never walked in order, so a hash map keeps
+        // the result independent of its order.
+        let mut sides: HashMap<(usize, usize), usize> = HashMap::with_capacity(6 * points.len());
+        let register = |sides: &mut HashMap<(usize, usize), usize>, t: usize, tri: [usize; 3]| {
             for k in 0..3 {
                 sides.insert((tri[k], tri[(k + 1) % 3]), t);
             }
@@ -529,17 +583,46 @@ fn face_triangles(
         for (t, &tri) in triangles.iter().enumerate() {
             register(&mut sides, t, tri);
         }
+        // A triangle near each cell of a coarse grid, to start walks from
+        // when the walk from the last point is blocked by the boundary.
+        let hints_n = ((triangles.len() as f64).sqrt().ceil() as usize).clamp(1, 256);
+        let hint_cell = |q: [f64; 2]| {
+            let at = |k: usize| {
+                let x = ((q[k] - lo[k]) / (hi[k] - lo[k]) * hints_n as f64).floor();
+                if x.is_nan() || x < 0.0 {
+                    0
+                } else {
+                    (x as usize).min(hints_n - 1)
+                }
+            };
+            at(1) * hints_n + at(0)
+        };
+        let mut hints = vec![usize::MAX; hints_n * hints_n];
+        let centroid = |points: &[[f64; 2]], tri: [usize; 3]| {
+            [
+                (points[tri[0]][0] + points[tri[1]][0] + points[tri[2]][0]) / 3.0,
+                (points[tri[0]][1] + points[tri[1]][1] + points[tri[2]][1]) / 3.0,
+            ]
+        };
+        for (t, &tri) in triangles.iter().enumerate() {
+            let c = hint_cell(centroid(&points, tri));
+            if hints[c] == usize::MAX {
+                hints[c] = t;
+            }
+        }
         let mut last = 0;
         for j in 1..rows {
+            let y = lo[1] + (hi[1] - lo[1]) * j as f64 / rows as f64;
+            let xs = crossings(y);
+            let near = sides_near(y);
             for i in 1..cols {
-                let q = [
-                    lo[0] + (hi[0] - lo[0]) * i as f64 / cols as f64,
-                    lo[1] + (hi[1] - lo[1]) * j as f64 / rows as f64,
-                ];
-                if !inside(q) || near_boundary(q) {
+                let q = [lo[0] + (hi[0] - lo[0]) * i as f64 / cols as f64, y];
+                if !inside(&xs, q) || near_boundary(&near, q) {
                     continue;
                 }
-                let Some((t, on)) = locate(&points, &triangles, &sides, last, q) else {
+                let Some((t, on)) =
+                    locate(&points, &triangles, &sides, [last, hints[hint_cell(q)]], q)
+                else {
                     continue;
                 };
                 let (u, v) = (q[0] / su, q[1] / (sv * flip));
@@ -554,6 +637,14 @@ fn face_triangles(
                         for x in [t, n, n + 1] {
                             register(&mut sides, x, triangles[x]);
                         }
+                        points.push(q);
+                        legalize(
+                            &points,
+                            &mut triangles,
+                            &mut sides,
+                            &constrained,
+                            vec![(a, b), (b, c), (c, a)],
+                        );
                     }
                     [side] => {
                         // On a side shared with another triangle: split both.
@@ -577,13 +668,21 @@ fn face_triangles(
                         for x in [t, n, other, n + 1] {
                             register(&mut sides, x, triangles[x]);
                         }
+                        points.push(q);
+                        legalize(
+                            &points,
+                            &mut triangles,
+                            &mut sides,
+                            &constrained,
+                            vec![(c, a), (b, c), (d, b), (a, d)],
+                        );
                     }
                     // On a corner: already a point there.
                     _ => continue,
                 }
                 last = t;
+                hints[hint_cell(q)] = t;
                 positions.push(surface.point(u, v));
-                points.push(q);
                 ids.push((positions.len() - 1) as u32);
             }
         }
@@ -600,14 +699,15 @@ fn face_triangles(
 }
 
 /// The triangle containing `q`, and the sides `q` lies on: found by
-/// walking from triangle `start` towards `q`, across the side `q` lies
-/// beyond, or by searching every triangle if the walk meets the boundary
-/// or goes on too long.
+/// walking towards `q` from each triangle in `starts` in turn, across the
+/// side `q` lies beyond, or by searching every triangle if every walk
+/// meets the boundary or goes on too long. A point on a side shared by
+/// two triangles is given to the first of them, whichever way it is found.
 fn locate(
     points: &[[f64; 2]],
     triangles: &[[usize; 3]],
-    sides: &BTreeMap<(usize, usize), usize>,
-    start: usize,
+    sides: &HashMap<(usize, usize), usize>,
+    starts: [usize; 2],
     q: [f64; 2],
 ) -> Option<(usize, Vec<usize>)> {
     let test = |tri: &[usize; 3]| {
@@ -616,16 +716,40 @@ fn locate(
         let o = [orient(a, b, q), orient(b, c, q), orient(c, a, q)];
         (o, eps)
     };
-    let mut t = start.min(triangles.len().saturating_sub(1));
-    for _ in 0..4 * triangles.len().min(4096) + 16 {
-        let tri = triangles.get(t)?;
-        let (o, eps) = test(tri);
-        match (0..3).find(|&k| o[k] < -eps) {
-            None => return Some((t, (0..3).filter(|&k| o[k] <= eps).collect())),
-            Some(k) => match sides.get(&(tri[(k + 1) % 3], tri[k])) {
-                Some(&n) => t = n,
+    let found = |t: usize, o: [f64; 3], eps: f64| {
+        let on: Vec<usize> = (0..3).filter(|&k| o[k] <= eps).collect();
+        if let [k] = on[..] {
+            let tri = triangles[t];
+            if let Some(&n) = sides.get(&(tri[(k + 1) % 3], tri[k]))
+                && n < t
+            {
+                let (o2, eps2) = test(&triangles[n]);
+                if o2.iter().all(|&x| x >= -eps2) {
+                    return (n, (0..3).filter(|&k| o2[k] <= eps2).collect());
+                }
+            }
+        }
+        (t, on)
+    };
+    for start in starts {
+        if start >= triangles.len() {
+            continue;
+        }
+        let mut t = start;
+        for _ in 0..4 * triangles.len().min(4096) + 16 {
+            let tri = &triangles[t];
+            let (o, eps) = test(tri);
+            if o.iter().all(|&x| x >= -eps) {
+                return Some(found(t, o, eps));
+            }
+            // Cross a side `q` lies beyond, preferring one inside the face.
+            let next = (0..3)
+                .filter(|&k| o[k] < -eps)
+                .find_map(|k| sides.get(&(tri[(k + 1) % 3], tri[k])).copied());
+            match next {
+                Some(n) => t = n,
                 None => break,
-            },
+            }
         }
     }
     triangles.iter().enumerate().find_map(|(t, tri)| {
@@ -788,9 +912,83 @@ fn in_wedge(prev: [f64; 2], p: [f64; 2], next: [f64; 2], q: [f64; 2]) -> bool {
     }
 }
 
+/// The points of a ring in a grid of buckets, so that the points near a
+/// triangle are found without visiting all of them. A point can appear in
+/// the ring more than once, where holes are bridged in, so each keeps a
+/// count of its uses still in the ring.
+struct Buckets {
+    lo: [f64; 2],
+    size: [f64; 2],
+    n: usize,
+    cells: Vec<Vec<usize>>,
+    uses: Vec<u32>,
+}
+
+impl Buckets {
+    fn new(points: &[[f64; 2]], ring: &[usize]) -> Self {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for &i in ring {
+            for k in 0..2 {
+                lo[k] = lo[k].min(points[i][k]);
+                hi[k] = hi[k].max(points[i][k]);
+            }
+        }
+        let n = ((ring.len() as f64).sqrt().ceil() as usize).clamp(1, 1024);
+        let size = [
+            ((hi[0] - lo[0]) / n as f64).max(f64::MIN_POSITIVE),
+            ((hi[1] - lo[1]) / n as f64).max(f64::MIN_POSITIVE),
+        ];
+        let mut b = Self {
+            lo,
+            size,
+            n,
+            cells: vec![Vec::new(); n * n],
+            uses: vec![0; points.len()],
+        };
+        for &i in ring {
+            if b.uses[i] == 0 {
+                let c = b.cell(points[i]);
+                b.cells[c[1] * n + c[0]].push(i);
+            }
+            b.uses[i] += 1;
+        }
+        b
+    }
+
+    fn cell(&self, p: [f64; 2]) -> [usize; 2] {
+        let at = |k: usize| {
+            let x = ((p[k] - self.lo[k]) / self.size[k]).floor();
+            if x.is_nan() || x < 0.0 {
+                0
+            } else {
+                (x as usize).min(self.n - 1)
+            }
+        };
+        [at(0), at(1)]
+    }
+
+    /// Whether any point still in the ring satisfies `test`, among those
+    /// in the box from `lo` to `hi`.
+    fn any(&self, lo: [f64; 2], hi: [f64; 2], mut test: impl FnMut(usize) -> bool) -> bool {
+        let (a, b) = (self.cell(lo), self.cell(hi));
+        for y in a[1]..=b[1] {
+            for x in a[0]..=b[0] {
+                if self.cells[y * self.n + x]
+                    .iter()
+                    .any(|&j| self.uses[j] > 0 && test(j))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 /// Cuts an anticlockwise ring into triangles.
 fn clip_ears(points: &[[f64; 2]], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]>> {
     let mut triangles = Vec::with_capacity(ring.len());
+    let mut buckets = Buckets::new(points, &ring);
     let mut start = 0;
     while ring.len() > 3 {
         let n = ring.len();
@@ -802,7 +1000,9 @@ fn clip_ears(points: &[[f64; 2]], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]
             if orient(a, b, c) <= scale(a, b, c) {
                 continue;
             }
-            let blocked = ring.iter().any(|&j| {
+            let lo = [a[0].min(b[0]).min(c[0]), a[1].min(b[1]).min(c[1])];
+            let hi = [a[0].max(b[0]).max(c[0]), a[1].max(b[1]).max(c[1])];
+            let blocked = buckets.any(lo, hi, |j| {
                 j != ia
                     && j != ib
                     && j != ic
@@ -818,6 +1018,7 @@ fn clip_ears(points: &[[f64; 2]], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]
         }
         let k = found?;
         triangles.push([ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]]);
+        buckets.uses[ring[k]] -= 1;
         ring.remove(k);
         start = if k == 0 { 0 } else { k - 1 };
     }
@@ -830,6 +1031,59 @@ fn clip_ears(points: &[[f64; 2]], mut ring: Vec<usize>) -> Option<Vec<[usize; 3]
         }
     }
     Some(triangles)
+}
+
+/// Restores the Delaunay property around a point just inserted, by
+/// flipping each side opposite it whose far corner lies inside the
+/// circle through the side and the point (Lawson). `stack` holds those
+/// sides, each directed as its triangle with the new point runs.
+fn legalize(
+    points: &[[f64; 2]],
+    triangles: &mut [[usize; 3]],
+    sides: &mut HashMap<(usize, usize), usize>,
+    constrained: &[(usize, usize)],
+    mut stack: Vec<(usize, usize)>,
+) {
+    let mut budget = 64 * stack.len() + 4096;
+    while let Some((a, b)) = stack.pop() {
+        if budget == 0 {
+            return;
+        }
+        budget -= 1;
+        if constrained.binary_search(&(a.min(b), a.max(b))).is_ok() {
+            continue;
+        }
+        let (Some(&t), Some(&u)) = (sides.get(&(a, b)), sides.get(&(b, a))) else {
+            continue;
+        };
+        let c = triangles[t]
+            .into_iter()
+            .find(|&v| v != a && v != b)
+            .expect("a triangle has three corners");
+        let d = triangles[u]
+            .into_iter()
+            .find(|&v| v != a && v != b)
+            .expect("a triangle has three corners");
+        let (pa, pb, pc, pd) = (points[a], points[b], points[c], points[d]);
+        if !in_circle(pa, pb, pc, pd) {
+            continue;
+        }
+        if orient(pa, pd, pc) <= scale(pa, pd, pc) || orient(pd, pb, pc) <= scale(pd, pb, pc) {
+            continue;
+        }
+        triangles[t] = [a, d, c];
+        triangles[u] = [d, b, c];
+        sides.remove(&(a, b));
+        sides.remove(&(b, a));
+        for x in [t, u] {
+            let tri = triangles[x];
+            for k in 0..3 {
+                sides.insert((tri[k], tri[(k + 1) % 3]), x);
+            }
+        }
+        stack.push((a, d));
+        stack.push((d, b));
+    }
 }
 
 /// True if `d` lies strictly inside the circle through `a`, `b`, `c`

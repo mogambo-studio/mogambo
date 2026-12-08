@@ -164,12 +164,13 @@ jobs:
           target/release/mogambo run crates/mogambo-cli/tests/golden/bushing.json --output out/bushing.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/pin.json --output out/pin.json --files out || true
           target/release/mogambo run crates/mogambo-cli/tests/golden/shaft.json --output out/shaft.json --files out
+          target/release/mogambo run crates/mogambo-cli/tests/golden/tee.json --output out/tee.json --files out
       - name: Read them back with another kernel
         run: |
           # A test oracle, not part of Mogambo: pinned exactly (record 0015).
           python3 -m venv oracle
           oracle/bin/python -m pip install -q cadquery-ocp==7.9.3.1.1
-          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft; do
+          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee; do
             oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
           done
       - name: Stage 1's done test, timed, read back by another kernel

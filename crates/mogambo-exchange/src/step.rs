@@ -202,8 +202,32 @@ impl Writer {
         }
     }
 
-    fn curve(&mut self, c: &Curve) -> String {
+    /// A curve for an edge spanning `[t0, t1]`. Intersection curves are
+    /// written as the B-spline of just that span, which is exactly the
+    /// curve Mogambo holds.
+    fn curve(&mut self, c: &Curve, t0: f64, t1: f64) -> String {
         match c {
+            Curve::Intersection(i) => {
+                let pieces = i.bezier_pieces(t0, t1);
+                let mut poles = Vec::with_capacity(3 * pieces.len() + 1);
+                for (k, piece) in pieces.iter().enumerate() {
+                    let from = if k == 0 { 0 } else { 1 };
+                    for &p in &piece[from..] {
+                        poles.push(self.point(p));
+                    }
+                }
+                let n = pieces.len();
+                let mults: Vec<String> = (0..=n)
+                    .map(|k| if k == 0 || k == n { "4" } else { "3" }.to_owned())
+                    .collect();
+                let knots: Vec<String> = (0..=n).map(|k| real(k as f64)).collect();
+                self.add(format!(
+                    "B_SPLINE_CURVE_WITH_KNOTS('',3,({}),.UNSPECIFIED.,.F.,.F.,({}),({}),.PIECEWISE_BEZIER_KNOTS.)",
+                    poles.join(","),
+                    mults.join(","),
+                    knots.join(",")
+                ))
+            }
             Curve::Line(l) => {
                 let p = self.point(l.origin());
                 let d = self.direction(l.direction());
@@ -241,7 +265,8 @@ impl Writer {
         };
         let start = vertex(self, edge.start());
         let end = vertex(self, edge.end());
-        let curve = self.curve(body.curve(edge.curve()));
+        let [t0, t1] = edge.interval();
+        let curve = self.curve(body.curve(edge.curve()), t0, t1);
         let name = text(body.names().text(edge.name()));
         self.add(format!("EDGE_CURVE({name},{start},{end},{curve},.T.)"))
     }

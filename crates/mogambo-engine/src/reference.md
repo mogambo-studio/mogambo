@@ -65,10 +65,13 @@ regions become separate lumps.
 Add `"operation": "join" | "cut" | "intersect"` and `"body": "b"` to combine
 the swept solid with an existing body `b`, which keeps its identifier. Cuts
 that go right through should start before and end after the material.
-Booleans handle planes with every surface the kernel makes (planes,
-cylinders at any angle, cones, spheres, tori), and curved surfaces that
-share an axis or run parallel. Other configurations, such as two
-cylinders crossing at an angle, are refused with code `unsupported`.
+Booleans handle every pair of surfaces the kernel makes (planes,
+cylinders, cones, spheres, tori) in any placement. Where two surfaces meet
+along a curve with no closed form, such as a cross hole through a shaft,
+the curve is traced numerically and held to a hundredth of the
+resolution; STEP export writes it as a B-spline. Surfaces that meet
+tangentially, such as two equal cylinders whose axes cross, are refused
+with code `unsupported`.
 
 `{"op": "feature.revolve", "id": "f", "sketch": "s", "axis": "y", "angle": 360}`
 turns the profile about an axis in the sketch plane: `"x"`, `"y"`, or

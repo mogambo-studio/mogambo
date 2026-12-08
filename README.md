@@ -17,15 +17,16 @@ another kernel reads as a valid solid
 exists today:
 
 - deterministic maths primitives and the tolerance model (`crates/mogambo-math`),
-- exact analytic curves and surfaces (`crates/mogambo-geometry`),
+- exact analytic curves and surfaces, and traced curves where two surfaces
+  meet with no closed form (`crates/mogambo-geometry`),
 - the boundary representation, with persistent names and a complete
   validity check on every body (`crates/mogambo-topology`),
 - 2D sketches and the constraint solver, with named diagnostics for
   free and conflicting geometry (`crates/mogambo-sketch`),
 - modelling operations: extrusion and revolution of sketch profiles into
   valid, named solids; union, subtraction and intersection of solids bounded by
-  planes, cylinders at any angle, cones, spheres and tori; and exact mass
-  properties (`crates/mogambo-modeling`),
+  planes, cylinders, cones, spheres and tori in any placement, including
+  cross holes and tees; and exact mass properties (`crates/mogambo-modeling`),
 - the engine and its command API: sketches, constraints, extrusions that
   make, join, cut or intersect bodies and rebuild when a dimension changes,
   and measurement (`crates/mogambo-engine`),

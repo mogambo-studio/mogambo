@@ -24,7 +24,8 @@ limits), **planned**.
 | Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |
 | Revolve | 1 | done |
 | Booleans of planes with any analytic surface, oblique cuts, coaxial and parallel surfaces | 1 | done |
-| Booleans of curved surfaces crossing at angles, and freeform surfaces | 2 | planned: needs intersection curves |
+| Booleans of curved surfaces crossing at angles: cross holes, tees, oblique cuts of cones and tori | 2 | done, except surfaces meeting tangentially |
+| Booleans of freeform (NURBS) surfaces | 2 | planned |
 | Sketch on a face, reference planes, axes and points | 2 | planned |
 | Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
 | Fillets and chamfers, constant and variable | 2 | planned |

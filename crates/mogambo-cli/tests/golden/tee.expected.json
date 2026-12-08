@@ -1,0 +1,289 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "run"
+    },
+    {
+      "sketch": "run",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "o",
+          "free": 2
+        },
+        {
+          "id": "outside",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "tee",
+      "faces": 3,
+      "edges": 3,
+      "vertices": 2
+    },
+    {
+      "sketch": "branch"
+    },
+    {
+      "sketch": "branch",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "outside",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "tee",
+      "faces": 5,
+      "edges": 9,
+      "vertices": 6
+    },
+    {
+      "volume": 39953.04976195556,
+      "area": 7901.776805058348,
+      "centroid": [
+        1.9425276798145674,
+        -3.5411106824763003e-12,
+        40.00000000851359
+      ],
+      "inertia": [
+        [
+          20726781.995926734,
+          8.545611305415454e-7,
+          -0.00021562539041042328
+        ],
+        [
+          8.545611305415454e-7,
+          22225388.975738253,
+          8.328509895796451e-7
+        ],
+        [
+          -0.00021562539041042328,
+          8.328509895796451e-7,
+          4229474.159031296
+        ]
+      ]
+    },
+    {
+      "sketch": "branch_bore"
+    },
+    {
+      "sketch": "branch_bore",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "inside",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "tee",
+      "faces": 7,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "sketch": "run_bore"
+    },
+    {
+      "sketch": "run_bore",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "inside",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "tee",
+      "faces": 7,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "volume": 17160.246784027153,
+      "area": 12516.17225875858,
+      "centroid": [
+        1.7941238554543002,
+        1.2641204805338905e-11,
+        40.00000001036318
+      ],
+      "inertia": [
+        [
+          9412989.26604197,
+          -3.977399830707191e-6,
+          -0.0009017810225486755
+        ],
+        [
+          -3.977399830707191e-6,
+          10034890.978022866,
+          -1.8084404888114692e-7
+        ],
+        [
+          -0.0009017810225486755,
+          -1.8084404888114692e-7,
+          2483333.2745411154
+        ]
+      ]
+    },
+    {
+      "file": "tee.step",
+      "bytes": 139470,
+      "checksum": "14a6b479fa8864fc"
+    },
+    {
+      "file": "tee.stl",
+      "triangles": 63042,
+      "bytes": 3152184,
+      "checksum": "559a72999a2328a5"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "branch": {
+        "origin": [
+          0.0,
+          0.0,
+          40.0
+        ],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "points": {
+          "c": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "outside": 8.0
+        },
+        "constraints": 0
+      },
+      "branch_bore": {
+        "origin": [
+          0.0,
+          0.0,
+          40.0
+        ],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "points": {
+          "c": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "inside": 6.0
+        },
+        "constraints": 0
+      },
+      "run": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "outside": 12.0
+        },
+        "constraints": 0
+      },
+      "run_bore": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "inside": 9.0
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "tee": {
+        "faces": 7,
+        "edges": 18,
+        "vertices": 12
+      }
+    }
+  }
+}

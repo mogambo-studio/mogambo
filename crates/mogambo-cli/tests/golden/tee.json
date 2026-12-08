@@ -1,0 +1,46 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "run", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "run",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "outside", "center": "o", "radius": 12}
+     ]},
+    {"op": "feature.extrude", "id": "tee", "sketch": "run", "distance": 80},
+
+    {"op": "sketch.create", "id": "branch",
+     "plane": {"origin": [0, 0, 40], "normal": [1, 0, 0], "x_axis": [0, 1, 0]}},
+    {"op": "sketch.add", "sketch": "branch",
+     "entities": [
+       {"kind": "point", "id": "c", "at": [0, 0]},
+       {"kind": "circle", "id": "outside", "center": "c", "radius": 8}
+     ]},
+    {"op": "feature.extrude", "id": "branch_wall", "sketch": "branch", "distance": 30,
+     "operation": "join", "body": "tee"},
+    {"op": "measure.mass", "body": "tee"},
+
+    {"op": "sketch.create", "id": "branch_bore",
+     "plane": {"origin": [0, 0, 40], "normal": [1, 0, 0], "x_axis": [0, 1, 0]}},
+    {"op": "sketch.add", "sketch": "branch_bore",
+     "entities": [
+       {"kind": "point", "id": "c", "at": [0, 0]},
+       {"kind": "circle", "id": "inside", "center": "c", "radius": 6}
+     ]},
+    {"op": "feature.extrude", "id": "branch_hole", "sketch": "branch_bore", "distance": 30,
+     "operation": "cut", "body": "tee"},
+
+    {"op": "sketch.create", "id": "run_bore", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "run_bore",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "inside", "center": "o", "radius": 9}
+     ]},
+    {"op": "feature.extrude", "id": "run_hole", "sketch": "run_bore", "distance": 80,
+     "operation": "cut", "body": "tee"},
+    {"op": "measure.mass", "body": "tee"},
+    {"op": "export.step", "bodies": ["tee"], "file": "tee.step"},
+    {"op": "export.stl", "bodies": ["tee"], "file": "tee.stl"}
+  ]
+}

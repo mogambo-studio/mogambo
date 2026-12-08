@@ -117,6 +117,36 @@ jobs:
             out/snapshot.png
           if-no-files-found: error
 
+  app-linux:
+    name: Linux application
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install what every Linux desktop has, and a virtual display
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb
+      - name: Open a model, render it and keep the picture
+        run: |
+          cargo build --locked --release -p mogambo-app
+          mkdir -p out
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            target/release/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/snapshot-linux.png
+          test "$(wc -c < out/snapshot-linux.png)" -gt 20000
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mogambo-linux
+          path: out/snapshot-linux.png
+          if-no-files-found: error
+
   interface:
     name: Interface types
     runs-on: ubuntu-latest

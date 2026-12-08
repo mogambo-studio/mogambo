@@ -5,11 +5,12 @@
 //! quits: a check that window, web view, engine and viewport work
 //! together.
 
-// Elsewhere the shell does not exist yet, so most of the application
-// goes unused there.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Where no shell exists yet, most of the application goes unused.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 mod app;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -48,22 +49,41 @@ fn main() -> ExitCode {
     run(app, snapshot.is_some())
 }
 
-#[cfg(target_os = "macos")]
-fn run(app: app::App, snapshot: bool) -> ExitCode {
+/// A snapshot that never arrives must not hang a test run.
+fn watchdog(snapshot: bool) {
     if snapshot {
-        // A snapshot that never arrives must not hang a test run.
         std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_secs(60));
-            eprintln!("no snapshot after 60 s");
+            std::thread::sleep(std::time::Duration::from_secs(90));
+            eprintln!("no snapshot after 90 s");
             std::process::exit(2);
         });
     }
+}
+
+#[cfg(target_os = "macos")]
+fn run(app: app::App, snapshot: bool) -> ExitCode {
+    watchdog(snapshot);
     macos::run(app);
     ExitCode::SUCCESS
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn run(app: app::App, snapshot: bool) -> ExitCode {
+    watchdog(snapshot);
+    match linux::run(app) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn run(_: app::App, _: bool) -> ExitCode {
-    eprintln!("the Mogambo application runs on macOS so far; Windows and Linux shells come next");
+    let _ = watchdog;
+    eprintln!(
+        "the Mogambo application runs on macOS and Linux so far; the Windows shell comes next"
+    );
     ExitCode::FAILURE
 }

@@ -238,7 +238,42 @@ impl App {
         let mut out = report.to_json();
         out.set("view", view.map_or(Value::Null, Value::from));
         out.set("ms", Value::from(ms));
+        out.set("tree", self.tree());
         out
+    }
+
+    /// The document's sketches and features in order, for the feature
+    /// tree: what each is, its name, the body it makes or changes, and the
+    /// line it starts on. Read from the text, so it shows even when the
+    /// build fails part way.
+    fn tree(&self) -> Value {
+        let Ok(doc) = mogambo_document::parse(&self.source) else {
+            return Value::Array(Vec::new());
+        };
+        let items = doc
+            .items
+            .iter()
+            .filter_map(|item| {
+                let (kind, name, body) = match &item.kind {
+                    mogambo_document::ItemKind::Sketch(s) => ("sketch", s.id.clone(), None),
+                    mogambo_document::ItemKind::Feature(f) => {
+                        let body = f.args.iter().find(|a| a.name == "body").and_then(|a| match &a.value {
+                            mogambo_document::Expr::Name(n) => Some(n.clone()),
+                            _ => None,
+                        });
+                        (f.op.as_str(), f.id.clone(), body)
+                    }
+                    _ => return None,
+                };
+                Some(Value::object([
+                    ("kind", Value::from(kind)),
+                    ("name", Value::from(name)),
+                    ("body", body.map_or(Value::Null, Value::from)),
+                    ("line", Value::from(item.pos.line)),
+                ]))
+            })
+            .collect();
+        Value::Array(items)
     }
 
     /// Replaces the document with a new, empty one.

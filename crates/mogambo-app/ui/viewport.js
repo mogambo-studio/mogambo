@@ -32,6 +32,7 @@ precision highp float;
 in vec3 vNormal;
 flat in float vFace;
 uniform float hovered;
+uniform sampler2D chosen;
 out vec4 color;
 void main() {
   vec3 n = normalize(vNormal);
@@ -41,7 +42,11 @@ void main() {
   float back = max(dot(n, vec3(0.0, 0.0, 1.0)), 0.0);
   vec3 halfway = normalize(light + vec3(0.0, 0.0, 1.0));
   float spec = pow(max(dot(n, halfway), 0.0), 48.0);
-  vec3 base = abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26) : vec3(0.70, 0.75, 0.82);
+  int size = textureSize(chosen, 0).x;
+  int id = int(vFace + 0.5);
+  bool isChosen = texelFetch(chosen, ivec2(id % size, id / size), 0).r > 0.5;
+  vec3 base = abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26)
+    : isChosen ? vec3(0.36, 0.58, 0.95) : vec3(0.70, 0.75, 0.82);
   vec3 c = base * (0.30 + 0.55 * diffuse + 0.15 * back) + vec3(0.18) * spec;
   color = vec4(pow(c, vec3(1.0 / 1.1)), 1.0);
 }`;
@@ -181,6 +186,11 @@ export class Viewport {
     /** @type {{ fb: WebGLFramebuffer, color: WebGLRenderbuffer, depth: WebGLRenderbuffer, w: number, h: number } | null} */
     this.pickTarget = null;
     this.triangles = 0;
+    /** Which faces are chosen, one texel each.
+     * @type {((face: string) => boolean) | null} */
+    this.chooser = null;
+    this.chosenTexture = gl.createTexture();
+    this.uploadChosen();
     this.listen();
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
@@ -240,6 +250,7 @@ export class Viewport {
     this.edges = this.edgeBuffers(segments);
     this.triangles = indexCount / 3;
     this.hovered = -1;
+    this.uploadChosen();
 
     const finite = view.min.every(Number.isFinite);
     this.center = finite
@@ -252,6 +263,35 @@ export class Viewport {
       this.fit();
     }
     this.draw();
+  }
+
+  /**
+   * Highlights the faces whose names `test` accepts, or none.
+   * @param {((face: string) => boolean) | null} test
+   */
+  highlight(test) {
+    this.chooser = test;
+    this.uploadChosen();
+    this.draw();
+  }
+
+  uploadChosen() {
+    const gl = this.gl;
+    const n = Math.max(1, this.faceNames.length);
+    const size = Math.min(4096, Math.ceil(Math.sqrt(n)));
+    const rows = Math.ceil(n / size);
+    const data = new Uint8Array(size * rows);
+    const test = this.chooser;
+    if (test) {
+      this.faceNames.forEach((f, i) => {
+        data[i] = test(f.face) ? 255 : 0;
+      });
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.chosenTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, size, rows, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   }
 
   release() {
@@ -428,6 +468,9 @@ export class Viewport {
       gl.uniformMatrix4fv(gl.getUniformLocation(this.faceProgram, "viewProj"), false, vp);
       gl.uniformMatrix3fv(gl.getUniformLocation(this.faceProgram, "rotation"), false, this.rotation());
       gl.uniform1f(gl.getUniformLocation(this.faceProgram, "hovered"), this.hovered);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.chosenTexture);
+      gl.uniform1i(gl.getUniformLocation(this.faceProgram, "chosen"), 0);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
       gl.bindVertexArray(this.faces.vao);

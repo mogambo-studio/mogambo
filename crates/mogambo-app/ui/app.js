@@ -12,8 +12,10 @@ import { Viewport } from "./viewport.js";
  * @typedef {{ id?: string, measure: string, body: string, expected: number,
  *   actual: number | null, allowed: number, met: boolean }} Expectation
  * @typedef {{ faces: number, edges: number, vertices: number }} BodyInfo
+ * @typedef {{ kind: string, name: string, body: string | null, line: number }} TreeItem
  * @typedef {{ ok: boolean, error?: BuildError, expectations: Expectation[],
- *   document?: { bodies: Record<string, BodyInfo> }, view: string | null, ms: number }} BuildReply
+ *   document?: { bodies: Record<string, BodyInfo> }, view: string | null, ms: number,
+ *   tree: TreeItem[] }} BuildReply
  */
 
 /** @type {any} */
@@ -50,6 +52,9 @@ const buildState = $("build-state");
 const errorBox = $("error");
 const bodiesList = $("bodies");
 const expectationsList = $("expectations");
+const treeList = $("tree");
+/** @type {string | null} */
+let selected = null;
 const hover = $("hover");
 const stats = $("stats");
 
@@ -135,6 +140,21 @@ function showReport(reply) {
     buildState.className = unmet ? "pill bad" : "pill ok";
     errorBox.hidden = true;
   }
+  treeList.replaceChildren(
+    ...reply.tree.map((item) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(item.name === selected));
+      const kind = document.createElement("span");
+      kind.className = "kind";
+      kind.textContent = item.kind;
+      const name = document.createElement("span");
+      name.textContent = item.name;
+      li.append(kind, name);
+      li.addEventListener("click", () => select(item));
+      return li;
+    }),
+  );
   bodiesList.replaceChildren(
     ...Object.entries(reply.document?.bodies ?? {}).map(([name, b]) =>
       row(name, `${b.faces} faces · ${b.edges} edges`),
@@ -147,6 +167,30 @@ function showReport(reply) {
       return li;
     }),
   );
+}
+
+/**
+ * Selects a sketch or feature: its statement in the editor, its faces in
+ * the viewport. A feature's faces are those its name begins, including
+ * the copies a pattern names `<pattern>.<k>`.
+ * @param {TreeItem} item
+ */
+function select(item) {
+  selected = selected === item.name ? null : item.name;
+  for (const li of treeList.children) {
+    const name = li.lastElementChild?.textContent;
+    li.setAttribute("aria-selected", String(name === selected));
+  }
+  const prefix = selected;
+  viewport.highlight(prefix ? (face) => face.startsWith(`${prefix}:`) || face.startsWith(`${prefix}.`) || face.includes(`(${prefix}:`) : null);
+  if (prefix) {
+    const lines = source.value.split("\n");
+    const start = lines.slice(0, item.line - 1).reduce((n, l) => n + l.length + 1, 0);
+    source.focus();
+    source.setSelectionRange(start, start + (lines[item.line - 1] ?? "").length);
+    const lineHeight = parseFloat(getComputedStyle(source).lineHeight) || 18;
+    source.scrollTop = Math.max(0, (item.line - 3) * lineHeight);
+  }
 }
 
 /** @param {number} v */

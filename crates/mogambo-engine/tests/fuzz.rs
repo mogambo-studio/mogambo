@@ -11,6 +11,12 @@
 //! Set `MOGAMBO_FUZZ` for a longer run.
 
 use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// The longest one script may take; past it the engine is stuck, and the
+/// test names the script rather than running until the job is cancelled.
+const SLOWEST: Duration = Duration::from_secs(60);
 
 use mogambo_engine::run_script;
 use mogambo_json::{Value, parse};
@@ -112,7 +118,20 @@ fn mutated_scripts_always_get_a_report() {
         // Keep the protocol version, so the commands themselves are tested.
         script.set("mogambo", Value::Int(0));
         let text = script.to_compact();
-        let report = run_script(&text);
+        // On its own thread, so a script that never finishes is caught too.
+        let (send, receive) = mpsc::channel();
+        let script_text = text.clone();
+        std::thread::spawn(move || {
+            // The receiver is gone only once the test has already failed.
+            let _ = send.send(run_script(&script_text));
+        });
+        let report = match receive.recv_timeout(SLOWEST) {
+            Ok(report) => report,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("no report within {SLOWEST:?} for {text}")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the engine crashed on {text}"),
+        };
         failures += usize::from(!report.is_ok());
         let json = report.to_json();
         parse(&json).unwrap_or_else(|e| panic!("report is not JSON ({e}) for {text}"));

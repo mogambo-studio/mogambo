@@ -135,8 +135,8 @@ impl Domain {
     /// The image of `p`, a point on the surface, unwrapped to lie nearest
     /// `near`. At a pole, where `u` means nothing, `u` is `near`'s.
     fn image(&self, p: Point3, near: [f64; 2]) -> [f64; 2] {
-        let (u, v) = self.surface.closest_parameters(p);
         let (nu, nv) = (near[0] / self.su, near[1] / self.sv);
+        let (u, v) = self.surface.closest_parameters_near(p, (nu, nv), self.res);
         let u = if self.surface.u_period().is_none() {
             u
         } else if self.is_pole(p) {

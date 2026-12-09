@@ -83,6 +83,14 @@ pub(crate) fn intersect(
     let seeds = seeds(a, b, region, res, (extent / 256.0).max(100.0 * res))?;
     let mut traced: Vec<Traced> = Vec::new();
     for seed in seeds {
+        // A seed on the edge of a freeform surface's domain is on the
+        // boundary of every face on it, which the edges of those faces
+        // account for; a branch that crosses that edge has seeds inside
+        // too. Tracing from each such seed would end at once, and where
+        // the surfaces meet along the edge there are hundreds of them.
+        if at_domain_edge(seed, a).is_some() || at_domain_edge(seed, b).is_some() {
+            continue;
+        }
         if traced.iter().any(|t| t.near(seed, 100.0 * res)) {
             continue;
         }
@@ -399,12 +407,9 @@ impl Tracer<'_> {
 /// beyond the surface rather than over it.
 fn beyond_domain(p: Point3, s: &Surface) -> bool {
     let Surface::Nurbs(n) = s else { return false };
-    let (u, v) = n.closest_parameters(p);
-    let ((u0, u1), (v0, v1)) = n.domain();
-    let edge = |t: f64, lo: f64, hi: f64| t <= lo + 1e-9 * (hi - lo) || t >= hi - 1e-9 * (hi - lo);
-    if !(edge(u, u0, u1) || edge(v, v0, v1)) {
+    let Some((u, v)) = at_domain_edge(p, s) else {
         return false;
-    }
+    };
     // On the edge: beyond it only if not on the surface itself.
     n.point(u, v).distance(p) > 0.0 && signed_distance(p, s).abs() > 0.0 && {
         let d = n.derivatives(u, v);
@@ -412,6 +417,16 @@ fn beyond_domain(p: Point3, s: &Surface) -> bool {
         // Moving off the edge, not off the surface's face.
         r.dot(d.du).abs() + r.dot(d.dv).abs() > 1e-9 * r.norm()
     }
+}
+
+/// The parameters `p` projects to on a NURBS surface, if they lie on the
+/// edge of its domain.
+fn at_domain_edge(p: Point3, s: &Surface) -> Option<(f64, f64)> {
+    let Surface::Nurbs(n) = s else { return None };
+    let (u, v) = n.closest_parameters(p);
+    let ((u0, u1), (v0, v1)) = n.domain();
+    let edge = |t: f64, lo: f64, hi: f64| t <= lo + 1e-9 * (hi - lo) || t >= hi - 1e-9 * (hi - lo);
+    (edge(u, u0, u1) || edge(v, v0, v1)).then_some((u, v))
 }
 
 /// The parameter rectangle of `s` that can reach `region`, as

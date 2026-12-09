@@ -787,6 +787,28 @@ fn general_curve_surface(
     CurveSurface::Points(curve_roots(curve, (lo, hi), surface, res))
 }
 
+/// The box around a NURBS surface's control points, which holds the
+/// surface since its weights are positive.
+fn control_box(n: &mogambo_geometry::NurbsSurface) -> ([f64; 3], [f64; 3]) {
+    n.points().iter().fold(
+        ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]),
+        |(lo, hi), q| {
+            let q = [q.x, q.y, q.z];
+            (
+                [lo[0].min(q[0]), lo[1].min(q[1]), lo[2].min(q[2])],
+                [hi[0].max(q[0]), hi[1].max(q[1]), hi[2].max(q[2])],
+            )
+        },
+    )
+}
+
+/// The distance from `p` to the box from `lo` to `hi`.
+fn box_distance(p: Point3, lo: [f64; 3], hi: [f64; 3]) -> f64 {
+    let gap = |k: usize, x: f64| (lo[k] - x).max(x - hi[k]).max(0.0);
+    let (gx, gy, gz) = (gap(0, p.x), gap(1, p.y), gap(2, p.z));
+    scalar::sqrt(gx * gx + gy * gy + gz * gz)
+}
+
 /// Where a curve with no polynomial form meets a surface: the signed
 /// distance is sampled along each smooth piece, sign changes are bisected,
 /// and close approaches are searched for a touch.
@@ -809,9 +831,35 @@ fn sampled_roots(curve: &Curve, (lo, hi): (f64, f64), surface: &Surface, res: f6
         }
     }
     ts.push(hi);
-    let values: Vec<f64> = ts.iter().map(|&t| g(t)).collect();
+    // Between neighbouring samples the curve stays within about the chord
+    // of each. A freeform surface lies in the box of its control points,
+    // so a step whose ends are both farther from that box than twice the
+    // chord can neither cross nor touch it, and its distances are not
+    // asked for: each is a projection.
+    let points: Vec<Point3> = ts.iter().map(|&t| curve.point(t)).collect();
+    let chord: Vec<f64> = points.windows(2).map(|w| w[0].distance(w[1])).collect();
+    let bounds = match surface {
+        Surface::Nurbs(n) => Some(control_box(n)),
+        _ => None,
+    };
+    let far = |k: usize| {
+        bounds.is_some_and(|(lo, hi)| {
+            let margin = 2.0 * chord[k] + res;
+            box_distance(points[k], lo, hi) > margin && box_distance(points[k + 1], lo, hi) > margin
+        })
+    };
+    let skip: Vec<bool> = (0..chord.len()).map(far).collect();
+    let values: Vec<f64> = (0..ts.len())
+        .map(|k| {
+            let needed = (k > 0 && !skip[k - 1]) || (k < skip.len() && !skip[k]);
+            if needed { g(ts[k]) } else { f64::NAN }
+        })
+        .collect();
     let mut found = Vec::new();
     for k in 0..ts.len() - 1 {
+        if skip[k] {
+            continue;
+        }
         let (a, b) = (values[k], values[k + 1]);
         if a == 0.0 {
             found.push(ts[k]);
@@ -836,8 +884,11 @@ fn sampled_roots(curve: &Curve, (lo, hi): (f64, f64), surface: &Surface, res: f6
                 found.push(t);
             }
         }
-        // A close approach without a crossing may be a touch.
+        // A close approach without a crossing may be a touch, unless the
+        // curve is too far away anywhere near this sample to reach it.
         if k > 0
+            && !values[k - 1].is_nan()
+            && a.abs() <= 2.0 * chord[k - 1].max(chord[k]) + res
             && (values[k - 1] < 0.0) == (a < 0.0)
             && (b < 0.0) == (a < 0.0)
             && a.abs() <= a.abs().min(values[k - 1].abs()).min(b.abs())

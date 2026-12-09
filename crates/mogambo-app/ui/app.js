@@ -440,19 +440,19 @@ const sketcher = {
     return reply;
   },
 
-  /** The chosen things, by kind. */
+  /** The chosen things, by kind.
+   * @returns {{ point: string[], line: string[], round: string[], n: number }} */
   sorted() {
-    /** @type {Record<string, string[]>} */
-    const by = { point: [], line: [], round: [] };
+    /** @type {string[]} */ const point = [];
+    /** @type {string[]} */ const line = [];
+    /** @type {string[]} */ const round = [];
     for (const id of this.chosen) {
       const k = this.kindOf(id);
-      if (k === "point" || k === "line") {
-        by[k].push(id);
-      } else if (k === "circle" || k === "arc") {
-        by.round.push(id);
-      }
+      if (k === "point") point.push(id);
+      else if (k === "line") line.push(id);
+      else if (k === "circle" || k === "arc") round.push(id);
     }
-    return { ...by, n: this.chosen.size };
+    return { point, line, round, n: this.chosen.size };
   },
 
   /**

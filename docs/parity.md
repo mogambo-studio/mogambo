@@ -26,7 +26,7 @@ limits), **planned**.
 | Revolve | 1 | done |
 | Booleans of planes with any analytic surface, oblique cuts, coaxial and parallel surfaces | 1 | done |
 | Booleans of curved surfaces crossing at angles: cross holes, tees, oblique cuts of cones and tori | 2 | done, except surfaces meeting tangentially |
-| Booleans of freeform (NURBS) surfaces | 2 | partial: NURBS faces cut, join and intersect with analytic and NURBS faces through projection-based marching; slow on large patches |
+| Booleans of freeform (NURBS) surfaces | 2 | partial: NURBS faces cut, join and intersect with analytic and NURBS faces through projection-based marching; tenths of a second rather than milliseconds |
 | Sketch on a face, reference planes, axes and points | 2 | planned |
 | Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |

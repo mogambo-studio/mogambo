@@ -159,5 +159,15 @@ ruled surfaces, quadratic along the profile and linear across, written as
 spans of at most a quarter turn; circles are two half arcs, so no face
 meets itself at a seam. A loft between two circles in parallel planes is a
 NURBS cone rather than an analytic one for now; recognising it is left for
-later. Booleans with NURBS faces are slow, since every distance asks for a
-projection; patch bounds to skip most of them come next.
+later.
+
+Booleans with NURBS faces take tenths of a second, since every distance
+asks for a projection. Projection searches the patches of knot spans
+nearest first and skips any whose control points' box is farther than the
+closest point found, and it samples each patch with basis values shared
+along its rows. Edges skip projections wherever they are farther from a
+surface's control box than the step between samples, and points known to
+be on a surface are looked for near the previous one first. Marching skips
+seeds on a patch's edge: where another surface meets a patch along its
+edge, as a flange meets the end of a loft, each of hundreds of seeds there
+would otherwise be traced and end at once.

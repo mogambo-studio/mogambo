@@ -475,9 +475,35 @@ impl NurbsSurface {
         }
     }
 
-    /// The point at `(u, v)`.
+    /// The point at `(u, v)`, clamped to the domain: the sums of
+    /// [`derivatives`](Self::derivatives) of order zero alone, in the same
+    /// order, so the same to the last bit.
     pub fn point(&self, u: f64, v: f64) -> Point3 {
-        self.derivatives(u, v).point
+        let ((u0, u1), (v0, v1)) = self.domain();
+        let (u, v) = (u.clamp(u0, u1), v.clamp(v0, v1));
+        let (p, q) = (self.degree_u, self.degree_v);
+        let (iu, iv) = (span(p, &self.knots_u, u), span(q, &self.knots_v, v));
+        let nu = basis(p, &self.knots_u, iu, u, 0);
+        let nv = basis(q, &self.knots_v, iv, v, 0);
+        let mut a = Vec3::ZERO;
+        let mut w = 0.0;
+        for (i, &bu) in nu[0].iter().enumerate().take(p + 1) {
+            if bu == 0.0 {
+                continue;
+            }
+            for (j, &bv) in nv[0].iter().enumerate().take(q + 1) {
+                let b = bu * bv;
+                if b == 0.0 {
+                    continue;
+                }
+                let idx = (iu - p + i) * self.count_v + (iv - q + j);
+                let wb = b * self.weights[idx];
+                a = a + self.points[idx].to_vec() * wb;
+                w += wb;
+            }
+        }
+        let s = a * (1.0 / w);
+        Point3::from_array([s.x, s.y, s.z])
     }
 
     /// The unit normal at `(u, v)`, along `∂S/∂u × ∂S/∂v`, or zero where
@@ -488,30 +514,111 @@ impl NurbsSurface {
     }
 
     /// The parameters of the point closest to `p`.
+    ///
+    /// Each patch of knot spans lies within the box of its control points,
+    /// its weights being positive, so the distance to that box bounds the
+    /// distance to the patch from below. Patches are searched nearest box
+    /// first, and those whose box is farther than the closest point found
+    /// so far are skipped.
     pub fn closest_parameters(&self, p: Point3) -> (f64, f64) {
-        let ((u0, u1), (v0, v1)) = self.domain();
-        let spans = |k: &[f64]| k.windows(2).filter(|w| w[1] > w[0]).count().max(1);
-        let nu = 8 * spans(&self.knots_u) * self.degree_u;
-        let nv = 8 * spans(&self.knots_v) * self.degree_v;
-        // Even samples and every knot, along each direction.
-        let samples = |n: usize, lo: f64, hi: f64, knots: &[f64]| {
-            let mut t: Vec<f64> = (0..=n)
-                .map(|k| lo + (hi - lo) * k as f64 / n as f64)
-                .collect();
-            t.extend(knots.iter().copied());
-            t.sort_by(f64::total_cmp);
-            t.dedup();
-            t
+        let ((u0, _), (v0, _)) = self.domain();
+        let spans = |degree: usize, knots: &[f64]| -> Vec<usize> {
+            (degree..knots.len() - degree - 1)
+                .filter(|&i| knots[i + 1] > knots[i])
+                .collect()
         };
-        let us = samples(nu, u0, u1, &self.knots_u);
-        let vs = samples(nv, v0, v1, &self.knots_v);
-        let (nu, nv) = (us.len() - 1, vs.len() - 1);
+        let mut patches = Vec::new();
+        for &iu in &spans(self.degree_u, &self.knots_u) {
+            for &iv in &spans(self.degree_v, &self.knots_v) {
+                patches.push((self.patch_bound(p, iu, iv), iu, iv));
+            }
+        }
+        patches.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best = (f64::INFINITY, u0, v0);
+        for (bound, iu, iv) in patches {
+            if bound >= best.0 {
+                break;
+            }
+            self.closest_in_patch(p, iu, iv, &mut best);
+        }
+        (best.1, best.2)
+    }
+
+    /// The parameters of `p`, a point meant to be on the surface, found by
+    /// Newton's method from `near` when that reaches a point within
+    /// `within` of `p`, which no other point can be nearer than by more than
+    /// `within`; otherwise those of the closest point.
+    pub fn closest_parameters_near(&self, p: Point3, near: (f64, f64), within: f64) -> (f64, f64) {
+        let ((u0, u1), (v0, v1)) = self.domain();
+        let (u, v) = self.refine(p, near.0.clamp(u0, u1), near.1.clamp(v0, v1));
+        if self.point(u, v).distance(p) <= within {
+            (u, v)
+        } else {
+            self.closest_parameters(p)
+        }
+    }
+
+    /// The distance from `p` to the box around the control points of the
+    /// patch of spans `iu` and `iv`.
+    fn patch_bound(&self, p: Point3, iu: usize, iv: usize) -> f64 {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for i in iu - self.degree_u..=iu {
+            for j in iv - self.degree_v..=iv {
+                let q = self.points[i * self.count_v + j];
+                for (k, x) in [q.x, q.y, q.z].into_iter().enumerate() {
+                    lo[k] = lo[k].min(x);
+                    hi[k] = hi[k].max(x);
+                }
+            }
+        }
+        let gap = |k: usize, x: f64| (lo[k] - x).max(x - hi[k]).max(0.0);
+        let (gx, gy, gz) = (gap(0, p.x), gap(1, p.y), gap(2, p.z));
+        scalar::sqrt(gx * gx + gy * gy + gz * gz)
+    }
+
+    /// Improves `best`, as `(distance, u, v)`, with the closest point to `p`
+    /// on the patch of spans `iu` and `iv`: Newton's method from each
+    /// sample of a grid over it nearer than its neighbours.
+    fn closest_in_patch(&self, p: Point3, iu: usize, iv: usize, best: &mut (f64, f64, f64)) {
+        let (nu, nv) = (8 * self.degree_u, 8 * self.degree_v);
+        let samples = |n: usize, lo: f64, hi: f64| -> Vec<f64> {
+            (0..=n)
+                .map(|k| lo + (hi - lo) * k as f64 / n as f64)
+                .collect()
+        };
+        let us = samples(nu, self.knots_u[iu], self.knots_u[iu + 1]);
+        let vs = samples(nv, self.knots_v[iv], self.knots_v[iv + 1]);
         let at = |i: usize, j: usize| (us[i], vs[j]);
+        // The grid shares its basis values along each line: the patch's
+        // weighted control points are summed along u once per row of
+        // samples, then along v.
+        let (dp, dq) = (self.degree_u, self.degree_v);
+        let bv: Vec<Basis> = vs
+            .iter()
+            .map(|&v| basis(dq, &self.knots_v, iv, v, 0))
+            .collect();
         let mut ds = vec![0.0; (nu + 1) * (nv + 1)];
-        for i in 0..=nu {
-            for j in 0..=nv {
-                let (u, v) = at(i, j);
-                ds[i * (nv + 1) + j] = self.point(u, v).distance(p);
+        let mut row = [(Vec3::ZERO, 0.0); MAX_DEGREE + 1];
+        for (i, &u) in us.iter().enumerate() {
+            let bu = basis(dp, &self.knots_u, iu, u, 0);
+            for (j, r) in row.iter_mut().enumerate().take(dq + 1) {
+                *r = (Vec3::ZERO, 0.0);
+                for (k, &b) in bu[0].iter().enumerate().take(dp + 1) {
+                    let idx = (iu - dp + k) * self.count_v + (iv - dq + j);
+                    let wb = b * self.weights[idx];
+                    r.0 = r.0 + self.points[idx].to_vec() * wb;
+                    r.1 += wb;
+                }
+            }
+            for (j, b) in bv.iter().enumerate() {
+                let (mut a, mut w) = (Vec3::ZERO, 0.0);
+                for (r, &bj) in row.iter().zip(b[0].iter()).take(dq + 1) {
+                    a = a + r.0 * bj;
+                    w += r.1 * bj;
+                }
+                let s = a * (1.0 / w);
+                ds[i * (nv + 1) + j] = Point3::from_array([s.x, s.y, s.z]).distance(p);
             }
         }
         let d_at = |i: isize, j: isize| {
@@ -521,7 +628,6 @@ impl NurbsSurface {
                 ds[i as usize * (nv + 1) + j as usize]
             }
         };
-        let mut best = (f64::INFINITY, u0, v0);
         for i in 0..=nu {
             for j in 0..=nv {
                 let (ii, jj) = (i as isize, j as isize);
@@ -542,11 +648,10 @@ impl NurbsSurface {
                     (here, at(i, j).0, at(i, j).1)
                 };
                 if d < best.0 {
-                    best = (d, u, v);
+                    *best = (d, u, v);
                 }
             }
         }
-        (best.1, best.2)
     }
 
     /// Newton's method on the distance to `p`, from `(u, v)`, within the
@@ -616,10 +721,16 @@ impl NurbsSurface {
                         (u - k * step.0).clamp(u0, u1),
                         (v - k * step.1).clamp(v0, v1),
                     );
+                    // A step that no longer changes the parameters has
+                    // converged; shortening it further cannot help.
+                    let negligible =
+                        (nu_ - u).abs() + (nv_ - v).abs() <= 1e-15 * (1.0 + u.abs() + v.abs());
+                    if negligible {
+                        break;
+                    }
                     let there = dist(nu_, nv_);
                     if there < here {
-                        moved =
-                            (nu_ - u).abs() + (nv_ - v).abs() > 1e-15 * (1.0 + u.abs() + v.abs());
+                        moved = true;
                         u = nu_;
                         v = nv_;
                         here = there;

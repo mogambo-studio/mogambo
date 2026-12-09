@@ -349,6 +349,16 @@ impl Surface {
         }
     }
 
+    /// As [`closest_parameters`](Self::closest_parameters) for `p`, a point
+    /// meant to be on the surface, but a freeform surface first looks near
+    /// `near` and takes what it finds there if within `within` of `p`.
+    pub fn closest_parameters_near(&self, p: Point3, near: (f64, f64), within: f64) -> (f64, f64) {
+        match self {
+            Self::Nurbs(n) => n.closest_parameters_near(p, near, within),
+            _ => self.closest_parameters(p),
+        }
+    }
+
     /// The parameters of the point on the surface closest to `p`.
     ///
     /// Periodic parameters are returned in `[0, 2π)`. Where several points

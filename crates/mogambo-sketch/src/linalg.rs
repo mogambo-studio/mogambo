@@ -174,12 +174,18 @@ pub fn pivoted_qr_below(a: &Matrix, threshold: f64) -> PivotedQr {
     let mut norms: Vec<f64> = (0..n).map(|c| column_norm(&r, &rows_of[c], c, 0)).collect();
     let mut rank = 0;
     for k in 0..m.min(n) {
-        let (best, best_norm) = (k..n)
+        let (_, largest) = (k..n)
             .map(|c| (c, norms[c]))
             .fold((k, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
-        if best_norm <= threshold {
+        if largest <= threshold {
             break;
         }
+        // Of the columns within a tenth of the largest, the one with the
+        // fewest values, so the factorisation stays sparse.
+        let best = (k..n)
+            .filter(|&c| norms[c] >= 0.1 * largest)
+            .min_by_key(|&c| rows_of[c].len())
+            .unwrap_or(k);
         if best != k {
             for i in 0..m {
                 let t = r.get(i, k);

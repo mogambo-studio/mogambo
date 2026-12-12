@@ -143,10 +143,13 @@ holes take milliseconds. One profile of hundreds of connected entities is
 still diagnosed as a single block, but its factorisation keeps to the rows
 and columns each step changes, with every sum taken over the same terms
 in the same order, so the decisions are those of the dense factorisation:
-a closed outline of 800 points diagnoses in about two seconds, five times
-faster than before. Ordering the columns to limit fill-in would go further;
-it changes which of several redundant constraints is named, so it waits
-for a reason to.
+and of the columns within a tenth of the largest remaining norm it takes
+the one with the fewest values, so the factorisation stays sparse. The
+rank is still decided against the largest norm, as before. A closed
+outline of 800 points diagnoses in under a second, fourteen times faster
+than the dense factorisation, with the same report. Where several
+constraints are redundant together, which of them is named may differ
+from the dense choice; any of them is a correct answer.
 
 Continuation makes large dimension changes slower than a single jump. It is
 the price of never flipping a sketch unexpectedly.

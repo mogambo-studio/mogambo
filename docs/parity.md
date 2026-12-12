@@ -74,7 +74,7 @@ limits), **planned**.
 | STEP export, exact geometry and face names | 1 | done |
 | STL export | 1 | done |
 | 3MF export | 1 | done |
-| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, in any unit, names kept on round trips; no healing yet |
+| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, with voids, and whole spheres given no edges, in any unit, names kept on round trips; no healing yet |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |
 | Native part and assembly files of other CAD systems | 5 | planned |

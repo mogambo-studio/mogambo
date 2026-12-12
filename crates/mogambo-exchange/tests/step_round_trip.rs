@@ -224,3 +224,54 @@ fn a_solid_with_a_void_reads_back() {
     assert!(text.contains("BREP_WITH_VOIDS"), "{text}");
     round_trip(&hollow);
 }
+
+#[test]
+fn a_sphere_with_no_boundary_reads_as_a_whole_sphere() {
+    // Other systems write a whole sphere's face with no edges at all, or
+    // only its poles; it reads with the seam a revolved sphere has.
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("o", 0.0, 0.0).unwrap();
+    sk.add_point("s", 0.0, -15.0).unwrap();
+    sk.add_point("n", 0.0, 15.0).unwrap();
+    sk.add_arc("rim", "o", "n", "s").unwrap();
+    sk.add_line("axis", "s", "n").unwrap();
+    let ball = revolve(
+        "ball",
+        "s",
+        &sk,
+        Frame3::WORLD,
+        [0.0, 0.0],
+        [0.0, 1.0],
+        360.0,
+    )
+    .unwrap();
+    let want = 4.0 / 3.0 * core::f64::consts::PI * 15.0 * 15.0 * 15.0;
+    let text = String::from_utf8(to_step("part", &[("part", &ball)], 1.0).unwrap()).unwrap();
+    // The sphere's face, with its bounds taken away, then with only a pole.
+    let line = text
+        .lines()
+        .find(|l| l.contains("ADVANCED_FACE"))
+        .expect("a face")
+        .to_owned();
+    let open = line.find(",(").unwrap() + 2;
+    let close = open + line[open..].find(')').unwrap();
+    let vertex = text
+        .lines()
+        .find(|l| l.contains("VERTEX_POINT"))
+        .and_then(|l| l.split('=').next())
+        .unwrap()
+        .trim()
+        .to_owned();
+    for bounds in [String::new(), String::from("#99001")] {
+        let face = format!("{}{bounds}{}", &line[..open], &line[close..]);
+        let mut edited = text.replace(&line, &face);
+        edited = edited.replace(
+            "ENDSEC;\nEND-ISO",
+            &format!("#99000=VERTEX_LOOP('',{vertex});\n#99001=FACE_BOUND('',#99000,.T.);\nENDSEC;\nEND-ISO"),
+        );
+        let back = from_step(&edited, "part", &Tolerance::default())
+            .unwrap_or_else(|e| panic!("{e}\n{face}"));
+        let v = mass_properties(&back[0]).unwrap().volume;
+        assert!((v - want).abs() <= 1e-9 * want, "{v} vs {want}");
+    }
+}

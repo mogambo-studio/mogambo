@@ -690,6 +690,7 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
                 Sense::Reversed
             };
             let fid = b.add_face(sid, sense, name);
+            let mut loops = 0usize;
             for bound in refs(&f[1]) {
                 let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
                 let forward = flag(&bd[2]) != turned;
@@ -732,6 +733,47 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
                     }
                 }
                 b.add_loop(fid, &uses);
+                loops += 1;
+            }
+            // A whole sphere has no boundary, and files give it none, or
+            // only its poles. It is given the seam a revolved sphere has: a
+            // meridian from pole to pole, used both ways.
+            if loops == 0 {
+                let surface = r.surface(&f[2])?;
+                let Surface::Sphere(sphere) = &surface else {
+                    return fail("a face with no boundary that is not a whole sphere");
+                };
+                let frame = sphere.frame();
+                let (c, radius) = (frame.origin(), sphere.radius());
+                let (south, north) = (c - frame.z() * radius, c + frame.z() * radius);
+                let mut point = |b: &mut BodyBuilder, at: Point3, role: &str| {
+                    counter += 1;
+                    let name = name_for(
+                        b,
+                        &Param::Unset,
+                        &mut used,
+                        feature,
+                        &format!("{role}{counter}"),
+                    )?;
+                    Ok::<_, ImportError>(b.add_vertex(at, name))
+                };
+                let (vs, vn) = (point(&mut b, south, "pole")?, point(&mut b, north, "pole")?);
+                // From the south pole out through +x to the north pole.
+                let meridian_frame = Frame3::new(c, -frame.y(), -frame.z())
+                    .ok_or_else(|| ImportError(String::from("a sphere's frame")))?;
+                let meridian = Curve::circle(&r.tol, meridian_frame, radius)
+                    .map_err(|e| ImportError(e.to_string()))?;
+                let cid = b.add_curve(meridian);
+                counter += 1;
+                let name = name_for(
+                    &mut b,
+                    &Param::Unset,
+                    &mut used,
+                    feature,
+                    &format!("seam{counter}"),
+                )?;
+                let seam = b.add_edge(cid, [0.0, core::f64::consts::PI], vs, vn, name);
+                b.add_loop(fid, &[(seam, Sense::Same), (seam, Sense::Reversed)]);
             }
             faces.push(fid);
         }

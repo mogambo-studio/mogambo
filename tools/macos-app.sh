@@ -33,6 +33,18 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # shellcheck disable=SC2086
 lipo -create $binaries -output "$app/Contents/MacOS/mogambo-app"
 sed "s/VERSION/$version/g" crates/mogambo-app/macos/Info.plist > "$app/Contents/Info.plist"
+# The icon, in every size macOS asks for, from the one drawn by
+# tools/make_icon.py, with the system's own sips and iconutil.
+iconset="$out/AppIcon.iconset"
+rm -rf "$iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" crates/mogambo-app/icon/mogambo.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z "$double" "$double" crates/mogambo-app/icon/mogambo.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+rm -rf "$iconset"
 codesign --force --sign - "$app"
 
 mkdir -p "$out/dmg"

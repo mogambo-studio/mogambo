@@ -67,14 +67,14 @@ pub fn number(v: f64) -> String {
     if t == "-0" { String::from("0") } else { t }
 }
 
-fn parse(source: &str) -> Result<Vec<Item>, String> {
+pub(crate) fn parse(source: &str) -> Result<Vec<Item>, String> {
     Ok(mogambo_document::parse(source)
         .map_err(|e| e.message)?
         .items)
 }
 
 /// The sketch called `name`, and the line its block starts on.
-fn find<'a>(items: &'a [Item], name: &str) -> Result<(&'a Sketch, usize), String> {
+pub(crate) fn find<'a>(items: &'a [Item], name: &str) -> Result<(&'a Sketch, usize), String> {
     items
         .iter()
         .find_map(|i| match &i.kind {
@@ -85,7 +85,7 @@ fn find<'a>(items: &'a [Item], name: &str) -> Result<(&'a Sketch, usize), String
 }
 
 /// Every name used in a sketch: entities and named constraints.
-fn names(s: &Sketch) -> BTreeSet<String> {
+pub(crate) fn names(s: &Sketch) -> BTreeSet<String> {
     s.lines
         .iter()
         .filter_map(|l| match &l.stmt {
@@ -99,7 +99,7 @@ fn names(s: &Sketch) -> BTreeSet<String> {
 }
 
 /// The names a statement refers to.
-fn uses(stmt: &SketchStmt) -> Vec<&str> {
+pub(crate) fn uses(stmt: &SketchStmt) -> Vec<&str> {
     match stmt {
         SketchStmt::Point { .. } => Vec::new(),
         SketchStmt::Line { from, to, .. } => vec![from, to],
@@ -115,7 +115,7 @@ fn uses(stmt: &SketchStmt) -> Vec<&str> {
     }
 }
 
-fn id_of(stmt: &SketchStmt) -> Option<&str> {
+pub(crate) fn id_of(stmt: &SketchStmt) -> Option<&str> {
     match stmt {
         SketchStmt::Point { id, .. }
         | SketchStmt::Line { id, .. }
@@ -126,10 +126,10 @@ fn id_of(stmt: &SketchStmt) -> Option<&str> {
 }
 
 /// Free names, in turn, with a given prefix.
-struct Namer(BTreeSet<String>);
+pub(crate) struct Namer(pub(crate) BTreeSet<String>);
 
 impl Namer {
-    fn next(&mut self, prefix: &str) -> String {
+    pub(crate) fn next(&mut self, prefix: &str) -> String {
         let mut k = 1;
         loop {
             let n = format!("{prefix}{k}");
@@ -143,7 +143,7 @@ impl Namer {
 
 /// Inserts `added` lines at the end of the sketch block starting on line
 /// `start` (counting from one).
-fn insert(source: &str, start: usize, added: &[String]) -> Result<String, String> {
+pub(crate) fn insert(source: &str, start: usize, added: &[String]) -> Result<String, String> {
     let mut lines: Vec<&str> = source.split('\n').collect();
     let close = (start..lines.len())
         .find(|&i| lines[i].trim_start().starts_with('}'))

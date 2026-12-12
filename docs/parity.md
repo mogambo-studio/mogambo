@@ -17,9 +17,9 @@ limits), **planned**.
 | Feature | Stage | Status |
 |---|---|---|
 | Sketches: lines, arcs, circles, points | 1 | done |
-| Interactive sketching in the application | 2 | partial: sketches started on a plane, lines, rectangles, circles and arcs drawn by hand, constraints and dimensions added from the chosen curves, points dragged and solved; trimming and offsetting curves not yet |
+| Interactive sketching in the application | 2 | partial: sketches started on a plane, lines, rectangles, circles and arcs drawn by hand, constraints and dimensions added from the chosen curves, points dragged and solved, curves trimmed between crossings and offset as joined chains, every edit undoable |
 | Sketch constraints and dimensions, with diagnostics | 1 | done |
-| Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | planned |
+| Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | partial: trim and offset of lines, circles and arcs; splines, ellipses, slots, text and extend planned |
 | Driven (reference) dimensions, equations, global variables | 2 | planned |
 | Extrude: new, join, cut, intersect | 1 | done |
 | Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |

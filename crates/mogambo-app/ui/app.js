@@ -308,6 +308,7 @@ const sketchTools = $("sketch-tools");
 const newSketch = /** @type {HTMLSelectElement} */ ($("new-sketch"));
 const dimensionInput = /** @type {HTMLInputElement} */ ($("dimension-value"));
 const deleteButton = /** @type {HTMLButtonElement} */ ($("sketch-delete"));
+const offsetButton = /** @type {HTMLButtonElement} */ ($("sketch-offset"));
 
 /** Points of each tool before it makes its shape. */
 const CLICKS = /** @type {Record<string, number>} */ ({ line: 2, rectangle: 2, circle: 2, arc: 3 });
@@ -378,7 +379,9 @@ const sketcher = {
     hover.textContent =
       tool === "select"
         ? "Click to choose · Shift-click to add · Drag points to move them"
-        : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
+        : tool === "trim"
+          ? "Trim: click the piece of a curve to cut away · Esc to stop"
+          : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
     this.update();
   },
 
@@ -415,6 +418,14 @@ const sketcher = {
       }
       this.hideDimension();
       this.update();
+      return;
+    }
+    if (this.tool === "trim") {
+      // The piece clicked goes, up to where other curves cross it.
+      if (hit.curve) {
+        this.chosen.clear();
+        this.edit("sketchTrim", { sketch: this.sketch, curve: hit.curve, at: p });
+      }
       return;
     }
     this.clicks.push(hit.point ?? p);
@@ -564,6 +575,25 @@ const sketcher = {
     return null;
   },
 
+  /** The chosen curves, if everything chosen is a curve. @returns {string[] | null} */
+  chosenCurves() {
+    const ids = [...this.chosen];
+    const curve = (/** @type {string} */ id) => this.kindOf(id) !== "point" && this.kindOf(id) !== null;
+    return ids.length > 0 && ids.every(curve) ? ids : null;
+  },
+
+  /** Asks for the distance to offset the chosen curves by. */
+  startOffset() {
+    const ids = this.chosenCurves();
+    if (!ids) return;
+    this.pendingDimension = { kind: "offset", refs: ids };
+    dimensionInput.hidden = false;
+    dimensionInput.title = "Offset distance: outward, or inward if negative (Enter)";
+    dimensionInput.value = "2";
+    dimensionInput.focus();
+    dimensionInput.select();
+  },
+
   /** @param {string} name */
   async constrain(name) {
     if (name === "dimension") {
@@ -571,6 +601,7 @@ const sketcher = {
       if (!d) return;
       this.pendingDimension = { kind: d.kind, refs: d.refs };
       dimensionInput.hidden = false;
+      dimensionInput.title = "Dimension value (Enter)";
       dimensionInput.value = String(Math.round(d.value * 100) / 100);
       dimensionInput.focus();
       dimensionInput.select();
@@ -602,6 +633,14 @@ const sketcher = {
       return;
     }
     this.hideDimension();
+    if (d.kind === "offset") {
+      const reply = await this.edit("sketchOffset", { sketch: this.sketch, ids: d.refs, distance: value });
+      if (reply?.curves) {
+        this.chosen = new Set(reply.curves);
+        this.update();
+      }
+      return;
+    }
     await this.edit("sketchConstrain", { sketch: this.sketch, kind: d.kind, refs: d.refs, value });
   },
 
@@ -672,6 +711,7 @@ const sketcher = {
       /** @type {HTMLButtonElement} */ (b).disabled = this.constraintFor(name) === null;
     }
     deleteButton.disabled = this.chosen.size === 0;
+    offsetButton.disabled = this.chosenCurves() === null;
   },
 };
 
@@ -682,6 +722,7 @@ for (const b of sketchTools.querySelectorAll("[data-constraint]")) {
   b.addEventListener("click", () => sketcher.constrain(/** @type {HTMLElement} */ (b).dataset.constraint ?? ""));
 }
 deleteButton.addEventListener("click", () => sketcher.remove());
+offsetButton.addEventListener("click", () => sketcher.startOffset());
 dimensionInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
@@ -706,7 +747,7 @@ newSketch.addEventListener("change", async () => {
 });
 
 /** @type {Record<string, string>} */
-const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc" };
+const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", t: "trim" };
 window.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
   if (sketcher.sketch === null || typing || e.metaKey || e.ctrlKey || e.altKey) {
@@ -719,6 +760,8 @@ window.addEventListener("keydown", (e) => {
     sketcher.remove();
   } else if (e.key === "d") {
     sketcher.constrain("dimension");
+  } else if (e.key === "o") {
+    sketcher.startOffset();
   } else if (TOOL_KEYS[e.key]) {
     sketcher.setTool(TOOL_KEYS[e.key]);
   }

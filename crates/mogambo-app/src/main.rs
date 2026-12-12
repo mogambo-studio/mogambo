@@ -20,6 +20,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod sketching;
+mod trimming;
 #[cfg(windows)]
 mod windows;
 

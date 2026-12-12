@@ -107,9 +107,10 @@ runs it straight from the source tree. Edit the document on the left and
 the model rebuilds as you type. Drag to orbit, shift-drag to pan, scroll or
 pinch to zoom; the face under the cursor is named in the status bar.
 Choose a sketch in the feature list, or start one from **New sketch**, to
-draw lines, rectangles, circles and arcs on its plane and add constraints
-and dimensions to the curves you choose; every tool writes statements into
-the document, so the text stays the model.
+draw lines, rectangles, circles and arcs on its plane, trim and offset
+them, and add constraints and dimensions to the curves you choose; every
+tool writes statements into the document, so the text stays the model and
+Undo takes any edit back.
 
 ## From Python
 

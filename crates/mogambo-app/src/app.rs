@@ -192,27 +192,28 @@ impl App {
                             _ => Value::object([("error", Value::from("`x` and `y` are numbers"))]),
                         }
                     }
-                    "sketchNew" | "sketchDraw" | "sketchConstrain" | "sketchDelete" => {
-                        match self.sketch_edit(op, &req) {
-                            Ok(edit) => {
-                                actions.push(Action::Retitle);
-                                let mut v =
-                                    Value::object([("source", Value::from(self.source.as_str()))]);
-                                match edit {
-                                    SketchEdit::NewSketch(name) => {
-                                        v.set("sketch", Value::from(name))
-                                    }
-                                    SketchEdit::Drew(points) => v.set(
-                                        "points",
-                                        Value::Array(points.into_iter().map(Value::from).collect()),
-                                    ),
-                                    SketchEdit::Changed => {}
-                                }
-                                v
+                    "sketchNew" | "sketchDraw" | "sketchConstrain" | "sketchDelete"
+                    | "sketchTrim" | "sketchOffset" => match self.sketch_edit(op, &req) {
+                        Ok(edit) => {
+                            actions.push(Action::Retitle);
+                            let mut v =
+                                Value::object([("source", Value::from(self.source.as_str()))]);
+                            match edit {
+                                SketchEdit::NewSketch(name) => v.set("sketch", Value::from(name)),
+                                SketchEdit::Drew(points) => v.set(
+                                    "points",
+                                    Value::Array(points.into_iter().map(Value::from).collect()),
+                                ),
+                                SketchEdit::Made(curves) => v.set(
+                                    "curves",
+                                    Value::Array(curves.into_iter().map(Value::from).collect()),
+                                ),
+                                SketchEdit::Changed => {}
                             }
-                            Err(e) => Value::object([("error", Value::from(e))]),
+                            v
                         }
-                    }
+                        Err(e) => Value::object([("error", Value::from(e))]),
+                    },
                     "log" => {
                         if let Some(m) = req.get("message").and_then(Value::as_str) {
                             eprintln!("page: {m}");
@@ -424,6 +425,8 @@ enum SketchEdit {
     Changed,
     NewSketch(String),
     Drew(Vec<String>),
+    /// New curves, such as an offset's.
+    Made(Vec<String>),
 }
 
 impl App {
@@ -486,6 +489,28 @@ impl App {
                 let (source, points) = crate::sketching::draw(&self.source, &sketch, &shape)?;
                 self.source = source;
                 return Ok(SketchEdit::Drew(points));
+            }
+            "sketchTrim" => {
+                let xy = req
+                    .get("at")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>())
+                    .filter(|a| a.len() == 2)
+                    .ok_or("a trim needs the place clicked, as [x, y]")?;
+                (
+                    crate::trimming::trim(&self.source, &sketch, &text("curve"), [xy[0], xy[1]])?,
+                    None,
+                )
+            }
+            "sketchOffset" => {
+                let distance = req
+                    .get("distance")
+                    .and_then(Value::as_f64)
+                    .ok_or("an offset needs a distance")?;
+                let (source, curves) =
+                    crate::trimming::offset(&self.source, &sketch, &names("ids"), distance)?;
+                self.source = source;
+                return Ok(SketchEdit::Made(curves));
             }
             "sketchConstrain" => (
                 crate::sketching::constrain(

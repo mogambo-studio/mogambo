@@ -723,6 +723,29 @@ for (const b of sketchTools.querySelectorAll("[data-constraint]")) {
 }
 deleteButton.addEventListener("click", () => sketcher.remove());
 offsetButton.addEventListener("click", () => sketcher.startOffset());
+// The value field makes its own edits, so its typing stays out of the undo
+// history: Undo after a dimension then takes back the dimension, not the
+// keys typed into a field that has gone.
+dimensionInput.addEventListener("beforeinput", (e) => {
+  e.preventDefault();
+  if (e.inputType.startsWith("history")) return;
+  const v = dimensionInput.value;
+  let start = dimensionInput.selectionStart ?? v.length;
+  let end = dimensionInput.selectionEnd ?? v.length;
+  let text = "";
+  if (e.inputType.startsWith("insert")) {
+    text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
+  } else if (start === end && e.inputType === "deleteContentBackward") {
+    start = Math.max(0, start - 1);
+  } else if (start === end && e.inputType === "deleteContentForward") {
+    end = Math.min(v.length, end + 1);
+  } else if (start === end && e.inputType.startsWith("delete")) {
+    // Word and line deletions: the whole field is one short number.
+    [start, end] = e.inputType.endsWith("Backward") ? [0, start] : [start, v.length];
+  }
+  dimensionInput.value = v.slice(0, start) + text + v.slice(end);
+  dimensionInput.setSelectionRange(start + text.length, start + text.length);
+});
 dimensionInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();

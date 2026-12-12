@@ -152,13 +152,30 @@ pub fn pivoted_qr_below(a: &Matrix, threshold: f64) -> PivotedQr {
     let (m, n) = (a.rows, a.cols);
     let mut r = a.clone();
     let mut perm: Vec<usize> = (0..n).collect();
-    let column_norm = |r: &Matrix, c: usize, from: usize| -> f64 {
-        scalar::sqrt((from..m).map(|i| r.get(i, c) * r.get(i, c)).sum())
+    // A sketch's Jacobian is mostly zeros. Each column keeps the rows where
+    // it is not zero, in order, and every sum runs over those alone: the
+    // terms left out are zeros, so the sums, and with them every decision
+    // and every value, are those of the dense factorisation, found in a
+    // fraction of the time.
+    let mut rows_of: Vec<Vec<usize>> = (0..n)
+        .map(|c| (0..m).filter(|&i| r.get(i, c) != 0.0).collect())
+        .collect();
+    let column_norm = |r: &Matrix, rows: &[usize], c: usize, from: usize| -> f64 {
+        scalar::sqrt(
+            rows.iter()
+                .filter(|&&i| i >= from)
+                .map(|&i| r.get(i, c) * r.get(i, c))
+                .sum(),
+        )
     };
+    // Each column's norm below the current row, found again only where a
+    // step changed the column or the row it passed held one of its values:
+    // elsewhere the same terms would be summed again.
+    let mut norms: Vec<f64> = (0..n).map(|c| column_norm(&r, &rows_of[c], c, 0)).collect();
     let mut rank = 0;
     for k in 0..m.min(n) {
         let (best, best_norm) = (k..n)
-            .map(|c| (c, column_norm(&r, c, k)))
+            .map(|c| (c, norms[c]))
             .fold((k, -1.0), |acc, x| if x.1 > acc.1 { x } else { acc });
         if best_norm <= threshold {
             break;
@@ -170,11 +187,96 @@ pub fn pivoted_qr_below(a: &Matrix, threshold: f64) -> PivotedQr {
                 r.set(i, best, t);
             }
             perm.swap(k, best);
+            rows_of.swap(k, best);
+            norms.swap(k, best);
         }
-        householder_step(&mut r, k, &mut []);
+        let changed = sparse_householder_step(&mut r, k, &mut rows_of);
         rank += 1;
+        let mut dirty = vec![false; n];
+        for c in changed {
+            dirty[c] = true;
+        }
+        for c in k + 1..n {
+            if dirty[c] || rows_of[c].binary_search(&k).is_ok() {
+                norms[c] = column_norm(&r, &rows_of[c], c, k + 1);
+            }
+        }
     }
     PivotedQr { r, perm, rank }
+}
+
+/// [`householder_step`] without `extra`, touching only rows where the
+/// reflector is not zero and columns it changes, and keeping `rows_of`.
+/// Returns the columns it changed.
+fn sparse_householder_step(a: &mut Matrix, k: usize, rows_of: &mut [Vec<usize>]) -> Vec<usize> {
+    let mut changed = Vec::new();
+    let below: Vec<usize> = rows_of[k].iter().copied().filter(|&i| i >= k).collect();
+    let mut norm = 0.0;
+    for &i in &below {
+        norm += a.get(i, k) * a.get(i, k);
+    }
+    let norm = scalar::sqrt(norm);
+    if norm == 0.0 {
+        return changed;
+    }
+    let alpha = if a.get(k, k) > 0.0 { -norm } else { norm };
+    // v = x − α e₁ on the rows where it is not zero, row k among them.
+    let mut v: Vec<(usize, f64)> = Vec::with_capacity(below.len() + 1);
+    if below.first() != Some(&k) {
+        v.push((k, -alpha));
+    }
+    for &i in &below {
+        let x = a.get(i, k);
+        v.push((i, if i == k { x - alpha } else { x }));
+    }
+    let vv: f64 = v.iter().map(|&(_, x)| x * x).sum();
+    if vv == 0.0 {
+        return changed;
+    }
+    let cols = a.cols;
+    for (c, rows) in rows_of.iter_mut().enumerate().take(cols).skip(k) {
+        let dot: f64 = v.iter().map(|&(i, x)| x * a.get(i, c)).sum();
+        if dot == 0.0 {
+            continue;
+        }
+        changed.push(c);
+        let s = 2.0 * dot / vv;
+        for &(i, x) in &v {
+            a.set(i, c, a.get(i, c) - s * x);
+        }
+        // The column's rows now: its old ones and the reflector's, less
+        // any that became zero, in order.
+        let old = std::mem::take(rows);
+        let mut merged = Vec::with_capacity(old.len() + v.len());
+        let (mut p, mut q) = (0, 0);
+        while p < old.len() || q < v.len() {
+            let i = match (old.get(p), v.get(q)) {
+                (Some(&o), Some(&(w, _))) if o == w => {
+                    p += 1;
+                    q += 1;
+                    o
+                }
+                (Some(&o), Some(&(w, _))) if o < w => {
+                    p += 1;
+                    o
+                }
+                (Some(_), Some(&(w, _))) | (None, Some(&(w, _))) => {
+                    q += 1;
+                    w
+                }
+                (Some(&o), None) => {
+                    p += 1;
+                    o
+                }
+                (None, None) => unreachable!("the loop ends first"),
+            };
+            if a.get(i, c) != 0.0 {
+                merged.push(i);
+            }
+        }
+        *rows = merged;
+    }
+    changed
 }
 
 /// A basis of the null space of `a`: directions `d` with `a d = 0`, one per

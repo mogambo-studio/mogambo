@@ -140,7 +140,13 @@ separately for each group of unknowns joined by equations, with the
 threshold the whole sketch would use, so a sketch of many separate
 profiles costs about as much as its profiles do apart: 800 dimensioned
 holes take milliseconds. One profile of hundreds of connected entities is
-still diagnosed as a single dense block.
+still diagnosed as a single block, but its factorisation keeps to the rows
+and columns each step changes, with every sum taken over the same terms
+in the same order, so the decisions are those of the dense factorisation:
+a closed outline of 800 points diagnoses in about two seconds, five times
+faster than before. Ordering the columns to limit fill-in would go further;
+it changes which of several redundant constraints is named, so it waits
+for a reason to.
 
 Continuation makes large dimension changes slower than a single jump. It is
 the price of never flipping a sketch unexpectedly.

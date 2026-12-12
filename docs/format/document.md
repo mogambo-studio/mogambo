@@ -130,7 +130,14 @@ angle <a> <b> = <angle>
 ```
 extrude <name> {
   sketch = <sketch>
-  distance = <length>
+  distance = <length>                          # negative goes the other way
+  extent = mid_plane | through_all             # optional: half each side, or
+                                               # through every body, the way
+                                               # distance points
+  up_to = <face>                               # optional: to a flat face
+                                               # parallel to the sketch
+  draft = <angle>                              # optional: sides drafted in,
+                                               # or out if negative
   operation = new | join | cut | intersect     # optional, new by default
   body = <body>                                # for join, cut and intersect
 }

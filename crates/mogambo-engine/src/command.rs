@@ -87,8 +87,13 @@ pub enum Command {
         /// The sketch whose profile is extruded.
         sketch: String,
         /// How far, along the sketch plane's normal. Negative goes the
-        /// other way.
+        /// other way. Through all and up to a face take only its sign.
         distance: f64,
+        /// Where the extrusion ends. Defaults to `distance` away.
+        extent: Extent,
+        /// Draft of the sides, in degrees: positive narrows the profile
+        /// along the extrusion, negative widens it. Zero by default.
+        draft: f64,
         /// What to do with the extruded solid. Defaults to `new`.
         operation: Operation,
         /// The body to join to, cut from or intersect with. Required unless
@@ -367,6 +372,20 @@ pub enum EdgeQuery {
     Of(String),
     /// The edge with this name, or the pieces it was split into.
     Named(String),
+}
+
+/// Where an extrusion ends.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Extent {
+    /// `distance` along the normal.
+    #[default]
+    Blind,
+    /// `distance` in all, half each side of the sketch plane.
+    MidPlane,
+    /// Through every body there is, the way `distance` points.
+    ThroughAll,
+    /// To the flat face of this name, which must be parallel to the sketch.
+    UpTo(String),
 }
 
 /// A fillet or a chamfer.

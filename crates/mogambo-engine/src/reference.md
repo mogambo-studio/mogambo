@@ -62,6 +62,14 @@ the sketch's closed loops along the plane normal (negative goes the other
 way) into a new body called `f`. Loops inside loops are holes; separate
 regions become separate lumps.
 
+`"extent": "mid_plane"` centres the extrusion on the sketch plane;
+`"extent": "through_all"` takes it through every body there is, the way
+`distance` points (which may then be left out); `"up_to": "<face>"` ends it
+at a flat face parallel to the sketch. `"draft": <degrees>` drafts the
+sides, inward for positive angles: lines give planes and arcs cones, named
+as an undrafted extrusion's faces are. Profiles with holes cannot be
+drafted yet.
+
 Add `"operation": "join" | "cut" | "intersect"` and `"body": "b"` to combine
 the swept solid with an existing body `b`, which keeps its identifier. Cuts
 that go right through should start before and end after the material.

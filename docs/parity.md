@@ -12,6 +12,13 @@ Stages are those in the [README](../README.md): 1 headless kernel,
 Status: **done** (built and tested), **partial** (started, with known
 limits), **planned**.
 
+The rest of stage 2 goes in this order, the most used first: extrude end
+conditions (mid-plane, through all, up to a face, draft); holes
+(counterbore, countersink, tapped, to standard sizes); reference planes and
+axes, and sketches on faces; driven dimensions and equations; measurement
+and section views; then the modelling that needs the boolean core again:
+fillet corners, shells of changed bodies, direct editing.
+
 ## Part modelling
 
 | Feature | Stage | Status |
@@ -22,7 +29,7 @@ limits), **planned**.
 | Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | partial: trim and offset of lines, circles and arcs; splines, ellipses, slots, text and extend planned |
 | Driven (reference) dimensions, equations, global variables | 2 | planned |
 | Extrude: new, join, cut, intersect | 1 | done |
-| Extrude end conditions: through all, up to face, mid-plane, draft | 2 | planned |
+| Extrude end conditions: through all, up to face, mid-plane, draft | 2 | partial: blind, mid-plane, through all and up to a flat parallel face; draft of profiles without holes, exact; up to curved or slanted faces and drafted holes next |
 | Revolve | 1 | done |
 | Booleans of planes with any analytic surface, oblique cuts, coaxial and parallel surfaces | 1 | done |
 | Booleans of curved surfaces crossing at angles: cross holes, tees, oblique cuts of cones and tori | 2 | done, except surfaces meeting tangentially |

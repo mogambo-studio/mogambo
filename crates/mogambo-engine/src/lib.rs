@@ -30,7 +30,7 @@ mod script;
 mod wire;
 
 pub use command::{
-    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec,
+    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec, Extent,
     FreeEntity, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
 };
 pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};

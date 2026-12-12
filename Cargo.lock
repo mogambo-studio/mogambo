@@ -36,6 +36,7 @@ name = "mogambo-engine"
 version = "0.1.0"
 dependencies = [
  "mogambo-exchange",
+ "mogambo-geometry",
  "mogambo-json",
  "mogambo-math",
  "mogambo-modeling",

@@ -703,3 +703,54 @@ expect volume(cup) = 4199.4899584488585 within 0.000001
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn extrusion_end_conditions() {
+    let rect = |name: &str, w: f64, h: f64| {
+        format!(
+            "sketch {name} on xy {{
+  point a at (0, 0)
+  point b at ({w}, 0)
+  point c at ({w}, {h})
+  point d at (0, {h})
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+"
+        )
+    };
+    let check = |text: String| {
+        let r = build(&text);
+        assert!(r.error.is_none(), "{:?}\n{text}", r.error);
+        assert!(r.is_ok(), "{:?}", r.expectations);
+    };
+    // Mid-plane: 6 in all, 3 each side, so a cut from z = 2 up removes 1.
+    check(format!(
+        "{HEAD}{}extrude block {{\n  sketch = s\n  distance = 6\n  extent = mid_plane\n}}\n\nexpect volume(block) = 1200\n",
+        rect("s", 10.0, 20.0)
+    ));
+    // Through all: a hole through a plate 10 thick, from a sketch on its
+    // bottom face, whatever the plate's thickness.
+    check(format!(
+        "{HEAD}{}extrude plate {{\n  sketch = s\n  distance = 10\n}}\n\nsketch hole on xy {{\n  point o at (30, 15)\n  circle c centre o radius 5\n}}\n\nextrude bore {{\n  sketch = hole\n  extent = through_all\n  operation = cut\n  body = plate\n}}\n\nexpect volume(plate) = 17214.601836602553\n",
+        rect("s", 60.0, 30.0)
+    ));
+    // Up to a face: a boss sketched 30 up, down to the plate's top at 10.
+    check(format!(
+        "{HEAD}{}extrude plate {{\n  sketch = s\n  distance = 10\n}}\n\nsketch boss_at on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (30, 15)\n  point a at (25, 10)\n  point b at (35, 10)\n  point c at (35, 20)\n  point d at (25, 20)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude boss {{\n  sketch = boss_at\n  up_to = end(plate)\n  operation = join\n  body = plate\n}}\n\nexpect volume(plate) = 20000\n",
+        rect("s", 60.0, 30.0)
+    ));
+    // Draft: a square 20 on a side, 10 high, its sides drafted 10 degrees
+    // inward: a frustum with a top of side 20 − 2·10·tan 10°.
+    check(format!(
+        "{HEAD}{}extrude frustum {{\n  sketch = s\n  distance = 10\n  draft = 10 deg\n}}\n\nexpect volume(frustum) = 3336.1470160004915 within 0.000001\n",
+        rect("s", 20.0, 20.0)
+    ));
+    // A drafted circle is a cone.
+    check(format!(
+        "{HEAD}sketch s on xy {{\n  point o at (0, 0)\n  circle c centre o radius 8\n}}\n\nextrude cone {{\n  sketch = s\n  distance = 10\n  draft = 10 deg\n}}\n\nexpect volume(cone) = 1600.0198933430142 within 0.000001\n"
+    ));
+}

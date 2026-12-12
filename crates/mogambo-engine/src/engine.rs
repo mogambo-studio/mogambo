@@ -45,6 +45,8 @@ pub(crate) struct Feature {
 pub(crate) enum Shape {
     Extrude {
         distance: f64,
+        extent: crate::command::Extent,
+        draft: f64,
     },
     Revolve {
         origin: [f64; 2],
@@ -63,9 +65,7 @@ pub(crate) enum Shape {
         open: String,
     },
     /// The profile swept along the path in another sketch.
-    Sweep {
-        path: String,
-    },
+    Sweep { path: String },
     /// A loft from the profile through others to the one in `to`.
     Loft {
         to: String,
@@ -80,9 +80,7 @@ pub(crate) enum Shape {
         normal: Vec3,
     },
     /// Bodies read from a file, kept as read.
-    Import {
-        bodies: Vec<(String, Body)>,
-    },
+    Import { bodies: Vec<(String, Body)> },
     /// Fillets or chamfers of the edges the queries select.
     Blend {
         edges: Vec<crate::command::EdgeQuery>,

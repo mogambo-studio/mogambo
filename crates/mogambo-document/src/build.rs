@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use mogambo_engine::{
     AxisSpec, BlendSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot,
-    EdgeQuery, Engine, EntitySpec, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout,
-    PlaneSpec,
+    EdgeQuery, Engine, EntitySpec, Extent, NamedAxis, NamedPlane, Operation, Outcome,
+    PatternLayout, PlaneSpec,
 };
 use mogambo_json::Value;
 use mogambo_math::{LengthUnit, scalar};
@@ -842,7 +842,15 @@ impl Builder {
             }
         }
         let allowed: &[&str] = match f.op.as_str() {
-            "extrude" => &["sketch", "distance", "operation", "body"],
+            "extrude" => &[
+                "sketch",
+                "distance",
+                "extent",
+                "up_to",
+                "draft",
+                "operation",
+                "body",
+            ],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
@@ -1019,11 +1027,34 @@ impl Builder {
                 body,
             }
         } else if f.op == "extrude" {
-            let (d, p) = required("distance")?;
+            let extent = match (args.get("extent"), args.get("up_to")) {
+                (None, None) => Extent::Blind,
+                (Some((Expr::Name(n), _)), None) if n == "mid_plane" => Extent::MidPlane,
+                (Some((Expr::Name(n), _)), None) if n == "through_all" => Extent::ThroughAll,
+                (None, Some((face, p))) => Extent::UpTo(self.face_ref(face, *p)?),
+                (Some((_, p)), None) => {
+                    return Err(invalid(*p, "`extent` is mid_plane or through_all"));
+                }
+                (Some((_, p)), Some(_)) => {
+                    return Err(invalid(*p, "give `extent` or `up_to`, not both"));
+                }
+            };
+            // Through all and up to a face need only a direction.
+            let distance = match args.get("distance") {
+                Some((d, p)) => self.length(d, *p)?,
+                None if matches!(extent, Extent::ThroughAll | Extent::UpTo(_)) => 1.0,
+                None => return Err(invalid(pos, "`extrude` needs `distance = ...`")),
+            };
+            let draft = match args.get("draft") {
+                Some((a, p)) => self.angle(a, *p)?,
+                None => 0.0,
+            };
             Command::FeatureExtrude {
                 id: f.id.clone(),
                 sketch,
-                distance: self.length(d, p)?,
+                distance,
+                extent,
+                draft,
                 operation,
                 body,
             }

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use mogambo_json::Value;
 
 use crate::command::{
-    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec,
+    AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec, Extent,
     FreeEntity, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
 };
 use crate::engine::{BodySnapshot, DocumentSnapshot, SketchSnapshot};
@@ -198,13 +198,39 @@ impl Command {
                 sketch: f.req("sketch", string)?,
                 constraints: f.req("constraints", strings)?,
             },
-            "feature.extrude" => Self::FeatureExtrude {
-                id: f.req("id", string)?,
-                sketch: f.req("sketch", string)?,
-                distance: f.req("distance", number)?,
-                operation: f.opt("operation", operation)?.unwrap_or_default(),
-                body: f.opt("body", string)?,
-            },
+            "feature.extrude" => {
+                let id = f.req("id", string)?;
+                let sketch = f.req("sketch", string)?;
+                let extent = match (f.opt("extent", string)?.as_deref(), f.opt("up_to", string)?) {
+                    (None | Some("blind"), None) => Extent::Blind,
+                    (Some("mid_plane"), None) => Extent::MidPlane,
+                    (Some("through_all"), None) => Extent::ThroughAll,
+                    (None | Some("up_to"), Some(face)) => Extent::UpTo(face),
+                    (Some(other), None) => {
+                        return Err(format!(
+                            "extent is \"{other}\"; expected \"blind\", \"mid_plane\" or \"through_all\", or give up_to"
+                        ));
+                    }
+                    (Some(_), Some(_)) => {
+                        return Err(String::from("give extent or up_to, not both"));
+                    }
+                };
+                // Through all and up to a face need only a direction.
+                let distance = match f.opt("distance", number)? {
+                    Some(d) => d,
+                    None if matches!(extent, Extent::ThroughAll | Extent::UpTo(_)) => 1.0,
+                    None => return Err(String::from("missing `distance` in feature.extrude")),
+                };
+                Self::FeatureExtrude {
+                    id,
+                    sketch,
+                    distance,
+                    extent,
+                    draft: f.opt("draft", number)?.unwrap_or(0.0),
+                    operation: f.opt("operation", operation)?.unwrap_or_default(),
+                    body: f.opt("body", string)?,
+                }
+            }
             "feature.revolve" => Self::FeatureRevolve {
                 id: f.req("id", string)?,
                 sketch: f.req("sketch", string)?,

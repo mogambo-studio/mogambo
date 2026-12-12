@@ -89,11 +89,22 @@ impl Engine {
                 id,
                 sketch,
                 distance,
+                extent,
+                draft,
                 operation,
                 body,
             } => {
+                let draft = finite(*draft, "draft")?;
+                if draft.abs() >= 90.0 {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`draft` must be less than 90 degrees either way",
+                    ));
+                }
                 let shape = Shape::Extrude {
                     distance: finite(*distance, "distance")?,
+                    extent: extent.clone(),
+                    draft,
                 };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
@@ -855,9 +866,19 @@ impl Engine {
             }
         }
         match shape {
-            Shape::Extrude { distance } => {
+            Shape::Extrude {
+                distance,
+                extent: crate::command::Extent::Blind,
+                draft,
+            } if *draft == 0.0 => {
                 extrude(id, sketch, &mirrored, frame, *distance).map_err(|e| extrude_error(id, e))
             }
+            Shape::Extrude { .. } => Err(CommandError::new(
+                ErrorCode::FeatureFailed,
+                format!(
+                    "feature \"{id}\": mirrors of extrusions with an end condition or draft are not made yet"
+                ),
+            )),
             Shape::Revolve {
                 origin: a,
                 direction: d,
@@ -876,6 +897,86 @@ impl Engine {
         }
     }
 
+    /// Where an extrusion of the profile on `plane` starts and how far it
+    /// goes, for its `extent`.
+    fn extrude_extent(
+        &self,
+        id: &str,
+        plane: Frame3,
+        distance: f64,
+        extent: &crate::command::Extent,
+    ) -> Result<(Frame3, f64), CommandError> {
+        use crate::command::Extent;
+        let failed = |why: String| {
+            CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+        };
+        let z = plane.z();
+        match extent {
+            Extent::Blind => Ok((plane, distance)),
+            Extent::MidPlane => {
+                let start = plane.origin() - z * (0.5 * distance);
+                let frame = Frame3::new(start, z, plane.x()).expect("the sketch plane's own axes");
+                Ok((frame, distance))
+            }
+            Extent::ThroughAll => {
+                // Past the farthest point of every body the way it points.
+                let sign = if distance < 0.0 { -1.0 } else { 1.0 };
+                let mut reach: f64 = 0.0;
+                let mut size: f64 = 0.0;
+                for body in self.state.bodies.values() {
+                    let mut at = |p: mogambo_math::Point3| {
+                        let v = p - plane.origin();
+                        reach = reach.max(v.dot(z) * sign);
+                        size = size.max(v.norm());
+                    };
+                    for v in body.vertex_ids() {
+                        at(body.vertex(v).point());
+                    }
+                    for e in body.edge_ids() {
+                        let edge = body.edge(e);
+                        let curve = body.curve(edge.curve());
+                        let [t0, t1] = edge.interval();
+                        for k in 0..=16 {
+                            at(curve.point(t0 + (t1 - t0) * f64::from(k) / 16.0));
+                        }
+                    }
+                }
+                if reach <= self.tolerance.resolution() {
+                    return Err(failed(String::from(
+                        "no body lies that way for it to go through",
+                    )));
+                }
+                // Room to spare: a hundredth of the model's size beyond.
+                Ok((
+                    plane,
+                    sign * (reach + 0.01 * size + 1000.0 * self.tolerance.resolution()),
+                ))
+            }
+            Extent::UpTo(face) => {
+                let found = self
+                    .state
+                    .bodies
+                    .values()
+                    .find_map(|b| b.face_named(face).map(|f| (b, f)));
+                let (body, f) = found.ok_or_else(|| failed(format!("no face is called {face}")))?;
+                let mogambo_geometry::Surface::Plane(target) = body.surface(body.face(f).surface())
+                else {
+                    return Err(failed(format!(
+                        "{face} is not flat, so it cannot end an extrusion yet"
+                    )));
+                };
+                if target.frame().z().cross(z).norm() > 1e-9 {
+                    return Err(failed(format!("{face} is not parallel to the sketch")));
+                }
+                let length = (target.frame().origin() - plane.origin()).dot(z);
+                if length.abs() <= self.tolerance.resolution() {
+                    return Err(failed(format!("{face} lies on the sketch's plane")));
+                }
+                Ok((plane, length))
+            }
+        }
+    }
+
     /// The solid a sketch-based feature sweeps, named as feature `id`.
     fn tool(
         &self,
@@ -885,8 +986,38 @@ impl Engine {
     ) -> Result<mogambo_topology::Body, CommandError> {
         let s = self.sketch_state(sketch)?;
         match shape {
-            Shape::Extrude { distance } => {
-                extrude(id, sketch, &s.sketch, s.plane, *distance).map_err(|e| extrude_error(id, e))
+            Shape::Extrude {
+                distance,
+                extent,
+                draft,
+            } => {
+                let (frame, length) = self.extrude_extent(id, s.plane, *distance, extent)?;
+                if *draft == 0.0 {
+                    return extrude(id, sketch, &s.sketch, frame, length)
+                        .map_err(|e| extrude_error(id, e));
+                }
+                // Drafted: a loft from the profile to the profile moved in
+                // by the length times the draft's tangent, whose sides are
+                // planes and cones, named as an extrusion's are.
+                let (sin, cos) =
+                    mogambo_math::scalar::sin_cos(mogambo_math::scalar::deg_to_rad(*draft));
+                let inset = length.abs() * sin / cos;
+                let far_profile =
+                    mogambo_modeling::offset_sketch(&s.sketch, inset).map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::FeatureFailed,
+                            format!("feature \"{id}\": {e}"),
+                        )
+                    })?;
+                let far = Frame3::new(frame.origin() + frame.z() * length, frame.z(), frame.x())
+                    .expect("the sketch plane's own axes");
+                mogambo_modeling::loft(id, (sketch, &s.sketch, frame), (sketch, &far_profile, far))
+                    .map_err(|e| {
+                        CommandError::new(
+                            ErrorCode::FeatureFailed,
+                            format!("feature \"{id}\": a drafted extrusion: {e}"),
+                        )
+                    })
             }
             Shape::Revolve {
                 origin,
@@ -1023,10 +1154,23 @@ impl Engine {
                     .map_err(|e| revolve_error(id, e))?;
                 return self.combine(id, Operation::Cut, body.as_deref(), tool);
             }
-            let Shape::Extrude { distance } = original.shape else {
+            let Shape::Extrude {
+                distance,
+                ref extent,
+                draft,
+            } = original.shape
+            else {
                 unreachable!("checked when the shell was made");
             };
+            if draft != 0.0 {
+                return Err(CommandError::new(
+                    ErrorCode::FeatureFailed,
+                    format!("feature \"{id}\": shells of drafted extrusions are not made yet"),
+                ));
+            }
             let s = self.sketch_state(sketch)?;
+            // The extrusion as it was made: where it starts, how far it goes.
+            let (start, distance) = self.extrude_extent(id, s.plane, distance, extent)?;
             let inner = mogambo_modeling::offset_sketch(&s.sketch, *thickness).map_err(|e| {
                 CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
             })?;
@@ -1045,8 +1189,8 @@ impl Engine {
                     format!("feature \"{id}\": the walls are thicker than the extrusion is long"),
                 ));
             }
-            let along = s.plane.z() * distance.signum();
-            let frame = Frame3::new(s.plane.origin() + along * from, s.plane.z(), s.plane.x())
+            let along = start.z() * distance.signum();
+            let frame = Frame3::new(start.origin() + along * from, start.z(), start.x())
                 .expect("the sketch plane's own axes");
             let tool = extrude(id, sketch, &inner, frame, (to - from) * distance.signum())
                 .map_err(|e| extrude_error(id, e))?;

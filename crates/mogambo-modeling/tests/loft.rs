@@ -1,6 +1,7 @@
 //! Lofts, checked against closed forms, and the kernel's handling of the
 //! NURBS faces they make: meshing, mass, STEP and booleans.
 
+use mogambo_geometry::Surface;
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar::PI};
 use mogambo_modeling::{
     BooleanOp, MeshOptions, boolean, extrude, loft, mass_properties, tessellate,
@@ -80,6 +81,79 @@ fn a_cone_frustum_from_two_circles() {
         1e-9,
     );
     meshed(&b);
+}
+
+/// The kinds of the body's side faces, by the first letters of their names.
+fn side_kinds(b: &Body) -> Vec<&'static str> {
+    b.face_ids()
+        .map(|f| b.face(f))
+        .filter(|f| !matches!(b.surface(f.surface()), Surface::Plane(_)))
+        .map(|f| match b.surface(f.surface()) {
+            Surface::Cone(_) => "cone",
+            Surface::Cylinder(_) => "cylinder",
+            Surface::Nurbs(_) => "nurbs",
+            _ => "other",
+        })
+        .collect()
+}
+
+#[test]
+fn coaxial_circles_loft_to_cones_and_cylinders() {
+    // Narrowing and widening cones, and a cylinder: one face each, exact,
+    // and cut like any other, here by a slab from z = 4 to 6.
+    let slab = extrude(
+        "slab",
+        "s",
+        &square(30.0),
+        Frame3::new(Point3::new(0.0, 0.0, 4.0), Vec3::Z, Vec3::X).unwrap(),
+        2.0,
+    )
+    .unwrap();
+    for (r0, r1) in [(10.0, 5.0), (5.0, 10.0), (8.0, 8.0)] {
+        let b = loft(
+            "c",
+            ("bottom", &disc(r0), at(0.0)),
+            ("top", &disc(r1), at(20.0)),
+        )
+        .unwrap();
+        let want = if r0 == r1 { "cylinder" } else { "cone" };
+        assert_eq!(side_kinds(&b), vec![want], "{r0} to {r1}");
+        assert!(b.face_named("c:side(bottom:c)").is_some());
+        let frustum = |h: f64, a: f64, b: f64| PI * h * (a * a + a * b + b * b) / 3.0;
+        close("volume", volume(&b), frustum(20.0, r0, r1), 1e-12);
+        meshed(&b);
+        let r = |z: f64| r0 + (r1 - r0) * z / 20.0;
+        let inside = boolean(&b, &slab, BooleanOp::Intersect).unwrap().unwrap();
+        close("slice", volume(&inside), frustum(2.0, r(4.0), r(6.0)), 1e-9);
+        meshed(&inside);
+    }
+    // Where a circle starts means nothing: a top turned a quarter is the
+    // same cone.
+    let turned = Frame3::new(Point3::new(0.0, 0.0, 20.0), Vec3::Z, Vec3::Y).unwrap();
+    let t = loft(
+        "t",
+        ("bottom", &disc(10.0), at(0.0)),
+        ("top", &disc(5.0), turned),
+    )
+    .unwrap();
+    assert_eq!(side_kinds(&t), vec!["cone"]);
+    // A top circle off the axis makes an oblique cone, which is ruled
+    // NURBS, in two halves.
+    let aside = Frame3::new(Point3::new(3.0, 0.0, 20.0), Vec3::Z, Vec3::X).unwrap();
+    let o = loft(
+        "o",
+        ("bottom", &disc(10.0), at(0.0)),
+        ("top", &disc(5.0), aside),
+    )
+    .unwrap();
+    assert_eq!(side_kinds(&o), vec!["nurbs", "nurbs"]);
+    close("oblique", volume(&o), frustum_volume(20.0, 10.0, 5.0), 1e-9);
+    meshed(&o);
+}
+
+/// A frustum's volume, which shearing it along its axis does not change.
+fn frustum_volume(h: f64, a: f64, b: f64) -> f64 {
+    PI * h * (a * a + a * b + b * b) / 3.0
 }
 
 #[test]

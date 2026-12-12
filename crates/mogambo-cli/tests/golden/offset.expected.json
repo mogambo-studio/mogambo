@@ -1,0 +1,316 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "inlet"
+    },
+    {
+      "sketch": "inlet",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "o",
+          "free": 2
+        },
+        {
+          "id": "rim",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "sketch": "outlet"
+    },
+    {
+      "sketch": "outlet",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "o",
+          "free": 2
+        },
+        {
+          "id": "rim",
+          "free": 3
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "offset",
+      "faces": 4,
+      "edges": 6,
+      "vertices": 4
+    },
+    {
+      "volume": 21991.148574953222,
+      "area": 4593.830476304834,
+      "centroid": [
+        3.142857142879542,
+        0.0,
+        11.785714285758424
+      ],
+      "inertia": [
+        [
+          2930096.2353853025,
+          -0.0,
+          -391801.48379463516
+        ],
+        [
+          -0.0,
+          3034576.6310720216,
+          -1.1641532182693481e-10
+        ],
+        [
+          -391801.48379463516,
+          -1.1641532182693481e-10,
+          3026161.7380031985
+        ]
+      ]
+    },
+    {
+      "sketch": "flange"
+    },
+    {
+      "sketch": "flange",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "b",
+          "free": 2
+        },
+        {
+          "id": "back",
+          "free": 4
+        },
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "d",
+          "free": 2
+        },
+        {
+          "id": "front",
+          "free": 4
+        },
+        {
+          "id": "left",
+          "free": 4
+        },
+        {
+          "id": "right",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "offset",
+      "faces": 9,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "sketch": "hole"
+    },
+    {
+      "sketch": "hole",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "bore",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "offset",
+      "faces": 10,
+      "edges": 21,
+      "vertices": 14
+    },
+    {
+      "volume": 32709.053114705555,
+      "area": 10690.926184586375,
+      "centroid": [
+        1.814337640567814,
+        6.413482970805937e-10,
+        8.179532148994973
+      ],
+      "inertia": [
+        [
+          8309921.062102442,
+          1.0147715060025687e-5,
+          -618201.6950928587
+        ],
+        [
+          1.0147715060025687e-5,
+          8496546.892483674,
+          6.669887571387968e-5
+        ],
+        [
+          -618201.6950928587,
+          6.669887571387968e-5,
+          12832307.649331745
+        ]
+      ]
+    },
+    {
+      "file": "offset.step",
+      "bytes": 85868,
+      "checksum": "113df35e740256d2"
+    },
+    {
+      "file": "offset.stl",
+      "triangles": 20276,
+      "bytes": 1013884,
+      "checksum": "07c2069eb17a59fc"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "flange": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "a": [
+            -30.0,
+            -30.0
+          ],
+          "b": [
+            30.0,
+            -30.0
+          ],
+          "c": [
+            30.0,
+            30.0
+          ],
+          "d": [
+            -30.0,
+            30.0
+          ]
+        },
+        "constraints": 0
+      },
+      "hole": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            4.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "bore": 4.0
+        },
+        "constraints": 0
+      },
+      "inlet": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "rim": 20.0
+        },
+        "constraints": 0
+      },
+      "outlet": {
+        "origin": [
+          8.0,
+          0.0,
+          30.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "rim": 10.0
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "offset": {
+        "faces": 10,
+        "edges": 21,
+        "vertices": 14
+      }
+    }
+  }
+}

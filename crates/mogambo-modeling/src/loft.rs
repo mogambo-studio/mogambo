@@ -161,14 +161,78 @@ impl Piece {
     }
 }
 
+/// The analytic surface a side between `bottom` and `top` lies on, when
+/// they are arcs of one turn about a common axis, started at the same
+/// angle: a cylinder if their radii are equal, otherwise a cone opening
+/// towards the larger. `None` for any other pair, whose side is NURBS.
+fn analytic_side(
+    tol: &mogambo_math::Tolerance,
+    bottom: &Piece,
+    top: &Piece,
+    x_axis: Vec3,
+) -> Result<Option<Surface>, LoftError> {
+    let (
+        Piece::Arc {
+            c: cb,
+            axis: ab,
+            r: rb,
+            a: sb,
+            sweep: wb,
+        },
+        Piece::Arc {
+            c: ct,
+            axis: at,
+            r: rt,
+            a: st,
+            sweep: wt,
+        },
+    ) = (*bottom, *top)
+    else {
+        return Ok(None);
+    };
+    let res = tol.resolution();
+    let rise = ct - cb;
+    let h = rise.dot(ab);
+    let same_axis = ab.dot(at) >= 1.0 - mogambo_math::Tolerance::ANGULAR
+        && h > res
+        && (rise - ab * h).norm() <= res;
+    // The same sweep from the same angle, so each ruling joins points at
+    // equal angles and lies on the surface.
+    let (db, dt) = ((sb - cb) * (1.0 / rb), (st - ct) * (1.0 / rt));
+    let aligned = (db - dt).norm() * rb.max(rt) <= res && (wb - wt).abs() * rb.max(rt) <= res;
+    if !(same_axis && aligned) {
+        return Ok(None);
+    }
+    let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
+    if (rt - rb).abs() <= res {
+        let frame = Frame3::new(cb, ab, x_axis).ok_or(LoftError::Flat)?;
+        return Surface::cylinder(tol, frame, rb).map(Some).map_err(bad);
+    }
+    // Placed at the narrower end, with its axis towards the wider.
+    let (origin, axis, r) = if rb < rt { (cb, ab, rb) } else { (ct, -ab, rt) };
+    let half = scalar::atan2((rt - rb).abs(), h);
+    let frame = Frame3::new(origin, axis, x_axis).ok_or(LoftError::Flat)?;
+    match Surface::cone(tol, frame, r, half) {
+        Ok(s) => Ok(Some(s)),
+        // Too nearly a cylinder or a disc for a cone: leave it to NURBS.
+        Err(mogambo_geometry::GeometryError::ConeAngleOutOfRange(_)) => Ok(None),
+        Err(e) => Err(bad(e)),
+    }
+}
+
 /// `v` turned about unit `axis` by `angle` radians (Rodrigues).
 fn rotate(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
     let (s, c) = scalar::sin_cos(angle);
     v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
 }
 
-/// A sketch's one loop in model space, and the sketch curve of each piece.
-fn loop_of(sketch: &Sketch, plane: Frame3) -> Result<(Vec<Piece>, Vec<String>), LoftError> {
+/// A sketch's one loop in model space, the sketch curve of each piece,
+/// and the circle's id when the loop is one whole circle.
+#[allow(clippy::type_complexity)]
+fn loop_of(
+    sketch: &Sketch,
+    plane: Frame3,
+) -> Result<(Vec<Piece>, Vec<String>, Option<String>), LoftError> {
     let ps = profiles(sketch).map_err(|e| LoftError::Profile(e.to_string()))?;
     let [p] = &ps[..] else {
         return Err(LoftError::Profile(String::from(
@@ -183,6 +247,10 @@ fn loop_of(sketch: &Sketch, plane: Frame3) -> Result<(Vec<Piece>, Vec<String>), 
     let at = |q: [f64; 2]| plane.to_world(q[0], q[1], 0.0);
     let mut out = Vec::new();
     let mut ids = Vec::new();
+    let whole = match &p.outer.segments[..] {
+        [Segment::Circle { id, .. }] => Some(id.clone()),
+        _ => None,
+    };
     for s in &p.outer.segments {
         match s {
             Segment::Line { id, from, to, .. } => {
@@ -240,7 +308,7 @@ fn loop_of(sketch: &Sketch, plane: Frame3) -> Result<(Vec<Piece>, Vec<String>), 
             }
         }
     }
-    Ok((out, ids))
+    Ok((out, ids, whole))
 }
 
 /// The loop's turning about `n`: positive if anticlockwise.
@@ -272,12 +340,12 @@ pub fn loft(
     to: (&str, &Sketch, Frame3),
 ) -> Result<Body, LoftError> {
     let tol = *from.1.tolerance();
-    let (mut bottom, ids) = loop_of(from.1, from.2)?;
-    let (mut top, _) = loop_of(to.1, to.2)?;
+    let (mut bottom, ids, whole_bottom) = loop_of(from.1, from.2)?;
+    let (mut top, _, whole_top) = loop_of(to.1, to.2)?;
     if bottom.len() != top.len() {
         return Err(LoftError::Mismatch(bottom.len(), top.len()));
     }
-    let n = bottom.len();
+    let mut n = bottom.len();
     let centre = |l: &[Piece]| {
         let s = l.iter().fold(Vec3::ZERO, |s, p| s + p.start().to_vec());
         s * (1.0 / l.len() as f64)
@@ -296,11 +364,40 @@ pub fn loft(
     let flipped_bottom = turning(&bottom, up) < 0.0;
     orient(&mut bottom);
     orient(&mut top);
-    let ids: Vec<String> = if flipped_bottom {
+    let mut ids: Vec<String> = if flipped_bottom {
         ids.into_iter().rev().collect()
     } else {
         ids
     };
+    // Two whole circles about one axis: one side face, a cylinder or a
+    // cone, closed along a seam as an extruded circle is. Where a circle
+    // starts means nothing, so the top starts where the bottom does.
+    if let (Some(id), Some(_)) = (&whole_bottom, &whole_top)
+        && let (Piece::Arc { c, axis, r, a, .. }, Piece::Arc { c: ct, r: rt, .. }) =
+            (bottom[0], top[0])
+    {
+        let start = (a - c) * (1.0 / r);
+        let wb = Piece::Arc {
+            c,
+            axis,
+            r,
+            a,
+            sweep: TAU,
+        };
+        let wt = Piece::Arc {
+            c: ct,
+            axis,
+            r: rt,
+            a: ct + start * rt,
+            sweep: TAU,
+        };
+        if analytic_side(&tol, &wb, &wt, start)?.is_some() {
+            bottom = vec![wb];
+            top = vec![wt];
+            ids = vec![id.clone()];
+            n = 1;
+        }
+    }
     // Start the top where it lies nearest the bottom, corner for corner.
     let shift = (0..n)
         .min_by(|&a, &b| {
@@ -390,6 +487,26 @@ pub fn loft(
     // and from bottom to top in v, so u × v points out.
     let mut faces = Vec::with_capacity(n + 2);
     for k in 0..n {
+        let x_axis = match bottom[k] {
+            Piece::Arc { c, a, .. } => a - c,
+            Piece::Line { a, b: end } => end - a,
+        };
+        if let Some(surface) = analytic_side(&tol, &bottom[k], &top[k], x_axis)? {
+            let sid = b.add_surface(surface);
+            let face = b.add_face(sid, Sense::Same, sides[k]);
+            let next = (k + 1) % n;
+            b.add_loop(
+                face,
+                &[
+                    (eb[k], Sense::Same),
+                    (er[next], Sense::Same),
+                    (et[k], Sense::Reversed),
+                    (er[k], Sense::Reversed),
+                ],
+            );
+            faces.push(face);
+            continue;
+        }
         let spans = bottom[k].spans().max(top[k].spans());
         let (pb, wb) = bottom[k].quadratic(spans);
         let (pt, wt) = top[k].quadratic(spans);

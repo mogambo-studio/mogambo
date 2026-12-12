@@ -221,8 +221,9 @@ tori.
 A loft makes a solid between two profiles in different planes. Each is one
 loop of lines and arcs with as many curves as the other (a circle counts as
 two half circles), and matching curves are joined by exact ruled surfaces,
-starting from the corners that lie nearest each other. Two circles about
-one axis make one cylinder or cone, like an extruded circle. Its caps are
+starting from the corners that lie nearest each other. Flat sides are
+planes, and two circles about one axis make one cylinder or cone, like an
+extruded circle. Its caps are
 `start(<loft>)` and `end(<loft>)`, and `side(<loft>, <curve>)` is the face
 from a curve of the first profile.
 

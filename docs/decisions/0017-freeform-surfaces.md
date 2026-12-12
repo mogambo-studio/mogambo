@@ -158,8 +158,8 @@ surfaces, rational or not. Lofts join two profiles of lines and arcs with
 ruled surfaces, quadratic along the profile and linear across, written as
 spans of at most a quarter turn; circles are two half arcs, so no face
 meets itself at a seam. Sides that lie on a simpler surface are made as
-that surface: arcs about one axis, started at the same angle, give a
-cylinder or a cone, and two whole circles about one axis give one side
+that surface: two lines with their ends in one plane give a plane, arcs
+about one axis, started at the same angle, a cylinder or a cone, and two whole circles about one axis give one side
 face closed along a seam, as an extruded circle does. Only what remains,
 such as a circle to one off its axis, is ruled NURBS.
 

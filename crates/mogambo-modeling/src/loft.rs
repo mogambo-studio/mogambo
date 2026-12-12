@@ -161,16 +161,31 @@ impl Piece {
     }
 }
 
-/// The analytic surface a side between `bottom` and `top` lies on, when
-/// they are arcs of one turn about a common axis, started at the same
-/// angle: a cylinder if their radii are equal, otherwise a cone opening
-/// towards the larger. `None` for any other pair, whose side is NURBS.
+/// The analytic surface a side between `bottom` and `top` lies on: a plane
+/// when they are lines with their four ends in one plane; when they are
+/// arcs of one turn about a common axis, started at the same angle, a
+/// cylinder if their radii are equal, otherwise a cone opening towards the
+/// larger. `None` for any other pair, whose side is NURBS.
 fn analytic_side(
     tol: &mogambo_math::Tolerance,
     bottom: &Piece,
     top: &Piece,
     x_axis: Vec3,
 ) -> Result<Option<Surface>, LoftError> {
+    if let (Piece::Line { a, b }, Piece::Line { a: c, b: d }) = (*bottom, *top) {
+        // Along the profile, then up: the normal points out, as the
+        // ruled surface's would.
+        let Some(normal) = (b - a).cross(c - a).normalized() else {
+            return Ok(None);
+        };
+        let res = tol.resolution();
+        if (d - a).dot(normal).abs() > res {
+            return Ok(None);
+        }
+        let frame = Frame3::new(a, normal, b - a).ok_or(LoftError::Flat)?;
+        let plane = Surface::plane(tol, frame).map_err(|e| LoftError::Invalid(e.to_string()))?;
+        return Ok(Some(plane));
+    }
     let (
         Piece::Arc {
             c: cb,

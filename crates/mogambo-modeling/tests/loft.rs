@@ -2,7 +2,7 @@
 //! NURBS faces they make: meshing, mass, STEP and booleans.
 
 use mogambo_geometry::Surface;
-use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar::PI};
+use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar, scalar::PI};
 use mogambo_modeling::{
     BooleanOp, MeshOptions, boolean, extrude, loft, mass_properties, tessellate,
 };
@@ -169,8 +169,10 @@ fn a_square_frustum_and_a_twist() {
         "volume",
         volume(&b),
         10.0 / 3.0 * (a1 + a2 + f64::sqrt(a1 * a2)),
-        1e-9,
+        1e-12,
     );
+    // Flat sides are planes, not NURBS.
+    assert!(side_kinds(&b).is_empty());
     meshed(&b);
     // A square to a square turned a little: ruled, warped faces.
     let turned = Frame3::new(
@@ -190,12 +192,30 @@ fn a_square_frustum_and_a_twist() {
 
 #[test]
 fn nurbs_faces_go_through_booleans() {
-    let b = loft(
-        "pyramid",
-        ("bottom", &square(10.0), at(0.0)),
-        ("top", &square(5.0), at(10.0)),
+    // A square to the same square turned: ruled, warped NURBS faces.
+    let turn = scalar::atan2(0.3, 1.0);
+    let turned = Frame3::new(
+        Point3::new(0.0, 0.0, 10.0),
+        Vec3::Z,
+        Vec3::new(1.0, 0.3, 0.0),
     )
     .unwrap();
+    let b = loft(
+        "twist",
+        ("bottom", &square(10.0), at(0.0)),
+        ("top", &square(10.0), turned),
+    )
+    .unwrap();
+    assert_eq!(side_kinds(&b), vec!["nurbs"; 4]);
+    // Each section blends the square with its turned copy, which gives a
+    // square scaled by |1 − t + t·e^{iθ}|: area 400 (1 − 2t(1 − t)(1 − cos θ)).
+    let c = 1.0 - scalar::cos(turn);
+    let integral = |z: f64| {
+        let t = z / 10.0;
+        // ∫ 400 (1 − 2c (t − t²)) dz with dz = 10 dt.
+        4000.0 * (t - 2.0 * c * (t * t / 2.0 - t * t * t / 3.0))
+    };
+    close("volume", volume(&b), integral(10.0), 1e-9);
     // A slab across the middle: plane against ruled NURBS faces.
     let cut = extrude(
         "slab",
@@ -213,21 +233,11 @@ fn nurbs_faces_go_through_booleans() {
         volume(&b),
         1e-7,
     );
-    // The slice between z = 4 and 6 of the frustum: side 20 − z.
-    let slice: f64 = 2.0 * (4.0f64..6.0).step_by_volume();
-    close("slice", volume(&inside), slice, 1e-6);
+    close(
+        "slice",
+        volume(&inside),
+        integral(6.0) - integral(4.0),
+        1e-6,
+    );
     meshed(&inside);
-}
-
-trait Slice {
-    fn step_by_volume(self) -> f64;
-}
-
-impl Slice for core::ops::Range<f64> {
-    /// The integral of the square frustum's area (20 − z)² over the range,
-    /// halved since the caller doubles it.
-    fn step_by_volume(self) -> f64 {
-        let f = |z: f64| -(20.0 - z) * (20.0 - z) * (20.0 - z) / 3.0;
-        (f(self.end) - f(self.start)) / 2.0
-    }
 }

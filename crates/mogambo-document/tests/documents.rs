@@ -569,3 +569,46 @@ expect volume(box) = {}
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn a_revolved_cup_shelled_open_at_the_top() {
+    // A rectangle 20 wide and 30 high beside the y axis, turned about it:
+    // a solid cylinder. Shelled 2 thick and opened at its top, it is a cup
+    // of volume π·20²·30 − π·18²·28.
+    let pi = core::f64::consts::PI;
+    let text = format!(
+        "{HEAD}sketch section on xy {{
+  point a at (0, 0)
+  point b at (20, 0)
+  point c at (20, 30)
+  point d at (0, 30)
+  line bottom from a to b
+  line wall from b to c
+  line top from c to d
+  line axis from d to a
+}}
+
+revolve cup {{
+  sketch = section
+  axis = y
+}}
+
+shell hollow {{
+  feature = cup
+  thickness = 2
+  open = top
+}}
+
+expect volume(cup) = {}
+",
+        pi * (400.0 * 30.0 - 324.0 * 28.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // The curve on the axis makes no face to open.
+    let e = build(&text.replace("open = top", "open = axis"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("axis"), "{}", e.message);
+}

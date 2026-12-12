@@ -124,6 +124,13 @@ fn meet(a: Moved, b: Moved, near: P2) -> Option<P2> {
 
 /// The sketch of every profile in `sketch` moved inward by `d`.
 pub fn offset_sketch(sketch: &Sketch, d: f64) -> Result<Sketch, String> {
+    offset_sketch_each(sketch, &|_| d)
+}
+
+/// The sketch of every profile in `sketch` with each curve moved inward by
+/// `d` of the curve's name: zero leaves it in place, a negative distance
+/// moves it outward.
+pub fn offset_sketch_each(sketch: &Sketch, d: &dyn Fn(&str) -> f64) -> Result<Sketch, String> {
     let tol = *sketch.tolerance();
     let mut out = Sketch::new(tol);
     let profiles = profiles(sketch).map_err(|e| e.to_string())?;
@@ -137,7 +144,71 @@ pub fn offset_sketch(sketch: &Sketch, d: f64) -> Result<Sketch, String> {
     Ok(out)
 }
 
-fn offset_loop(out: &mut Sketch, lp: &ProfileLoop, d: f64, n: usize) -> Result<(), String> {
+/// The profile of a revolution's hollow: each curve moved inward by
+/// `thickness`, except lines on the axis `origin` + t·`direction`, which
+/// make no face and stay, and the curve `open`, whose face is to be removed
+/// and which moves outward past it.
+pub fn shell_revolved_profile(
+    sketch: &Sketch,
+    origin: [f64; 2],
+    direction: [f64; 2],
+    thickness: f64,
+    open: Option<&str>,
+) -> Result<Sketch, String> {
+    let tol = sketch.tolerance().resolution();
+    let dl = len(direction);
+    if dl == 0.0 {
+        return Err(String::from("the axis has no direction"));
+    }
+    let off_axis = |p: P2| {
+        let v = sub(p, origin);
+        (v[0] * direction[1] - v[1] * direction[0]).abs() / dl
+    };
+    let profiles = profiles(sketch).map_err(|e| e.to_string())?;
+    let mut on_axis = std::collections::BTreeSet::new();
+    let mut known = std::collections::BTreeSet::new();
+    for profile in &profiles {
+        for lp in core::iter::once(&profile.outer).chain(&profile.holes) {
+            for s in &lp.segments {
+                match s {
+                    Segment::Line { id, from, to, .. } => {
+                        known.insert(id.clone());
+                        if off_axis(*from) <= tol && off_axis(*to) <= tol {
+                            on_axis.insert(id.clone());
+                        }
+                    }
+                    Segment::Arc { id, .. } | Segment::Circle { id, .. } => {
+                        known.insert(id.clone());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(o) = open {
+        if !known.contains(o) {
+            return Err(format!("the profile has no curve {o} to open"));
+        }
+        if on_axis.contains(o) {
+            return Err(format!("{o} lies on the axis, so it makes no face to open"));
+        }
+    }
+    offset_sketch_each(sketch, &|id| {
+        if on_axis.contains(id) {
+            0.0
+        } else if Some(id) == open {
+            -thickness
+        } else {
+            thickness
+        }
+    })
+}
+
+fn offset_loop(
+    out: &mut Sketch,
+    lp: &ProfileLoop,
+    d: &dyn Fn(&str) -> f64,
+    n: usize,
+) -> Result<(), String> {
     let fail = |e: mogambo_sketch::SketchError| e.to_string();
     if let [
         Segment::Circle {
@@ -148,6 +219,7 @@ fn offset_loop(out: &mut Sketch, lp: &ProfileLoop, d: f64, n: usize) -> Result<(
         },
     ] = &lp.segments[..]
     {
+        let d = d(id);
         let r = if *ccw { radius - d } else { radius + d };
         if r <= 0.0 {
             return Err(String::from("the wall is thicker than a circle's radius"));
@@ -160,7 +232,14 @@ fn offset_loop(out: &mut Sketch, lp: &ProfileLoop, d: f64, n: usize) -> Result<(
     let moves: Vec<(Moved, P2, P2)> = lp
         .segments
         .iter()
-        .map(|s| moved(s, d))
+        .map(|s| {
+            let id = match s {
+                Segment::Line { id, .. } | Segment::Arc { id, .. } | Segment::Circle { id, .. } => {
+                    id
+                }
+            };
+            moved(s, d(id))
+        })
         .collect::<Result<_, _>>()?;
     let k = moves.len();
     // The joint before each segment: where it meets the one before.

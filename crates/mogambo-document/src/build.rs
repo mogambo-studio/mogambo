@@ -889,10 +889,15 @@ impl Builder {
                 .ok_or_else(|| invalid(pos, "`shell` needs `thickness = ...`"))?;
             let open = match args.get("open") {
                 None => String::from("end"),
-                Some((Expr::Name(n), _)) if matches!(n.as_str(), "end" | "start" | "none") => {
-                    n.clone()
+                // end, start or none for an extrusion; for a revolution, the
+                // profile curve whose face goes, or none.
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => {
+                    return Err(invalid(
+                        *p,
+                        "`open` is end, start or none, or a revolved profile's curve",
+                    ));
                 }
-                Some((_, p)) => return Err(invalid(*p, "`open` is end, start or none")),
             };
             let command = Command::FeatureShell {
                 id: f.id.clone(),

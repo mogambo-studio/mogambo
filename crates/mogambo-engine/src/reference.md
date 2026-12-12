@@ -107,7 +107,11 @@ loft.
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the
 `open` cap (`end`, `start` or `none`) removed; the profile is offset inward
-exactly, and inner walls are named after the outer ones.
+exactly, and inner walls are named after the outer ones. The body of a
+whole revolution is hollowed the same way, its profile moved inward except
+where it lies on the axis; `open` then names the profile curve whose face
+is removed, or is `none`. A shell closed all round leaves a void, which
+solids cannot hold yet.
 
 `{"op": "feature.mirror", "id": "m", "feature": "boss", "origin": [0, 0, 0], "normal": [1, 0, 0]}`
 repeats an earlier join, cut or intersect feature reflected in a plane,

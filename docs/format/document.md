@@ -160,9 +160,12 @@ loft <name> {
 }
 
 shell <name> {
-  feature = <extrusion>                        # one that made a body
+  feature = <extrusion>                        # one that made a body, or
+                                               # a whole revolution
   thickness = <length>
-  open = end | start | none                    # optional, end by default
+  open = end | start | none                    # optional, end by default;
+                                               # for a revolution, a profile
+                                               # curve's name, or none
 }
 
 mirror <name> {
@@ -233,7 +236,9 @@ from a curve of the first profile.
 A shell hollows the body an extrusion made, leaving walls of the given
 thickness and one cap open, or none. Its profile is offset inward exactly,
 so each inner wall is the same kind of surface as the outer one and is
-named after it.
+named after it. A whole revolution is hollowed the same way: its profile
+moves inward, except where it lies on the axis, and the face of the curve
+named by `open` is removed, as the top of a cup is.
 
 A mirror repeats a feature reflected in a plane, its profile mirrored so
 every surface keeps its kind; it follows the feature when that changes.

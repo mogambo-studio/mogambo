@@ -153,16 +153,24 @@ impl Engine {
                             self.state.features.iter().map(|f| f.id.as_str()),
                         )
                     })?;
-                if !matches!(original.shape, Shape::Extrude { .. })
-                    || original.operation != Operation::New
-                {
+                let whole_turn = |a: f64| (a.abs() - 360.0).abs() <= 1e-9;
+                let shellable = match original.shape {
+                    Shape::Extrude { .. } => true,
+                    Shape::Revolve { angle, .. } => whole_turn(angle),
+                    _ => false,
+                };
+                if !shellable || original.operation != Operation::New {
                     return Err(CommandError::new(
                         ErrorCode::InvalidValue,
-                        format!("\"{feature}\" is not an extrusion that makes a body"),
+                        format!(
+                            "\"{feature}\" is not an extrusion or a whole revolution that makes a body"
+                        ),
                     )
-                    .with_hint("shell the extrusion that made the body"));
+                    .with_hint("shell the extrusion or revolution that made the body"));
                 }
-                if !matches!(open.as_str(), "end" | "start" | "none") {
+                if matches!(original.shape, Shape::Extrude { .. })
+                    && !matches!(open.as_str(), "end" | "start" | "none")
+                {
                     return Err(CommandError::new(
                         ErrorCode::InvalidValue,
                         "`open` is end, start or none",
@@ -959,6 +967,25 @@ impl Engine {
                 .find(|f| &f.id == source)
                 .cloned()
                 .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            if let Shape::Revolve {
+                origin, direction, ..
+            } = original.shape
+            {
+                // A whole revolution: the hollow is the profile moved in by
+                // the thickness, turned the same way; `open` names the
+                // profile curve whose face goes, or is none.
+                let s = self.sketch_state(sketch)?;
+                let open_curve = (open != "none").then_some(open.as_str());
+                let inner = mogambo_modeling::shell_revolved_profile(
+                    &s.sketch, origin, direction, *thickness, open_curve,
+                )
+                .map_err(|e| {
+                    CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+                })?;
+                let tool = revolve(id, sketch, &inner, s.plane, origin, direction, 360.0)
+                    .map_err(|e| revolve_error(id, e))?;
+                return self.combine(id, Operation::Cut, body.as_deref(), tool);
+            }
             let Shape::Extrude { distance } = original.shape else {
                 unreachable!("checked when the shell was made");
             };

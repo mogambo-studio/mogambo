@@ -22,7 +22,7 @@ pub use extrude::{ExtrudeError, extrude};
 pub use loft::{LoftError, loft, loft_through};
 pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};
-pub use offset::offset_sketch;
+pub use offset::{offset_sketch, offset_sketch_each, shell_revolved_profile};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};
 pub use revolve::{RevolveError, revolve};
 pub use sweep::{PathSegment, SweepError, sweep};

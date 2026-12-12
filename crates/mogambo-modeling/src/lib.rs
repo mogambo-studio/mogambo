@@ -14,6 +14,7 @@ mod mesh;
 mod offset;
 mod profile;
 mod revolve;
+mod shell;
 mod sweep;
 
 pub use blend::{Blend, BlendError, blend};
@@ -25,4 +26,5 @@ pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_p
 pub use offset::{offset_sketch, offset_sketch_each, shell_revolved_profile};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};
 pub use revolve::{RevolveError, revolve};
+pub use shell::revolved_shell_tool;
 pub use sweep::{PathSegment, SweepError, sweep};

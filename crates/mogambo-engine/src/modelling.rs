@@ -153,17 +153,15 @@ impl Engine {
                             self.state.features.iter().map(|f| f.id.as_str()),
                         )
                     })?;
-                let whole_turn = |a: f64| (a.abs() - 360.0).abs() <= 1e-9;
-                let shellable = match original.shape {
-                    Shape::Extrude { .. } => true,
-                    Shape::Revolve { angle, .. } => whole_turn(angle),
-                    _ => false,
-                };
+                let shellable = matches!(
+                    original.shape,
+                    Shape::Extrude { .. } | Shape::Revolve { .. }
+                );
                 if !shellable || original.operation != Operation::New {
                     return Err(CommandError::new(
                         ErrorCode::InvalidValue,
                         format!(
-                            "\"{feature}\" is not an extrusion or a whole revolution that makes a body"
+                            "\"{feature}\" is not an extrusion or a revolution that makes a body"
                         ),
                     )
                     .with_hint("shell the extrusion or revolution that made the body"));
@@ -981,6 +979,31 @@ impl Engine {
                 .find(|f| &f.id == source)
                 .cloned()
                 .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            if let Shape::Revolve {
+                origin,
+                direction,
+                angle,
+            } = original.shape
+                && (angle.abs() - 360.0).abs() > 1e-9
+            {
+                // Less than a whole turn: walls at the caps too, unless
+                // `open` is the start or end cap, or a profile curve.
+                let s = self.sketch_state(sketch)?;
+                let (caps, curve) = match open.as_str() {
+                    "start" => ((true, false), None),
+                    "end" => ((false, true), None),
+                    "none" => ((false, false), None),
+                    other => ((false, false), Some(other)),
+                };
+                let tool = mogambo_modeling::revolved_shell_tool(
+                    id, sketch, &s.sketch, s.plane, origin, direction, angle, *thickness, curve,
+                    caps,
+                )
+                .map_err(|e| {
+                    CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+                })?;
+                return self.combine(id, Operation::Cut, body.as_deref(), tool);
+            }
             if let Shape::Revolve {
                 origin, direction, ..
             } = original.shape

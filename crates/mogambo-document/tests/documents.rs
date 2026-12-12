@@ -665,3 +665,41 @@ expect volume(duct) = 2000 within 0.001
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn a_quarter_cup_shelled_with_walls_at_its_caps() {
+    // The cup's section turned a quarter turn: shelled 2 thick and open at
+    // its top, it keeps walls 2 thick at both caps. Its volume, from the
+    // closed form in the modelling tests, is 3000π less 28 times the area of
+    // the quarter disc of radius 18 at 2 or more from both caps.
+    let text = format!(
+        "{HEAD}sketch section on xy {{
+  point a at (0, 0)
+  point b at (20, 0)
+  point c at (20, 30)
+  point d at (0, 30)
+  line bottom from a to b
+  line wall from b to c
+  line top from c to d
+  line axis from d to a
+}}
+
+revolve cup {{
+  sketch = section
+  axis = y
+  angle = 90 deg
+}}
+
+shell hollow {{
+  feature = cup
+  thickness = 2
+  open = top
+}}
+
+expect volume(cup) = 4199.4899584488585 within 0.000001
+"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

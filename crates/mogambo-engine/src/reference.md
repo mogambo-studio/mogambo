@@ -114,7 +114,9 @@ hollows the body an extrusion made, leaving walls `thickness` thick and the
 exactly, and inner walls are named after the outer ones. The body of a
 whole revolution is hollowed the same way, its profile moved inward except
 where it lies on the axis; `open` then names the profile curve whose face
-is removed, or is `none`. A shell closed all round leaves a void inside
+is removed, or is `none`; a revolution of less than a whole turn keeps
+walls at its caps as well, measured square to them, unless `open` is
+`start` or `end`. A shell closed all round leaves a void inside
 the solid, which STEP writes as `BREP_WITH_VOIDS`.
 
 `{"op": "feature.mirror", "id": "m", "feature": "boss", "origin": [0, 0, 0], "normal": [1, 0, 0]}`

@@ -1,0 +1,23 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "base", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "base",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [0, 0]},
+       {"kind": "point", "id": "b", "at": [30, 0]},
+       {"kind": "point", "id": "c", "at": [30, 20]},
+       {"kind": "point", "id": "d", "at": [0, 20]},
+       {"kind": "line", "id": "front", "from": "a", "to": "b"},
+       {"kind": "line", "id": "right", "from": "b", "to": "c"},
+       {"kind": "line", "id": "back", "from": "c", "to": "d"},
+       {"kind": "line", "id": "left", "from": "d", "to": "a"}
+     ]},
+    {"op": "feature.extrude", "id": "box", "sketch": "base", "distance": 10},
+    {"op": "feature.shell", "id": "hollow", "feature": "box", "thickness": 2, "open": "none"},
+    {"op": "measure.mass", "body": "box"},
+    {"op": "export.step", "bodies": ["box"], "file": "hollow.step"},
+    {"op": "export.stl", "bodies": ["box"], "file": "hollow.stl"}
+  ]
+}

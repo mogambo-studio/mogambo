@@ -606,6 +606,14 @@ expect volume(cup) = {}
     let r = build(&text);
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
+    // Closed all round, the hollow is a cylinder 18 by 26 inside, a void.
+    let closed = text.replace("open = top", "open = none").replace(
+        &format!("{}", pi * (400.0 * 30.0 - 324.0 * 28.0)),
+        &format!("{}", pi * (400.0 * 30.0 - 324.0 * 26.0)),
+    );
+    let r = build(&closed);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
     // The curve on the axis makes no face to open.
     let e = build(&text.replace("open = top", "open = axis"))
         .error

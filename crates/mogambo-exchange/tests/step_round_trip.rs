@@ -184,3 +184,43 @@ fn unreadable_files_say_why() {
     let e = from_step(&spline, "x", &tol).unwrap_err();
     assert!(e.0.contains("too few parameters"), "{e}");
 }
+
+#[test]
+fn a_solid_with_a_void_reads_back() {
+    // A 20 cube with a 10 cube hollowed out of its middle: one solid of two
+    // shells, the inner facing into the void.
+    let cube = |half: f64, z: f64, id: &str| {
+        let mut sk = Sketch::new(Tolerance::default());
+        for (n, x, y) in [
+            ("a", -half, -half),
+            ("b", half, -half),
+            ("c", half, half),
+            ("d", -half, half),
+        ] {
+            sk.add_point(n, x, y).unwrap();
+        }
+        for (n, p, q) in [
+            ("ab", "a", "b"),
+            ("bc", "b", "c"),
+            ("cd", "c", "d"),
+            ("da", "d", "a"),
+        ] {
+            sk.add_line(n, p, q).unwrap();
+        }
+        let frame = Frame3::new(Point3::new(0.0, 0.0, z), Vec3::Z, Vec3::X).unwrap();
+        extrude(id, "s", &sk, frame, 2.0 * half).unwrap()
+    };
+    let outer = cube(10.0, -10.0, "outer");
+    let inner = cube(5.0, -5.0, "inner");
+    let hollow = boolean(&outer, &inner, BooleanOp::Subtract)
+        .unwrap()
+        .unwrap();
+    let lumps: Vec<_> = hollow.lump_ids().collect();
+    assert_eq!(lumps.len(), 1);
+    assert_eq!(hollow.lump(lumps[0]).shells().len(), 2);
+    let v = mass_properties(&hollow).unwrap().volume;
+    assert!((v - 7000.0).abs() <= 1e-9 * 7000.0, "{v}");
+    let text = String::from_utf8(to_step("part", &[("part", &hollow)], 1.0).unwrap()).unwrap();
+    assert!(text.contains("BREP_WITH_VOIDS"), "{text}");
+    round_trip(&hollow);
+}

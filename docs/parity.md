@@ -30,7 +30,7 @@ limits), **planned**.
 | Sketch on a face, reference planes, axes and points | 2 | planned |
 | Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |
-| Shell, draft, rib, thicken | 2 | partial: shells of extrusions and whole revolutions, exact, open at a face; a shell closed all round needs solids with voids, and shells of bodies changed by later features are next |
+| Shell, draft, rib, thicken | 2 | partial: shells of extrusions and whole revolutions, exact, open at a face or closed all round, leaving a void; solids hold voids and STEP reads and writes them; shells of partial revolutions and of bodies changed by later features are next |
 | Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |
 | Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, ruled lofts between two profiles of lines and arcs, and smooth lofts through any number of profiles, with one or two guide curves controlling position and scale |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |

@@ -244,7 +244,8 @@ thickness and one cap open, or none. Its profile is offset inward exactly,
 so each inner wall is the same kind of surface as the outer one and is
 named after it. A whole revolution is hollowed the same way: its profile
 moves inward, except where it lies on the axis, and the face of the curve
-named by `open` is removed, as the top of a cup is.
+named by `open` is removed, as the top of a cup is. With `open = none` the
+hollow is closed all round: a void inside the solid.
 
 A mirror repeats a feature reflected in a plane, its profile mirrored so
 every surface keeps its kind; it follows the feature when that changes.

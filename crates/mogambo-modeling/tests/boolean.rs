@@ -150,13 +150,31 @@ fn disjoint_bodies() {
 }
 
 #[test]
-fn a_hollow_is_refused() {
+fn a_hollow_is_a_void_in_the_solid() {
     let a = cuboid("a", [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let b = cuboid("b", [4.0, 4.0, 4.0], [6.0, 6.0, 6.0]);
-    assert_eq!(
-        boolean(&a, &b, BooleanOp::Subtract).unwrap_err(),
-        BooleanError::Voids
-    );
+    let hollow = boolean(&a, &b, BooleanOp::Subtract).unwrap().unwrap();
+    let lumps: Vec<_> = hollow.lump_ids().collect();
+    assert_eq!(lumps.len(), 1);
+    assert_eq!(hollow.lump(lumps[0]).shells().len(), 2);
+    let v = mass_properties(&hollow).unwrap().volume;
+    assert!((v - 992.0).abs() < 1e-9, "{v}");
+    // Filling the void again leaves one shell.
+    let full = boolean(&hollow, &b, BooleanOp::Union).unwrap().unwrap();
+    let lumps: Vec<_> = full.lump_ids().collect();
+    assert_eq!(full.lump(lumps[0]).shells().len(), 1);
+    // Two solids, each with a void of its own, keep their voids apart.
+    let c = cuboid("c", [20.0, 0.0, 0.0], [30.0, 10.0, 10.0]);
+    let d = cuboid("d", [24.0, 4.0, 4.0], [26.0, 6.0, 6.0]);
+    let two = boolean(
+        &hollow,
+        &boolean(&c, &d, BooleanOp::Subtract).unwrap().unwrap(),
+        BooleanOp::Union,
+    )
+    .unwrap()
+    .unwrap();
+    let shells: Vec<usize> = two.lump_ids().map(|l| two.lump(l).shells().len()).collect();
+    assert_eq!(shells, vec![2, 2]);
 }
 
 /// `vol(A ∪ B) = vol(A) + vol(B) − vol(A ∩ B)` and `vol(A − B) = vol(A) −

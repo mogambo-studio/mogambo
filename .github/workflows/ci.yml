@@ -269,12 +269,13 @@ jobs:
           target/release/mogambo run crates/mogambo-cli/tests/golden/tee.json --output out/tee.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/nozzle.json --output out/nozzle.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/offset.json --output out/offset.json --files out
+          target/release/mogambo run crates/mogambo-cli/tests/golden/hollow.json --output out/hollow.json --files out
       - name: Read them back with another kernel
         run: |
           # A test oracle, not part of Mogambo: pinned exactly (record 0015).
           python3 -m venv oracle
           oracle/bin/python -m pip install -q cadquery-ocp==7.9.3.1.1
-          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee nozzle:nozzle offset:offset; do
+          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee nozzle:nozzle offset:offset hollow:hollow; do
             oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
           done
       - name: Read another kernel's STEP files

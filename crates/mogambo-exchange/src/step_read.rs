@@ -667,7 +667,16 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
     let mut counter = 0usize;
 
     for shell in &shells {
-        let s = r.expect(shell, &["CLOSED_SHELL", "ORIENTED_CLOSED_SHELL"])?;
+        // An oriented shell is a closed shell used as it is, or turned
+        // inside out, as a void's is.
+        let (closed, turned) = match r.get(shell)? {
+            ("ORIENTED_CLOSED_SHELL", a) => {
+                let a = Reader::at_least(a, 4, "ORIENTED_CLOSED_SHELL")?;
+                (a[2].clone(), !flag(&a[3]))
+            }
+            _ => (shell.clone(), false),
+        };
+        let s = r.expect(&closed, &["CLOSED_SHELL"])?;
         let mut faces = Vec::new();
         for face in refs(&s[1]) {
             let f = r.expect(face, &["ADVANCED_FACE"])?;
@@ -675,7 +684,7 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
             let sid = b.add_surface(surface);
             counter += 1;
             let name = name_for(&mut b, &f[0], &mut used, feature, &format!("face{counter}"))?;
-            let sense = if flag(&f[3]) {
+            let sense = if flag(&f[3]) != turned {
                 Sense::Same
             } else {
                 Sense::Reversed
@@ -683,7 +692,7 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
             let fid = b.add_face(sid, sense, name);
             for bound in refs(&f[1]) {
                 let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
-                let forward = flag(&bd[2]);
+                let forward = flag(&bd[2]) != turned;
                 let (lk, la) = r.get(&bd[1])?;
                 if lk == "VERTEX_LOOP" {
                     continue;

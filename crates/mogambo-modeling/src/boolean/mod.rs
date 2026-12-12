@@ -1266,24 +1266,65 @@ impl Work {
             sets.join(u[0].0, u[1].0);
         }
         let shells = sets.groups();
-        for members in &shells {
-            let fs: Vec<_> = members.iter().map(|&k| fids[k]).collect();
-            let shell = b.add_shell(&fs);
-            b.add_lump(&[shell]);
-        }
-        let body = b.finish().map_err(BooleanError::Invalid)?;
+        // A shell enclosing positive volume bounds a solid; one enclosing
+        // negative volume bounds a void, which belongs to the solid around
+        // it. Each void goes to the one outer shell whose box holds it;
+        // where several could, the boolean refuses rather than guess.
+        let mut sorted: Vec<(Vec<usize>, f64, BBox)> = Vec::with_capacity(shells.len());
         if shells.len() > 1 {
-            // A shell enclosing negative volume is a hollow inside another
-            // shell, which needs a lump of several shells.
-            for lump in body.lump_ids() {
-                for &shell in body.lump(lump).shells() {
-                    if shell_volume(&body, body.shell(shell).faces()) < 0.0 {
-                        return Err(BooleanError::Voids);
+            // Each shell as a solid of its own, to measure.
+            let mut probe = b.clone();
+            for members in &shells {
+                let fs: Vec<_> = members.iter().map(|&k| fids[k]).collect();
+                let shell = probe.add_shell(&fs);
+                probe.add_lump(&[shell]);
+            }
+            let probe = probe.finish().map_err(BooleanError::Invalid)?;
+            for members in &shells {
+                let fs: Vec<_> = members.iter().map(|&k| fids[k]).collect();
+                let volume = shell_volume(&probe, &fs);
+                let mut bb = BBox::empty();
+                for &k in members {
+                    for &(e, _) in faces[k].loops.iter().flatten() {
+                        let edge = &edges[e];
+                        for m in 0..=8 {
+                            let t = edge.t0 + (edge.t1 - edge.t0) * f64::from(m) / 8.0;
+                            bb.add(edge.curve.point(t), 0.0);
+                        }
                     }
                 }
+                sorted.push((members.clone(), volume, bb));
+            }
+        } else {
+            for members in &shells {
+                sorted.push((members.clone(), 1.0, BBox::empty()));
             }
         }
-        Ok(body)
+        let outers: Vec<usize> = (0..sorted.len()).filter(|&i| sorted[i].1 > 0.0).collect();
+        let mut voids_of: Vec<Vec<usize>> = vec![Vec::new(); sorted.len()];
+        for v in (0..sorted.len()).filter(|&i| sorted[i].1 <= 0.0) {
+            let holds = |o: usize| {
+                let (a, b) = (&sorted[o].2, &sorted[v].2);
+                (0..3).all(|k| a.lo[k] <= b.lo[k] && b.hi[k] <= a.hi[k])
+            };
+            let around: Vec<usize> = outers.iter().copied().filter(|&o| holds(o)).collect();
+            match around[..] {
+                [o] => voids_of[o].push(v),
+                _ => return Err(BooleanError::Voids),
+            }
+        }
+        for &o in &outers {
+            let shell_of = |i: usize, b: &mut BodyBuilder| {
+                let fs: Vec<_> = sorted[i].0.iter().map(|&k| fids[k]).collect();
+                b.add_shell(&fs)
+            };
+            let mut lump = vec![shell_of(o, &mut b)];
+            for &v in &voids_of[o] {
+                lump.push(shell_of(v, &mut b));
+            }
+            b.add_lump(&lump);
+        }
+        b.finish().map_err(BooleanError::Invalid)
     }
 
     /// Every edge must be used twice, once each way.

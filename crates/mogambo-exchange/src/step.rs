@@ -24,19 +24,12 @@ use mogambo_topology::{Body, BodyKind, EdgeId, FaceId, LoopId, Sense, VertexId};
 pub enum StepError {
     /// Only solids are written. Carries the body's name.
     NotSolid(String),
-    /// A solid with internal voids, which is not written yet. Carries the
-    /// body's name.
-    Voids(String),
 }
 
 impl fmt::Display for StepError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotSolid(b) => write!(f, "body {b} is not a solid"),
-            Self::Voids(b) => write!(
-                f,
-                "body {b} has internal voids, which STEP export does not handle yet"
-            ),
         }
     }
 }
@@ -61,11 +54,23 @@ pub fn to_step(
         }
         for lump in body.lump_ids() {
             let shells = body.lump(lump).shells();
-            if shells.len() != 1 {
-                return Err(StepError::Voids(name.to_owned()));
+            let shell = w.shell(body, body.shell(shells[0]).faces(), false);
+            if shells.len() == 1 {
+                solids.push(w.add(format!("MANIFOLD_SOLID_BREP({},{shell})", text(name))));
+                continue;
             }
-            let shell = w.shell(body, body.shell(shells[0]).faces());
-            solids.push(w.add(format!("MANIFOLD_SOLID_BREP({},{shell})", text(name))));
+            // Each void as a closed shell facing away from the void, used
+            // reversed, so its faces face out of the material (ISO 10303-42).
+            let mut voids = Vec::with_capacity(shells.len() - 1);
+            for &v in &shells[1..] {
+                let closed = w.shell(body, body.shell(v).faces(), true);
+                voids.push(w.add(format!("ORIENTED_CLOSED_SHELL('',*,{closed},.F.)")));
+            }
+            solids.push(w.add(format!(
+                "BREP_WITH_VOIDS({},{shell},({}))",
+                text(name),
+                voids.join(",")
+            )));
         }
     }
 
@@ -322,7 +327,9 @@ impl Writer {
         self.add(format!("EDGE_CURVE({name},{start},{end},{curve},.T.)"))
     }
 
-    fn shell(&mut self, body: &Body, faces: &[FaceId]) -> String {
+    /// A closed shell of `faces`, each turned to face the other way if
+    /// `reversed`.
+    fn shell(&mut self, body: &Body, faces: &[FaceId], reversed: bool) -> String {
         let mut vertices: BTreeMap<VertexId, String> = BTreeMap::new();
         let mut edges: BTreeMap<EdgeId, String> = BTreeMap::new();
         let mut written = Vec::with_capacity(faces.len());
@@ -353,11 +360,12 @@ impl Writer {
                 } else {
                     "FACE_BOUND"
                 };
-                bounds.push(self.add(format!("{kind}('',{lp},.T.)")));
+                let along = flag(!reversed);
+                bounds.push(self.add(format!("{kind}('',{lp},{along})")));
             }
             let surface = self.surface(body.surface(face.surface()));
             let name = text(body.names().text(face.name()));
-            let same = flag(face.sense() == Sense::Same);
+            let same = flag((face.sense() == Sense::Same) != reversed);
             written.push(self.add(format!(
                 "ADVANCED_FACE({name},({}),{surface},{same})",
                 bounds.join(",")

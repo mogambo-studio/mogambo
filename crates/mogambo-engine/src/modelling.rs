@@ -211,11 +211,17 @@ impl Engine {
                 id,
                 sketch,
                 to,
+                through,
                 operation,
                 body,
             } => {
-                self.sketch_state(to)?;
-                let shape = Shape::Loft { to: to.clone() };
+                for s in through.iter().chain([to]) {
+                    self.sketch_state(s)?;
+                }
+                let shape = Shape::Loft {
+                    to: to.clone(),
+                    through: through.clone(),
+                };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
             Command::ImportStep { id, text } => {
@@ -886,15 +892,20 @@ impl Engine {
                     CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
                 })
             }
-            Shape::Loft { to } => {
-                let t = self.sketch_state(to)?;
-                mogambo_modeling::loft(id, (sketch, &s.sketch, s.plane), (to, &t.sketch, t.plane))
-                    .map_err(|e| {
-                        CommandError::new(
-                            ErrorCode::FeatureFailed,
-                            format!("feature \"{id}\": {e}"),
-                        )
-                    })
+            Shape::Loft { to, through } => {
+                let mut states = Vec::with_capacity(through.len() + 1);
+                for name in through.iter().chain([to]) {
+                    states.push((name, self.sketch_state(name)?));
+                }
+                let mut sections = vec![(sketch, &s.sketch, s.plane)];
+                sections.extend(
+                    states
+                        .iter()
+                        .map(|(name, t)| (name.as_str(), &t.sketch, t.plane)),
+                );
+                mogambo_modeling::loft_through(id, &sections).map_err(|e| {
+                    CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+                })
             }
             Shape::Pattern { .. }
             | Shape::Blend { .. }

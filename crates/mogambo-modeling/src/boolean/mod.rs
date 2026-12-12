@@ -447,6 +447,13 @@ impl Work {
                 if let Some((c, r)) = bulge {
                     b.add(c, r + margin);
                 }
+                // So can freeform surfaces, as a barrel lofted through a
+                // wider middle does; each lies within its control points.
+                if let Surface::Nurbs(n) = &f.surface {
+                    for &q in n.points() {
+                        b.add(q, margin);
+                    }
+                }
                 b
             })
             .collect();

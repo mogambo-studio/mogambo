@@ -4,7 +4,7 @@
 use mogambo_geometry::Surface;
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar, scalar::PI};
 use mogambo_modeling::{
-    BooleanOp, MeshOptions, boolean, extrude, loft, mass_properties, tessellate,
+    BooleanOp, MeshOptions, boolean, extrude, loft, loft_through, mass_properties, tessellate,
 };
 use mogambo_sketch::Sketch;
 use mogambo_topology::Body;
@@ -240,4 +240,60 @@ fn nurbs_faces_go_through_booleans() {
         1e-6,
     );
     meshed(&inside);
+}
+
+#[test]
+fn a_barrel_through_three_circles() {
+    // Radii 10, 15 and 10 at heights 0, 10 and 20. Interpolated in
+    // homogeneous coordinates, every section is a circle, its radius the
+    // parabola 10 + 20v(1 − v) at height 20v: the volume is
+    // 20π ∫ (10 + 20v − 20v²)² dv = 3600π.
+    let (a, b, c) = (disc(10.0), disc(15.0), disc(10.0));
+    let barrel = loft_through(
+        "barrel",
+        &[("a", &a, at(0.0)), ("b", &b, at(10.0)), ("c", &c, at(20.0))],
+    )
+    .unwrap();
+    assert_eq!(side_kinds(&barrel), vec!["nurbs", "nurbs"]);
+    close("volume", volume(&barrel), 3600.0 * PI, 1e-9);
+    meshed(&barrel);
+    // The middle section is where the barrel is widest: a slab there cuts
+    // it like any other solid.
+    let slab = extrude(
+        "slab",
+        "s",
+        &square(30.0),
+        Frame3::new(Point3::new(0.0, 0.0, 9.0), Vec3::Z, Vec3::X).unwrap(),
+        2.0,
+    )
+    .unwrap();
+    let inside = boolean(&barrel, &slab, BooleanOp::Intersect)
+        .unwrap()
+        .unwrap();
+    // ∫ π r² dz from z = 9 to 11, with v = z / 20.
+    let f = |v: f64| {
+        let (a, b, c) = (10.0, 20.0, -20.0);
+        a * a * v
+            + a * b * v * v
+            + (b * b + 2.0 * a * c) * v * v * v / 3.0
+            + b * c * v * v * v * v / 2.0
+            + c * c * v * v * v * v * v / 5.0
+    };
+    close(
+        "slice",
+        volume(&inside),
+        20.0 * PI * (f(0.55) - f(0.45)),
+        1e-6,
+    );
+    meshed(&inside);
+    // Sections must match curve for curve.
+    let err = loft_through(
+        "bad",
+        &[
+            ("a", &a, at(0.0)),
+            ("s", &square(5.0), at(10.0)),
+            ("c", &c, at(20.0)),
+        ],
+    );
+    assert!(err.is_err());
 }

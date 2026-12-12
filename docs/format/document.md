@@ -152,7 +152,9 @@ sweep <name> {
 
 loft <name> {
   sketch = <sketch>                            # the first profile
-  to = <sketch>                                # the second, in another plane
+  through = <sketch>                           # optional: profiles between,
+                                               # or all(<sketch>, ...) for several
+  to = <sketch>                                # the last, in another plane
   operation = ...                              # as for extrude
   body = <body>
 }
@@ -223,7 +225,8 @@ loop of lines and arcs with as many curves as the other (a circle counts as
 two half circles), and matching curves are joined by exact ruled surfaces,
 starting from the corners that lie nearest each other. Flat sides are
 planes, and two circles about one axis make one cylinder or cone, like an
-extruded circle. Its caps are
+extruded circle. Through profiles between, given by `through`, the sides
+are smooth surfaces that pass through every profile in order. Its caps are
 `start(<loft>)` and `end(<loft>)`, and `side(<loft>, <curve>)` is the face
 from a curve of the first profile.
 

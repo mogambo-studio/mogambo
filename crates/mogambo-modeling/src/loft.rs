@@ -12,7 +12,7 @@
 
 use core::fmt;
 
-use mogambo_geometry::{Curve, NurbsSurface, Surface, TAU, arc_weight};
+use mogambo_geometry::{Curve, NurbsCurve, NurbsSurface, Surface, TAU, arc_weight};
 use mogambo_math::{Frame3, Point3, Vec3, scalar};
 use mogambo_sketch::Sketch;
 use mogambo_topology::{Body, BodyBuilder, BodyKind, EdgeId, NameId, Sense, VertexId};
@@ -235,6 +235,172 @@ fn analytic_side(
     }
 }
 
+/// The knots of a quadratic along a profile piece in `spans` equal spans,
+/// each knot inside doubled, so the spans join without smoothing.
+fn profile_knots(spans: usize) -> Vec<f64> {
+    let mut knots = vec![0.0; 3];
+    for s in 1..spans {
+        let x = s as f64 / spans as f64;
+        knots.extend([x, x]);
+    }
+    knots.extend([1.0; 3]);
+    knots
+}
+
+/// The B-spline basis functions of `degree` on `knots` at `t`, the first
+/// `count` of them (Cox and de Boor).
+fn basis_row(knots: &[f64], degree: usize, count: usize, t: f64) -> Vec<f64> {
+    let m = knots.len();
+    let mut b: Vec<f64> = (0..m - 1)
+        .map(|i| f64::from(u8::from(knots[i] <= t && t < knots[i + 1])))
+        .collect();
+    if t >= knots[m - 1]
+        && let Some(i) = (0..m - 1).rev().find(|&i| knots[i] < knots[i + 1])
+    {
+        b[i] = 1.0;
+    }
+    for d in 1..=degree {
+        for i in 0..m - 1 - d {
+            let left = if knots[i + d] > knots[i] {
+                (t - knots[i]) / (knots[i + d] - knots[i]) * b[i]
+            } else {
+                0.0
+            };
+            let right = if knots[i + d + 1] > knots[i + 1] {
+                (knots[i + d + 1] - t) / (knots[i + d + 1] - knots[i + 1]) * b[i + 1]
+            } else {
+                0.0
+            };
+            b[i] = left + right;
+        }
+    }
+    b.truncate(count);
+    b
+}
+
+/// Solves `a x = rhs` for four right-hand sides at once, by elimination
+/// with partial pivoting.
+fn solve4(mut a: Vec<Vec<f64>>, mut rhs: Vec<[f64; 4]>) -> Option<Vec<[f64; 4]>> {
+    let n = a.len();
+    for c in 0..n {
+        let p = (c..n).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
+        if a[p][c].abs() < 1e-14 {
+            return None;
+        }
+        a.swap(c, p);
+        rhs.swap(c, p);
+        for r in c + 1..n {
+            let f = a[r][c] / a[c][c];
+            for k in c..n {
+                a[r][k] -= f * a[c][k];
+            }
+            for k in 0..4 {
+                rhs[r][k] -= f * rhs[c][k];
+            }
+        }
+    }
+    let mut x = vec![[0.0; 4]; n];
+    for r in (0..n).rev() {
+        for k in 0..4 {
+            let mut v = rhs[r][k];
+            for j in r + 1..n {
+                v -= a[r][j] * x[j][k];
+            }
+            x[r][k] = v / a[r][r];
+        }
+    }
+    Some(x)
+}
+
+/// Each side through every loop, in order: a surface quadratic along the
+/// profile and of up to the third degree along the loft, interpolating the
+/// loops' control points in homogeneous coordinates at stations spaced by
+/// the distances between the loops' centres; and the curve its first edge
+/// along the loft follows, through the loops' corners.
+fn smooth_sides(
+    tol: &mogambo_math::Tolerance,
+    loops: &[&[Piece]],
+) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
+    let count = loops.len();
+    let degree = (count - 1).min(3);
+    let centre = |l: &[Piece]| {
+        let s = l.iter().fold(Vec3::ZERO, |s, p| s + p.start().to_vec());
+        s * (1.0 / l.len() as f64)
+    };
+    let mut stations = vec![0.0];
+    for w in loops.windows(2) {
+        let d = (centre(w[1]) - centre(w[0])).norm();
+        stations.push(stations[stations.len() - 1] + d);
+    }
+    let total = stations[count - 1];
+    if total <= tol.resolution() {
+        return Err(LoftError::Flat);
+    }
+    for v in &mut stations {
+        *v /= total;
+    }
+    // Knots by averaging the stations (Piegl and Tiller, 9.8).
+    let mut knots = vec![0.0; degree + 1];
+    for j in 1..count - degree {
+        knots.push(stations[j..j + degree].iter().sum::<f64>() / degree as f64);
+    }
+    knots.extend(vec![1.0; degree + 1]);
+    let matrix: Vec<Vec<f64>> = stations
+        .iter()
+        .map(|&v| basis_row(&knots, degree, count, v))
+        .collect();
+    let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
+    let mut out = Vec::with_capacity(loops[0].len());
+    for k in 0..loops[0].len() {
+        let spans = loops.iter().map(|l| l[k].spans()).max().unwrap_or(1);
+        let rows: Vec<(Vec<Point3>, Vec<f64>)> =
+            loops.iter().map(|l| l[k].quadratic(spans)).collect();
+        let along = rows[0].0.len();
+        let mut points = Vec::with_capacity(along * count);
+        let mut weights = Vec::with_capacity(along * count);
+        for i in 0..along {
+            let column: Vec<[f64; 4]> = rows
+                .iter()
+                .map(|(p, w)| [p[i].x * w[i], p[i].y * w[i], p[i].z * w[i], w[i]])
+                .collect();
+            let solved = solve4(matrix.clone(), column).ok_or_else(|| {
+                LoftError::Invalid(String::from("the sections cannot be interpolated"))
+            })?;
+            for h in solved {
+                if h[3].is_nan() || h[3] <= 0.0 {
+                    return Err(LoftError::Invalid(String::from(
+                        "the sections turn too differently to loft smoothly",
+                    )));
+                }
+                points.push(Point3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3]));
+                weights.push(h[3]);
+            }
+        }
+        let edge = NurbsCurve::new(
+            tol,
+            degree,
+            knots.clone(),
+            points[..count].to_vec(),
+            weights[..count].to_vec(),
+        )
+        .map_err(bad)?;
+        let surface = NurbsSurface::new(
+            tol,
+            2,
+            degree,
+            profile_knots(spans),
+            knots.clone(),
+            along,
+            count,
+            points,
+            weights,
+        )
+        .map_err(bad)?;
+        out.push((surface, Curve::Nurbs(std::sync::Arc::new(edge))));
+    }
+    Ok(out)
+}
+
 /// `v` turned about unit `axis` by `angle` radians (Rodrigues).
 fn rotate(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
     let (s, c) = scalar::sin_cos(angle);
@@ -354,11 +520,34 @@ pub fn loft(
     from: (&str, &Sketch, Frame3),
     to: (&str, &Sketch, Frame3),
 ) -> Result<Body, LoftError> {
+    loft_through(feature, &[from, to])
+}
+
+/// A solid lofted through `sections` in order, each one sketch's one loop:
+/// between two, ruled as [`loft`] makes them; through more, smooth faces
+/// that pass through every section, interpolated along the loft with
+/// B-splines of up to the third degree.
+pub fn loft_through(
+    feature: &str,
+    sections: &[(&str, &Sketch, Frame3)],
+) -> Result<Body, LoftError> {
+    let [from, .., to] = sections else {
+        return Err(LoftError::Profile(String::from(
+            "a loft needs two profiles or more",
+        )));
+    };
+    let (from, to) = (*from, *to);
     let tol = *from.1.tolerance();
     let (mut bottom, ids, whole_bottom) = loop_of(from.1, from.2)?;
     let (mut top, _, whole_top) = loop_of(to.1, to.2)?;
-    if bottom.len() != top.len() {
-        return Err(LoftError::Mismatch(bottom.len(), top.len()));
+    let mut middle = Vec::new();
+    for s in &sections[1..sections.len() - 1] {
+        middle.push(loop_of(s.1, s.2)?.0);
+    }
+    for l in middle.iter().chain([&top]) {
+        if l.len() != bottom.len() {
+            return Err(LoftError::Mismatch(bottom.len(), l.len()));
+        }
     }
     let mut n = bottom.len();
     let centre = |l: &[Piece]| {
@@ -379,6 +568,9 @@ pub fn loft(
     let flipped_bottom = turning(&bottom, up) < 0.0;
     orient(&mut bottom);
     orient(&mut top);
+    for l in &mut middle {
+        orient(l);
+    }
     let mut ids: Vec<String> = if flipped_bottom {
         ids.into_iter().rev().collect()
     } else {
@@ -388,6 +580,7 @@ pub fn loft(
     // cone, closed along a seam as an extruded circle is. Where a circle
     // starts means nothing, so the top starts where the bottom does.
     if let (Some(id), Some(_)) = (&whole_bottom, &whole_top)
+        && middle.is_empty()
         && let (Piece::Arc { c, axis, r, a, .. }, Piece::Arc { c: ct, r: rt, .. }) =
             (bottom[0], top[0])
     {
@@ -413,18 +606,42 @@ pub fn loft(
             n = 1;
         }
     }
-    // Start the top where it lies nearest the bottom, corner for corner.
-    let shift = (0..n)
-        .min_by(|&a, &b| {
-            let cost = |s: usize| {
-                (0..n)
-                    .map(|k| bottom[k].start().distance(top[(k + s) % n].start()))
-                    .sum::<f64>()
-            };
-            cost(a).total_cmp(&cost(b))
-        })
-        .unwrap_or(0);
-    top.rotate_left(shift);
+    // Start each section where it lies nearest the one before, corner for
+    // corner.
+    let align = |before: &[Piece], l: &mut Vec<Piece>| {
+        let shift = (0..n)
+            .min_by(|&a, &b| {
+                let cost = |s: usize| {
+                    (0..n)
+                        .map(|k| before[k].start().distance(l[(k + s) % n].start()))
+                        .sum::<f64>()
+                };
+                cost(a).total_cmp(&cost(b))
+            })
+            .unwrap_or(0);
+        l.rotate_left(shift);
+    };
+    for k in 0..middle.len() {
+        let before = if k == 0 {
+            bottom.clone()
+        } else {
+            middle[k - 1].clone()
+        };
+        align(&before, &mut middle[k]);
+    }
+    let last = middle.last().cloned().unwrap_or_else(|| bottom.clone());
+    align(&last, &mut top);
+    // Through more than two sections every side is smooth NURBS, and the
+    // sides meet along curves through the sections' corners.
+    let smooth = if middle.is_empty() {
+        None
+    } else {
+        let loops: Vec<&[Piece]> = std::iter::once(&bottom[..])
+            .chain(middle.iter().map(|l| &l[..]))
+            .chain(std::iter::once(&top[..]))
+            .collect();
+        Some(smooth_sides(&tol, &loops)?)
+    };
 
     let mut b = BodyBuilder::new(BodyKind::Solid, tol);
     let name_err = |e: mogambo_topology::NameError| LoftError::Invalid(e.to_string());
@@ -481,8 +698,14 @@ pub fn loft(
             out.push(b.add_edge(cid, [0.0, end], vs[k], vs[next], name));
         }
         let (a, c) = (bottom[k].start(), top[k].start());
-        let line = Curve::line(&tol, a, c - a).map_err(|e| LoftError::Invalid(e.to_string()))?;
-        let cid = b.add_curve(line);
+        let (ruling, end) = match &smooth {
+            Some(made) => (made[k].1.clone(), 1.0),
+            None => (
+                Curve::line(&tol, a, c - a).map_err(|e| LoftError::Invalid(e.to_string()))?,
+                a.distance(c),
+            ),
+        };
+        let cid = b.add_curve(ruling);
         let name = if n > 1 {
             b.names()
                 .edge(sides[(k + n - 1) % n], sides[k])
@@ -496,12 +719,28 @@ pub fn loft(
                 .generated(feature, "seam", &[source])
                 .map_err(name_err)?
         };
-        er.push(b.add_edge(cid, [0.0, a.distance(c)], vb[k], vt[k], name));
+        er.push(b.add_edge(cid, [0.0, end], vb[k], vt[k], name));
     }
     // Side faces: ruled between matched pieces, along the profile in u
     // and from bottom to top in v, so u × v points out.
     let mut faces = Vec::with_capacity(n + 2);
     for k in 0..n {
+        if let Some(made) = &smooth {
+            let sid = b.add_surface(Surface::nurbs(made[k].0.clone()));
+            let face = b.add_face(sid, Sense::Same, sides[k]);
+            let next = (k + 1) % n;
+            b.add_loop(
+                face,
+                &[
+                    (eb[k], Sense::Same),
+                    (er[next], Sense::Same),
+                    (et[k], Sense::Reversed),
+                    (er[k], Sense::Reversed),
+                ],
+            );
+            faces.push(face);
+            continue;
+        }
         let x_axis = match bottom[k] {
             Piece::Arc { c, a, .. } => a - c,
             Piece::Line { a, b: end } => end - a,

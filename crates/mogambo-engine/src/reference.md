@@ -98,7 +98,11 @@ makes a solid between the profile of one sketch and the profile of another
 in a different plane. Each profile is one loop of lines and arcs with as
 many curves as the other; the `k`-th curve of each, counted from where its
 loop starts, are joined by an exact ruled surface. A circle counts as two
-half circles. `operation` and `body` work as for extrusions.
+half circles. `operation` and `body` work as for extrusions. With
+`"through": ["waist", ...]`, the solid passes through the profiles of those
+sketches in order, each with as many curves again: its sides are smooth
+NURBS surfaces through every profile, of up to the third degree along the
+loft.
 
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the

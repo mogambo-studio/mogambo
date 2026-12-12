@@ -436,6 +436,43 @@ expect volume(nozzle) = {}
 }
 
 #[test]
+fn a_barrel_lofted_through_a_wider_middle() {
+    // Radii 10, 15 and 10 at heights 0, 10 and 20: every section is a
+    // circle of radius 10 + 20v(1 − v) at height 20v, so the volume is
+    // 3600π.
+    let pi = core::f64::consts::PI;
+    let ring = |name: &str, z: f64, r: f64| {
+        format!(
+            "sketch {name} on plane(origin: (0, 0, {z}), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius {r}\n}}\n\n"
+        )
+    };
+    let text = format!(
+        "{HEAD}{}{}{}{}loft barrel {{\n  sketch = bottom\n  through = middle\n  to = top\n}}\n\nexpect volume(barrel) = {}\n",
+        ring("bottom", 0.0, 10.0),
+        ring("middle", 10.0, 15.0),
+        ring("top", 20.0, 10.0),
+        "",
+        3600.0 * pi
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // Several sections in between are listed with all(...).
+    let two = text
+        .replace("through = middle", "through = all(middle, upper)")
+        .replace(
+            "loft barrel",
+            &format!("{}loft barrel", ring("upper", 15.0, 13.0)),
+        );
+    let r = build(&two);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let e = build(&text.replace("through = middle", "through = 3"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("through"), "{}", e.message);
+}
+
+#[test]
 fn shells_hollow_boxes_and_cups() {
     let pi = core::f64::consts::PI;
     let boxed = format!(

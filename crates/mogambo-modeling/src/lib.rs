@@ -19,7 +19,7 @@ mod sweep;
 pub use blend::{Blend, BlendError, blend};
 pub use boolean::{BooleanError, BooleanOp, boolean};
 pub use extrude::{ExtrudeError, extrude};
-pub use loft::{LoftError, loft};
+pub use loft::{LoftError, loft, loft_through};
 pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};
 pub use offset::offset_sketch;

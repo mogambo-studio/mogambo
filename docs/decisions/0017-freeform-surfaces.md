@@ -161,7 +161,12 @@ meets itself at a seam. Sides that lie on a simpler surface are made as
 that surface: two lines with their ends in one plane give a plane, arcs
 about one axis, started at the same angle, a cylinder or a cone, and two whole circles about one axis give one side
 face closed along a seam, as an extruded circle does. Only what remains,
-such as a circle to one off its axis, is ruled NURBS.
+such as a circle to one off its axis, is ruled NURBS. Lofts through more
+than two profiles interpolate each control point's homogeneous coordinates
+across the profiles with a B-spline of up to the third degree, at stations
+spaced by the distances between the profiles' centres, so their sides pass
+through every profile and circles stay circles at every height; guide
+curves come next.
 
 Booleans with NURBS faces take tenths of a second, since every distance
 asks for a projection. Projection searches the patches of knot spans

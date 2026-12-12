@@ -66,9 +66,10 @@ pub(crate) enum Shape {
     Sweep {
         path: String,
     },
-    /// A loft from the profile to the one in another sketch.
+    /// A loft from the profile through others to the one in `to`.
     Loft {
         to: String,
+        through: Vec<String>,
     },
     /// Another feature's tool, reflected in the plane through `origin`
     /// with unit `normal`.
@@ -96,7 +97,8 @@ impl Feature {
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
         self.sketch == sketch_id
             || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
-            || matches!(&self.shape, Shape::Loft { to } if to == sketch_id)
+            || matches!(&self.shape, Shape::Loft { to, through }
+                if to == sketch_id || through.iter().any(|t| t == sketch_id))
     }
 }
 

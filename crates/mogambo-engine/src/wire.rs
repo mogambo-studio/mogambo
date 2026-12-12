@@ -247,6 +247,7 @@ impl Command {
                 id: f.req("id", string)?,
                 sketch: f.req("sketch", string)?,
                 to: f.req("to", string)?,
+                through: f.opt("through", strings)?.unwrap_or_default(),
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },

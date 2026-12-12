@@ -161,8 +161,11 @@ pub enum Command {
         id: String,
         /// The sketch holding the first profile.
         sketch: String,
-        /// The sketch holding the second profile.
+        /// The sketch holding the last profile.
         to: String,
+        /// Sketches holding profiles in between, in order: with any, the
+        /// sides are smooth and pass through every profile.
+        through: Vec<String>,
         /// What to do with the lofted solid. Defaults to `new`.
         operation: Operation,
         /// The body to join to, cut from or intersect with.

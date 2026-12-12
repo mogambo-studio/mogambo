@@ -847,7 +847,7 @@ impl Builder {
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
             "sweep" => &["sketch", "path", "operation", "body"],
-            "loft" => &["sketch", "to", "operation", "body"],
+            "loft" => &["sketch", "through", "to", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
@@ -983,10 +983,29 @@ impl Builder {
                 Some((_, p)) => return Err(invalid(*p, "`to` must be a sketch's name")),
                 None => return Err(invalid(pos, "`loft` needs `to = ...`")),
             };
+            // One sketch's name, or several as all(a, b, ...).
+            let through = match args.get("through") {
+                None => Vec::new(),
+                Some((Expr::Name(n), _)) => vec![n.clone()],
+                Some((Expr::Call { name, args }, p)) if name == "all" && !args.is_empty() => args
+                    .iter()
+                    .map(|a| match a {
+                        Expr::Name(n) => Ok(n.clone()),
+                        _ => Err(invalid(*p, "`through` lists sketches' names")),
+                    })
+                    .collect::<R<Vec<String>>>()?,
+                Some((_, p)) => {
+                    return Err(invalid(
+                        *p,
+                        "`through` is a sketch's name, or all(<sketch>, ...) for several",
+                    ));
+                }
+            };
             Command::FeatureLoft {
                 id: f.id.clone(),
                 sketch,
                 to,
+                through,
                 operation,
                 body,
             }

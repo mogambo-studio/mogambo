@@ -32,7 +32,7 @@ limits), **planned**.
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |
 | Shell, draft, rib, thicken | 2 | partial: shells of extrusions, exact, with an open end or closed |
 | Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |
-| Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, and ruled lofts between two profiles of lines and arcs, all exact; no guide curves or lofts through more than two profiles |
+| Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, ruled lofts between two profiles of lines and arcs, and smooth lofts through any number of profiles; no guide curves yet |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies |
 | Configurations and design tables | 5 | planned |
 | Direct editing: move, offset and delete faces, for native and imported solids | 2 | planned |

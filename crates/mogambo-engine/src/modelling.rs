@@ -503,6 +503,33 @@ impl Engine {
 
     fn plane(&self, spec: &PlaneSpec) -> Result<Frame3, CommandError> {
         let frame = match spec {
+            PlaneSpec::Face(name) => {
+                let (body, f) = self
+                    .state
+                    .bodies
+                    .values()
+                    .find_map(|b| b.face_named(name).map(|f| (b, f)))
+                    .ok_or_else(|| {
+                        CommandError::new(
+                            ErrorCode::UnknownEntity,
+                            format!("no face is called {name}"),
+                        )
+                    })?;
+                let face = body.face(f);
+                let mogambo_geometry::Surface::Plane(p) = body.surface(face.surface()) else {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("{name} is not flat, so it cannot hold a sketch"),
+                    ));
+                };
+                let frame = p.frame();
+                // Facing out of the body, whichever way its surface faces.
+                if face.sense() == mogambo_topology::Sense::Same {
+                    *frame
+                } else {
+                    Frame3::new(frame.origin(), -frame.z(), frame.x()).expect("a frame's own axes")
+                }
+            }
             PlaneSpec::Named(NamedPlane::Xy) => Frame3::WORLD,
             PlaneSpec::Named(NamedPlane::Yz) => Frame3::new(Point3::ORIGIN, Vec3::X, Vec3::Y)
                 .expect("coordinate axes are perpendicular"),

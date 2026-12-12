@@ -118,6 +118,9 @@ pub struct Sketch {
 pub enum Plane {
     /// `xy`, `yz` or `zx`.
     Named(String),
+    /// A flat face of a body: `end(<feature>)`, `start(<feature>)` or
+    /// `side(<feature>, <curve>)`.
+    Face(Expr),
     /// `plane(origin: (x, y, z), normal: (x, y, z), x: (x, y, z))`
     Frame {
         /// A point on the plane.
@@ -647,8 +650,11 @@ impl Parser {
                 normal: Box::new(normal),
                 x: Box::new(x),
             }
+        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side"))
+        {
+            Plane::Face(self.expr()?)
         } else {
-            Plane::Named(self.ident("a plane: xy, yz, zx or plane(...)")?)
+            Plane::Named(self.ident("a plane: xy, yz, zx, plane(...) or a flat face")?)
         };
         self.punct('{')?;
         let note = self.end_line()?;

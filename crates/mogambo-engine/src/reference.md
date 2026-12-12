@@ -21,8 +21,10 @@ a `hint`, and sometimes `involved`: the identifiers concerned.
 `{"op": "sketch.create", "id": "s", "plane": P}` where `P` is `"xy"` (the
 default; normal +Z), `"yz"` (normal +X, sketch x along +Y), `"zx"` (normal
 +Y, sketch x along +Z, sketch y along +X), or
-`{"origin": [x, y, z], "normal": [x, y, z], "x_axis": [x, y, z]}`. A
-custom plane's sketch y axis is `normal × x_axis`.
+`{"origin": [x, y, z], "normal": [x, y, z], "x_axis": [x, y, z]}`, or a
+flat face's name such as `"plate:cap.end"`. A custom plane's sketch y axis
+is `normal × x_axis`; a face's plane faces out of the body and keeps the
+face's surface's origin and x axis.
 
 `{"op": "sketch.add", "sketch": "s", "entities": [...], "constraints": [...]}`
 adds geometry and constraints, then solves. Entities:

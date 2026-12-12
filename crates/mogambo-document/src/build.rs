@@ -586,6 +586,7 @@ impl Builder {
                     ));
                 }
             }),
+            Plane::Face(e) => PlaneSpec::Face(self.face_ref(e, pos)?),
             Plane::Frame { origin, normal, x } => {
                 let three = |b: &Self, v: &[Expr; 3], length: bool| -> R<[f64; 3]> {
                     let mut out = [0.0; 3];

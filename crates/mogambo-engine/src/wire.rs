@@ -424,6 +424,10 @@ fn transform(v: &Value, _: &str) -> Result<TransformSpec, String> {
 }
 
 fn plane(v: &Value, at: &str) -> Result<PlaneSpec, String> {
+    if let Some(face) = v.as_str().and_then(|s| s.contains(':').then_some(s)) {
+        // A face's name, such as "plate:cap.end".
+        return Ok(PlaneSpec::Face(face.to_owned()));
+    }
     if v.as_str().is_some() {
         let named = word(
             v,

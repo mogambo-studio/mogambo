@@ -806,3 +806,44 @@ sketch spots on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {
         17685.84073464102,
     );
 }
+
+#[test]
+fn sketches_on_faces() {
+    // A plate 60 by 30 by 10; its top face holds a boss's sketch, in the
+    // plate's own coordinates, and then the points of two holes.
+    let plate = "sketch base on xy {
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 30)
+  point d at (0, 30)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}
+
+extrude plate {
+  sketch = base
+  distance = 10
+}
+
+";
+    let boss = format!(
+        "{HEAD}{plate}sketch top on end(plate) {{\n  point o at (30, 15)\n  circle rim centre o radius 5\n}}\n\nextrude boss {{\n  sketch = top\n  distance = 5\n  operation = join\n  body = plate\n}}\n\nexpect volume(plate) = 18392.699081698724 within 0.000001\n"
+    );
+    let r = build(&boss);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let holes = format!(
+        "{HEAD}{plate}sketch spots on end(plate) {{\n  point p1 at (12, 15)\n  point p2 at (48, 15)\n}}\n\nhole h {{\n  sketch = spots\n  body = plate\n  size = M6\n}}\n\nexpect volume(plate) = 17315.761120048144 within 0.000001\n"
+    );
+    let r = build(&holes);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // The document writes the face back as it was given.
+    let written = mogambo_document::format(&holes).unwrap();
+    assert!(
+        written.contains("sketch spots on end(plate) {"),
+        "{written}"
+    );
+}

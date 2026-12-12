@@ -85,6 +85,7 @@ fn write_item(out: &mut String, item: &Item) {
 fn sketch(out: &mut String, s: &Sketch, note: &Option<String>) {
     let plane = match &s.plane {
         Plane::Named(n) => n.clone(),
+        Plane::Face(e) => expr(e),
         Plane::Frame { origin, normal, x } => format!(
             "plane(origin: {}, normal: {}, x: {})",
             tuple(origin),

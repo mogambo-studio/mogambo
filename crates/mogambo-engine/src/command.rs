@@ -478,6 +478,9 @@ pub enum NamedAxis {
 pub enum PlaneSpec {
     /// One of the three coordinate planes.
     Named(NamedPlane),
+    /// The plane of the flat face of this name, facing out of the body:
+    /// its origin and X axis are the face's surface's.
+    Face(String),
     /// A plane through `origin` with the given `normal`. The sketch's X
     /// axis points along `x_axis`, made perpendicular to the normal.
     Frame {

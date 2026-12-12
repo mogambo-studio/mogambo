@@ -98,9 +98,13 @@ sketch <name> on <plane> {
 }
 ```
 
-The plane is `xy`, `yz`, `zx`, or
+The plane is `xy`, `yz`, `zx`,
 `plane(origin: (x, y, z), normal: (x, y, z), x: (x, y, z))`, whose sketch
-X axis points along `x`. Entities:
+X axis points along `x`, or a flat face: `end(<feature>)`,
+`start(<feature>)` or `side(<feature>, <curve>)`. A face's sketch faces out
+of the body and keeps the face's own origin and X axis, so a sketch on the
+end of an extrusion has the coordinates of the profile beneath it.
+Entities:
 
 ```
 point <name> at (<x>, <y>)

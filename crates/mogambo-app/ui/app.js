@@ -52,6 +52,35 @@ window.addEventListener("keydown", (e) => {
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 const source = /** @type {HTMLTextAreaElement} */ ($("source"));
+
+/**
+ * Replaces the source with what a tool made, as an edit that Undo takes
+ * back: through the editing commands, which keep the text area's undo
+ * history, where assigning its value would clear it. Focus goes back to
+ * where it was, so the sketcher's keys still reach the sketcher.
+ * @param {string} text
+ */
+function replaceSource(text) {
+  if (source.value === text) return;
+  const active = document.activeElement;
+  const [start, end] = [source.selectionStart, source.selectionEnd];
+  const scroll = source.scrollTop;
+  source.focus();
+  source.select();
+  if (!document.execCommand("insertText", false, text)) {
+    source.value = text;
+  }
+  // The caller builds at once; the edit's own input event need not.
+  clearTimeout(buildTimer);
+  if (active === source) {
+    source.setSelectionRange(Math.min(start, text.length), Math.min(end, text.length));
+  } else {
+    source.setSelectionRange(0, 0);
+    source.blur();
+    if (active instanceof HTMLElement && active !== document.body) active.focus();
+  }
+  source.scrollTop = scroll;
+}
 const buildState = $("build-state");
 const errorBox = $("error");
 const bodiesList = $("bodies");
@@ -251,7 +280,7 @@ function refreshSketch() {
     async (point, x, y) => {
       const reply = await request("movePoint", { sketch: item.name, point, x, y });
       if (reply.source) {
-        source.value = reply.source;
+        replaceSource(reply.source);
         build();
       } else if (reply.error) {
         hover.textContent = reply.error;
@@ -435,7 +464,7 @@ const sketcher = {
       hover.textContent = reply.error;
       return null;
     }
-    source.value = reply.source;
+    replaceSource(reply.source);
     build();
     return reply;
   },
@@ -555,7 +584,7 @@ const sketcher = {
         hover.textContent = reply.error;
         break;
       }
-      source.value = reply.source;
+      replaceSource(reply.source);
     }
     build();
   },
@@ -671,7 +700,7 @@ newSketch.addEventListener("change", async () => {
     hover.textContent = reply.error;
     return;
   }
-  source.value = reply.source;
+  replaceSource(reply.source);
   selectWanted = reply.sketch;
   build();
 });
@@ -717,7 +746,15 @@ let editTimer;
 /** @type {number | undefined} */
 let buildTimer;
 
-source.addEventListener("input", () => {
+source.addEventListener("input", (e) => {
+  // Undoing a tool's edit selects the whole text it replaced: leave a
+  // caret instead, so the next key does not replace the document.
+  const history = e instanceof InputEvent && e.inputType.startsWith("history");
+  if (history && source.selectionStart === 0 && source.selectionEnd === source.value.length) {
+    const scroll = source.scrollTop;
+    source.setSelectionRange(0, 0);
+    source.scrollTop = scroll;
+  }
   clearTimeout(editTimer);
   clearTimeout(buildTimer);
   editTimer = window.setTimeout(() => request("edit", { source: source.value }), 150);

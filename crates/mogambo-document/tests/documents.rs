@@ -612,3 +612,48 @@ expect volume(cup) = {}
         .unwrap();
     assert!(e.message.contains("axis"), "{}", e.message);
 }
+
+#[test]
+fn a_duct_bent_along_a_guide() {
+    // A 10 square at z = 0 and z = 20, its corner (−5, −5) led along an arc
+    // in the plane y = −5: moved, not turned, every level section is the
+    // same square, so the volume is 2000.
+    let square = |name: &str, z: f64| {
+        format!(
+            "sketch {name} on plane(origin: (0, 0, {z}), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point a at (-5, -5)
+  point b at (5, -5)
+  point c at (5, 5)
+  point d at (-5, 5)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+"
+        )
+    };
+    let text = format!(
+        "{HEAD}{}{}sketch path on plane(origin: (0, -5, 0), normal: (0, -1, 0), x: (1, 0, 0)) {{
+  point o at (5, 10)
+  point top at (-5, 20)
+  point bottom at (-5, 0)
+  arc bend centre o from top to bottom
+}}
+
+loft duct {{
+  sketch = low
+  to = high
+  guides = path
+}}
+
+expect volume(duct) = 2000 within 0.001
+",
+        square("low", 0.0),
+        square("high", 20.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

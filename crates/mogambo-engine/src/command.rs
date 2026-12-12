@@ -166,6 +166,11 @@ pub enum Command {
         /// Sketches holding profiles in between, in order: with any, the
         /// sides are smooth and pass through every profile.
         through: Vec<String>,
+        /// One or two sketches, each one open chain of lines and arcs from a
+        /// corner of the first profile through a corner of each of the
+        /// others: one moves each section along it, two also turn and
+        /// scale it.
+        guides: Vec<String>,
         /// What to do with the lofted solid. Defaults to `new`.
         operation: Operation,
         /// The body to join to, cut from or intersect with.

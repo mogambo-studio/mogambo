@@ -102,7 +102,11 @@ half circles. `operation` and `body` work as for extrusions. With
 `"through": ["waist", ...]`, the solid passes through the profiles of those
 sketches in order, each with as many curves again: its sides are smooth
 NURBS surfaces through every profile, of up to the third degree along the
-loft.
+loft. `"guides": ["path", ...]` names one or two sketches, each one open
+chain of lines and arcs from a corner of the first profile through a
+corner of each of the others: with one, every section moves to keep its
+corner on the guide; with two, it also turns and scales to keep both. The
+sides follow the guides to within a hundredth of the resolution.
 
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the

@@ -70,6 +70,7 @@ pub(crate) enum Shape {
     Loft {
         to: String,
         through: Vec<String>,
+        guides: Vec<String>,
     },
     /// Another feature's tool, reflected in the plane through `origin`
     /// with unit `normal`.
@@ -97,8 +98,9 @@ impl Feature {
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
         self.sketch == sketch_id
             || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
-            || matches!(&self.shape, Shape::Loft { to, through }
-                if to == sketch_id || through.iter().any(|t| t == sketch_id))
+            || matches!(&self.shape, Shape::Loft { to, through, guides }
+                if to == sketch_id
+                    || through.iter().chain(guides).any(|t| t == sketch_id))
     }
 }
 

@@ -165,8 +165,16 @@ such as a circle to one off its axis, is ruled NURBS. Lofts through more
 than two profiles interpolate each control point's homogeneous coordinates
 across the profiles with a B-spline of up to the third degree, at stations
 spaced by the distances between the profiles' centres, so their sides pass
-through every profile and circles stay circles at every height; guide
-curves come next.
+through every profile and circles stay circles at every height.
+
+Guide curves control position and scale, as in the systems people move
+from: one guide moves every section so its corner stays on the guide, and
+two also turn and scale it so both corners do. Sections in between are
+blended from the profiles, placed on the guides, and interpolated, with
+stations added until the sides are within a hundredth of the resolution of
+the sections placed exactly; past 256 stations a span the loft is refused
+as bending too sharply. The edges along guided corners follow the guides
+within the same bound.
 
 Booleans with NURBS faces take tenths of a second, since every distance
 asks for a projection. Projection searches the patches of knot spans

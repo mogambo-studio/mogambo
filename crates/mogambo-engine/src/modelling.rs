@@ -220,15 +220,17 @@ impl Engine {
                 sketch,
                 to,
                 through,
+                guides,
                 operation,
                 body,
             } => {
-                for s in through.iter().chain([to]) {
+                for s in through.iter().chain([to]).chain(guides) {
                     self.sketch_state(s)?;
                 }
                 let shape = Shape::Loft {
                     to: to.clone(),
                     through: through.clone(),
+                    guides: guides.clone(),
                 };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
@@ -900,7 +902,11 @@ impl Engine {
                     CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
                 })
             }
-            Shape::Loft { to, through } => {
+            Shape::Loft {
+                to,
+                through,
+                guides,
+            } => {
                 let mut states = Vec::with_capacity(through.len() + 1);
                 for name in through.iter().chain([to]) {
                     states.push((name, self.sketch_state(name)?));
@@ -911,7 +917,15 @@ impl Engine {
                         .iter()
                         .map(|(name, t)| (name.as_str(), &t.sketch, t.plane)),
                 );
-                mogambo_modeling::loft_through(id, &sections).map_err(|e| {
+                let mut paths = Vec::with_capacity(guides.len());
+                for name in guides {
+                    paths.push((name, self.sketch_state(name)?));
+                }
+                let paths: Vec<_> = paths
+                    .iter()
+                    .map(|(name, g)| (name.as_str(), &g.sketch, g.plane))
+                    .collect();
+                mogambo_modeling::loft_guided(id, &sections, &paths).map_err(|e| {
                     CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
                 })
             }

@@ -155,6 +155,8 @@ loft <name> {
   through = <sketch>                           # optional: profiles between,
                                                # or all(<sketch>, ...) for several
   to = <sketch>                                # the last, in another plane
+  guides = <sketch>                            # optional: one guide, or
+                                               # all(<sketch>, <sketch>) for two
   operation = ...                              # as for extrude
   body = <body>
 }
@@ -229,7 +231,11 @@ two half circles), and matching curves are joined by exact ruled surfaces,
 starting from the corners that lie nearest each other. Flat sides are
 planes, and two circles about one axis make one cylinder or cone, like an
 extruded circle. Through profiles between, given by `through`, the sides
-are smooth surfaces that pass through every profile in order. Its caps are
+are smooth surfaces that pass through every profile in order. A guide is a
+sketch's one open chain of lines and arcs from a corner of the first
+profile through a corner of each of the others; with one, every section
+between moves to keep its corner on the guide, and with two it also turns
+and scales to keep both. Its caps are
 `start(<loft>)` and `end(<loft>)`, and `side(<loft>, <curve>)` is the face
 from a curve of the first profile.
 

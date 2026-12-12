@@ -4,7 +4,8 @@
 use mogambo_geometry::Surface;
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar, scalar::PI};
 use mogambo_modeling::{
-    BooleanOp, MeshOptions, boolean, extrude, loft, loft_through, mass_properties, tessellate,
+    BooleanOp, MeshOptions, boolean, extrude, loft, loft_guided, loft_through, mass_properties,
+    tessellate,
 };
 use mogambo_sketch::Sketch;
 use mogambo_topology::Body;
@@ -294,6 +295,84 @@ fn a_barrel_through_three_circles() {
             ("s", &square(5.0), at(10.0)),
             ("c", &c, at(20.0)),
         ],
+    );
+    assert!(err.is_err());
+}
+
+/// A sketch of one arc, anticlockwise about `c` from `a` to `b`.
+fn arc_sketch(c: (f64, f64), a: (f64, f64), b: (f64, f64)) -> Sketch {
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("c", c.0, c.1).unwrap();
+    sk.add_point("a", a.0, a.1).unwrap();
+    sk.add_point("b", b.0, b.1).unwrap();
+    sk.add_arc("g", "c", "a", "b").unwrap();
+    sk
+}
+
+/// A sketch of one line.
+fn line_sketch(a: (f64, f64), b: (f64, f64)) -> Sketch {
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("a", a.0, a.1).unwrap();
+    sk.add_point("b", b.0, b.1).unwrap();
+    sk.add_line("g", "a", "b").unwrap();
+    sk
+}
+
+#[test]
+fn one_guide_moves_the_sections_along_it() {
+    // A 10 square at z = 0 and z = 20, its corner (−5, −5) led along an arc
+    // bulging out to x = −9.14 in the plane y = −5. Moved, not turned, every
+    // level section is the same square, so the volume is 10 · 10 · 20.
+    let plane = Frame3::new(Point3::new(0.0, -5.0, 0.0), -Vec3::Y, Vec3::X).unwrap();
+    let guide = arc_sketch((5.0, 10.0), (-5.0, 20.0), (-5.0, 0.0));
+    let (a, b) = (square(5.0), square(5.0));
+    let bent = loft_guided(
+        "bent",
+        &[("a", &a, at(0.0)), ("b", &b, at(20.0))],
+        &[("guide", &guide, plane)],
+    )
+    .unwrap();
+    assert_eq!(side_kinds(&bent), vec!["nurbs"; 4]);
+    close("volume", volume(&bent), 2000.0, 1e-6);
+    meshed(&bent);
+}
+
+#[test]
+fn two_guides_turn_and_scale_the_sections() {
+    // A square of half 5 to one of half 10, 20 up, with its corners
+    // (−5, −5) and (5, 5) led along straight lines to (−10, −10) and
+    // (10, 10): the guides make the frustum a ruled loft would.
+    let diagonal = Frame3::new(
+        Point3::ORIGIN,
+        Vec3::new(1.0, -1.0, 0.0),
+        Vec3::new(1.0, 1.0, 0.0),
+    )
+    .unwrap();
+    // In the diagonal plane: x along (1, 1)/√2, y up.
+    let s2 = f64::sqrt(2.0);
+    let g1 = line_sketch((-5.0 * s2, 0.0), (-10.0 * s2, 20.0));
+    let g2 = line_sketch((5.0 * s2, 0.0), (10.0 * s2, 20.0));
+    let (a, b) = (square(5.0), square(10.0));
+    let frustum = loft_guided(
+        "f",
+        &[("a", &a, at(0.0)), ("b", &b, at(20.0))],
+        &[("g1", &g1, diagonal), ("g2", &g2, diagonal)],
+    )
+    .unwrap();
+    let (a1, a2) = (100.0, 400.0);
+    close(
+        "volume",
+        volume(&frustum),
+        20.0 / 3.0 * (a1 + a2 + f64::sqrt(a1 * a2)),
+        1e-6,
+    );
+    meshed(&frustum);
+    // A guide that misses a profile's corner is refused.
+    let off = line_sketch((-4.0 * s2, 0.0), (-10.0 * s2, 20.0));
+    let err = loft_guided(
+        "f",
+        &[("a", &a, at(0.0)), ("b", &b, at(20.0))],
+        &[("g", &off, diagonal)],
     );
     assert!(err.is_err());
 }

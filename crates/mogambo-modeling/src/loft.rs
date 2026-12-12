@@ -312,34 +312,51 @@ fn solve4(mut a: Vec<Vec<f64>>, mut rhs: Vec<[f64; 4]>) -> Option<Vec<[f64; 4]>>
     Some(x)
 }
 
-/// Each side through every loop, in order: a surface quadratic along the
-/// profile and of up to the third degree along the loft, interpolating the
-/// loops' control points in homogeneous coordinates at stations spaced by
-/// the distances between the loops' centres; and the curve its first edge
-/// along the loft follows, through the loops' corners.
-fn smooth_sides(
-    tol: &mogambo_math::Tolerance,
-    loops: &[&[Piece]],
-) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
-    let count = loops.len();
+/// Homogeneous control points `[x·w, y·w, z·w, w]`: for each section, for
+/// each piece, the piece as a quadratic in its common number of spans.
+type Rows = Vec<Vec<Vec<[f64; 4]>>>;
+
+/// The common number of spans of each piece across the loops.
+fn common_spans(loops: &[&[Piece]]) -> Vec<usize> {
+    (0..loops[0].len())
+        .map(|k| loops.iter().map(|l| l[k].spans()).max().unwrap_or(1))
+        .collect()
+}
+
+/// Each loop's pieces as homogeneous control points, `spans` per piece.
+fn rows(loops: &[&[Piece]], spans: &[usize]) -> Rows {
+    loops
+        .iter()
+        .map(|l| {
+            l.iter()
+                .zip(spans)
+                .map(|(piece, &n)| {
+                    let (p, w) = piece.quadratic(n);
+                    p.iter()
+                        .zip(&w)
+                        .map(|(p, &w)| [p.x * w, p.y * w, p.z * w, w])
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// B-splines along the loft through rows of control points: the degree,
+/// the knots, and for each piece and control point its B-spline's
+/// control points, one per station.
+struct Fit {
+    degree: usize,
+    knots: Vec<f64>,
+    control: Vec<Vec<Vec<[f64; 4]>>>,
+}
+
+/// Interpolates `rows` at `stations`, which rise from 0 to 1, with
+/// B-splines of up to the third degree on knots averaged from the
+/// stations (Piegl and Tiller, 9.8).
+fn fit(stations: &[f64], rows: &Rows) -> Result<Fit, LoftError> {
+    let count = stations.len();
     let degree = (count - 1).min(3);
-    let centre = |l: &[Piece]| {
-        let s = l.iter().fold(Vec3::ZERO, |s, p| s + p.start().to_vec());
-        s * (1.0 / l.len() as f64)
-    };
-    let mut stations = vec![0.0];
-    for w in loops.windows(2) {
-        let d = (centre(w[1]) - centre(w[0])).norm();
-        stations.push(stations[stations.len() - 1] + d);
-    }
-    let total = stations[count - 1];
-    if total <= tol.resolution() {
-        return Err(LoftError::Flat);
-    }
-    for v in &mut stations {
-        *v /= total;
-    }
-    // Knots by averaging the stations (Piegl and Tiller, 9.8).
     let mut knots = vec![0.0; degree + 1];
     for j in 1..count - degree {
         knots.push(stations[j..j + degree].iter().sum::<f64>() / degree as f64);
@@ -349,56 +366,459 @@ fn smooth_sides(
         .iter()
         .map(|&v| basis_row(&knots, degree, count, v))
         .collect();
-    let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
-    let mut out = Vec::with_capacity(loops[0].len());
-    for k in 0..loops[0].len() {
-        let spans = loops.iter().map(|l| l[k].spans()).max().unwrap_or(1);
-        let rows: Vec<(Vec<Point3>, Vec<f64>)> =
-            loops.iter().map(|l| l[k].quadratic(spans)).collect();
-        let along = rows[0].0.len();
-        let mut points = Vec::with_capacity(along * count);
-        let mut weights = Vec::with_capacity(along * count);
-        for i in 0..along {
-            let column: Vec<[f64; 4]> = rows
-                .iter()
-                .map(|(p, w)| [p[i].x * w[i], p[i].y * w[i], p[i].z * w[i], w[i]])
-                .collect();
-            let solved = solve4(matrix.clone(), column).ok_or_else(|| {
+    let mut control = Vec::with_capacity(rows[0].len());
+    for k in 0..rows[0].len() {
+        let mut piece = Vec::with_capacity(rows[0][k].len());
+        for i in 0..rows[0][k].len() {
+            let column: Vec<[f64; 4]> = rows.iter().map(|r| r[k][i]).collect();
+            piece.push(solve4(matrix.clone(), column).ok_or_else(|| {
                 LoftError::Invalid(String::from("the sections cannot be interpolated"))
-            })?;
-            for h in solved {
-                if h[3].is_nan() || h[3] <= 0.0 {
-                    return Err(LoftError::Invalid(String::from(
-                        "the sections turn too differently to loft smoothly",
+            })?);
+        }
+        control.push(piece);
+    }
+    Ok(Fit {
+        degree,
+        knots,
+        control,
+    })
+}
+
+impl Fit {
+    /// The rows the fit passes through at `v`.
+    fn at(&self, v: f64) -> Vec<Vec<[f64; 4]>> {
+        let count = self.control[0][0].len();
+        let b = basis_row(&self.knots, self.degree, count, v);
+        self.control
+            .iter()
+            .map(|piece| {
+                piece
+                    .iter()
+                    .map(|column| {
+                        let mut h = [0.0; 4];
+                        for (c, &bj) in column.iter().zip(&b) {
+                            for t in 0..4 {
+                                h[t] += bj * c[t];
+                            }
+                        }
+                        h
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Each side's surface, quadratic along the profile, and the curve its
+    /// first edge along the loft follows.
+    fn sides(
+        &self,
+        tol: &mogambo_math::Tolerance,
+        spans: &[usize],
+    ) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
+        let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
+        let count = self.control[0][0].len();
+        let mut out = Vec::with_capacity(self.control.len());
+        for (piece, &n) in self.control.iter().zip(spans) {
+            let along = piece.len();
+            let mut points = Vec::with_capacity(along * count);
+            let mut weights = Vec::with_capacity(along * count);
+            for column in piece {
+                for h in column {
+                    if h[3].is_nan() || h[3] <= 0.0 {
+                        return Err(LoftError::Invalid(String::from(
+                            "the sections turn too differently to loft smoothly",
+                        )));
+                    }
+                    points.push(Point3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3]));
+                    weights.push(h[3]);
+                }
+            }
+            let edge = NurbsCurve::new(
+                tol,
+                self.degree,
+                self.knots.clone(),
+                points[..count].to_vec(),
+                weights[..count].to_vec(),
+            )
+            .map_err(bad)?;
+            let surface = NurbsSurface::new(
+                tol,
+                2,
+                self.degree,
+                profile_knots(n),
+                self.knots.clone(),
+                along,
+                count,
+                points,
+                weights,
+            )
+            .map_err(bad)?;
+            out.push((surface, Curve::Nurbs(std::sync::Arc::new(edge))));
+        }
+        Ok(out)
+    }
+}
+
+/// Each side through every loop, in order, at stations spaced by the
+/// distances between the loops' centres; see [`Fit::sides`].
+fn smooth_sides(
+    tol: &mogambo_math::Tolerance,
+    loops: &[&[Piece]],
+) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
+    let centre = |l: &[Piece]| {
+        let s = l.iter().fold(Vec3::ZERO, |s, p| s + p.start().to_vec());
+        s * (1.0 / l.len() as f64)
+    };
+    let mut stations = vec![0.0];
+    for w in loops.windows(2) {
+        let d = (centre(w[1]) - centre(w[0])).norm();
+        stations.push(stations[stations.len() - 1] + d);
+    }
+    let total = stations[stations.len() - 1];
+    if total <= tol.resolution() {
+        return Err(LoftError::Flat);
+    }
+    for v in &mut stations {
+        *v /= total;
+    }
+    let spans = common_spans(loops);
+    fit(&stations, &rows(loops, &spans))?.sides(tol, &spans)
+}
+
+/// A guide curve: lines and arcs end to end, walked by length.
+struct Guide {
+    pieces: Vec<Piece>,
+    lengths: Vec<f64>,
+    total: f64,
+}
+
+impl Piece {
+    fn length(&self) -> f64 {
+        match *self {
+            Self::Line { a, b } => a.distance(b),
+            Self::Arc { r, sweep, .. } => r * sweep,
+        }
+    }
+
+    /// The point a fraction `f` of the way along.
+    fn along(&self, f: f64) -> Point3 {
+        match *self {
+            Self::Line { a, b } => a + (b - a) * f,
+            Self::Arc {
+                c, axis, a, sweep, ..
+            } => c + rotate(a - c, axis, sweep * f),
+        }
+    }
+}
+
+impl Guide {
+    /// The one chain of lines and arcs in a sketch, in model space.
+    fn of(sketch: &Sketch, plane: Frame3) -> Result<Self, LoftError> {
+        let at = |id: &str| -> Result<Point3, LoftError> {
+            let [x, y] = sketch
+                .point(id)
+                .ok_or_else(|| LoftError::Profile(format!("the guide has no point {id}")))?;
+            Ok(plane.to_world(x, y, 0.0))
+        };
+        let mut loose = Vec::new();
+        for (id, e) in sketch.entities() {
+            match e {
+                mogambo_sketch::Entity::Line { start, end } => loose.push(Piece::Line {
+                    a: at(start)?,
+                    b: at(end)?,
+                }),
+                mogambo_sketch::Entity::Arc {
+                    center, start, end, ..
+                } => {
+                    let (c, a, b) = (at(center)?, at(start)?, at(end)?);
+                    let (u, v) = (a - c, b - c);
+                    let axis = plane.z();
+                    let mut sweep = scalar::atan2(u.cross(v).dot(axis), u.dot(v));
+                    if sweep <= 0.0 {
+                        sweep += TAU;
+                    }
+                    loose.push(Piece::Arc {
+                        c,
+                        axis,
+                        r: u.norm(),
+                        a,
+                        sweep,
+                    });
+                }
+                mogambo_sketch::Entity::Circle { .. } => {
+                    return Err(LoftError::Profile(format!(
+                        "a guide is an open chain of lines and arcs; {id} is a circle"
                     )));
                 }
-                points.push(Point3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3]));
-                weights.push(h[3]);
+                _ => {}
             }
         }
-        let edge = NurbsCurve::new(
-            tol,
-            degree,
-            knots.clone(),
-            points[..count].to_vec(),
-            weights[..count].to_vec(),
-        )
-        .map_err(bad)?;
-        let surface = NurbsSurface::new(
-            tol,
-            2,
-            degree,
-            profile_knots(spans),
-            knots.clone(),
-            along,
-            count,
-            points,
-            weights,
-        )
-        .map_err(bad)?;
-        out.push((surface, Curve::Nurbs(std::sync::Arc::new(edge))));
+        if loose.is_empty() {
+            return Err(LoftError::Profile(String::from("a guide needs a curve")));
+        }
+        // Chain from an end that nothing else meets.
+        let close = |p: Point3, q: Point3| p.distance(q) <= 1e-9 * (1.0 + p.to_vec().norm());
+        let free = |p: Point3, me: usize, all: &[Piece]| {
+            !all.iter()
+                .enumerate()
+                .any(|(k, o)| k != me && (close(o.start(), p) || close(o.end(), p)))
+        };
+        let first = (0..loose.len())
+            .find_map(|k| {
+                if free(loose[k].start(), k, &loose) {
+                    Some(loose[k])
+                } else if free(loose[k].end(), k, &loose) {
+                    Some(loose[k].reversed())
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| LoftError::Profile(String::from("a guide must be open, not a loop")))?;
+        let mut used = vec![false; loose.len()];
+        let start_index = (0..loose.len())
+            .find(|&k| {
+                close(loose[k].start(), first.start()) || close(loose[k].end(), first.start())
+            })
+            .expect("the first piece");
+        used[start_index] = true;
+        let mut pieces = vec![first];
+        loop {
+            let end = pieces[pieces.len() - 1].end();
+            let Some(k) = (0..loose.len()).find(|&k| {
+                !used[k] && (close(loose[k].start(), end) || close(loose[k].end(), end))
+            }) else {
+                break;
+            };
+            used[k] = true;
+            pieces.push(if close(loose[k].start(), end) {
+                loose[k]
+            } else {
+                loose[k].reversed()
+            });
+        }
+        if used.iter().any(|u| !u) {
+            return Err(LoftError::Profile(String::from(
+                "a guide must be one chain of curves, end to end",
+            )));
+        }
+        let lengths: Vec<f64> = pieces.iter().map(Piece::length).collect();
+        let total = lengths.iter().sum();
+        Ok(Self {
+            pieces,
+            lengths,
+            total,
+        })
     }
-    Ok(out)
+
+    fn reversed(&self) -> Self {
+        Self {
+            pieces: self.pieces.iter().rev().map(Piece::reversed).collect(),
+            lengths: self.lengths.iter().rev().copied().collect(),
+            total: self.total,
+        }
+    }
+
+    /// The point a fraction `s` of its length along.
+    fn at(&self, s: f64) -> Point3 {
+        let mut left = s.clamp(0.0, 1.0) * self.total;
+        for (p, &l) in self.pieces.iter().zip(&self.lengths) {
+            if left <= l || l == 0.0 {
+                return p.along(if l > 0.0 { left / l } else { 0.0 });
+            }
+            left -= l;
+        }
+        self.pieces[self.pieces.len() - 1].end()
+    }
+
+    /// The fraction along it of the point nearest `p`, and the distance.
+    fn nearest(&self, p: Point3) -> (f64, f64) {
+        let n = 64 * self.pieces.len();
+        let d = |s: f64| self.at(s).distance(p);
+        let k = (0..=n)
+            .min_by(|&a, &b| d(a as f64 / n as f64).total_cmp(&d(b as f64 / n as f64)))
+            .unwrap_or(0);
+        let (mut lo, mut hi) = (
+            (k as f64 - 1.0).max(0.0) / n as f64,
+            (k as f64 + 1.0).min(n as f64) / n as f64,
+        );
+        for _ in 0..100 {
+            let (m1, m2) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+            if d(m1) < d(m2) {
+                hi = m2;
+            } else {
+                lo = m1;
+            }
+        }
+        let s = 0.5 * (lo + hi);
+        (s, d(s))
+    }
+}
+
+/// The rigid motion and scaling, about no fixed axis, taking `b1` to `g1`
+/// and `b2` to `g2`, applied to homogeneous `h`; with no second pair, the
+/// move taking `b1` to `g1`.
+fn place(h: [f64; 4], b1: Point3, g1: Point3, second: Option<(Point3, Point3)>) -> [f64; 4] {
+    let w = h[3];
+    let x = Vec3::new(h[0], h[1], h[2]) * (1.0 / w) - b1.to_vec();
+    let moved = match second {
+        None => x,
+        Some((b2, g2)) => {
+            let (from, to) = (b2 - b1, g2 - g1);
+            let scale = to.norm() / from.norm();
+            let (a, b) = (from * (1.0 / from.norm()), to * (1.0 / to.norm()));
+            let axis = a.cross(b);
+            let turned = match axis.normalized() {
+                Some(k) => rotate(x, k, scalar::atan2(axis.norm(), a.dot(b))),
+                None => x,
+            };
+            turned * scale
+        }
+    };
+    let p = g1.to_vec() + moved;
+    [p.x * w, p.y * w, p.z * w, w]
+}
+
+/// Sides through every loop whose corners follow `guides`: one guide moves
+/// each section along it; two also turn and scale it. Sections between
+/// the loops are blended from them, placed on the guides, and the sides
+/// interpolate enough of them that they are within a hundredth of the
+/// resolution of the sections placed exactly (record 0017).
+fn guided_sides(
+    tol: &mogambo_math::Tolerance,
+    loops: &[&[Piece]],
+    guides: &[Guide],
+) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
+    if guides.len() > 2 {
+        return Err(LoftError::Profile(String::from(
+            "a loft takes one or two guides",
+        )));
+    }
+    let near = 1000.0 * tol.resolution();
+    // Each guide from the corner of the first loop it starts at, through a
+    // corner of every loop, by the same corner.
+    let mut corners = Vec::new();
+    let mut placed: Vec<Guide> = Vec::new();
+    for g in guides {
+        let start = |g: &Guide| g.at(0.0);
+        let first = loops[0];
+        let found = (0..first.len()).find_map(|k| {
+            if first[k].start().distance(start(g)) <= near {
+                Some((k, false))
+            } else if first[k].start().distance(g.at(1.0)) <= near {
+                Some((k, true))
+            } else {
+                None
+            }
+        });
+        let (k, flip) = found.ok_or_else(|| {
+            LoftError::Profile(String::from(
+                "a guide must start at a corner of the first profile",
+            ))
+        })?;
+        let g = if flip {
+            g.reversed()
+        } else {
+            Guide {
+                pieces: g.pieces.clone(),
+                lengths: g.lengths.clone(),
+                total: g.total,
+            }
+        };
+        corners.push(k);
+        placed.push(g);
+    }
+    // Where each loop lies along each guide.
+    let mut along: Vec<Vec<f64>> = Vec::new();
+    for (g, &k) in placed.iter().zip(&corners) {
+        let mut s = Vec::with_capacity(loops.len());
+        for (j, l) in loops.iter().enumerate() {
+            let (t, d) = g.nearest(l[k].start());
+            if d > near {
+                return Err(LoftError::Profile(format!(
+                    "a guide must pass through a corner of every profile; it misses profile {}",
+                    j + 1
+                )));
+            }
+            s.push(if j == 0 {
+                0.0
+            } else if j + 1 == loops.len() {
+                1.0
+            } else {
+                t
+            });
+        }
+        if s.windows(2).any(|w| w[1] <= w[0]) {
+            return Err(LoftError::Profile(String::from(
+                "a guide must meet the profiles in order",
+            )));
+        }
+        along.push(s);
+    }
+    let spans = common_spans(loops);
+    let real = rows(loops, &spans);
+    let base = fit(&along[0], &real)?;
+    // The second guide's fraction at the first's, piecewise straight
+    // between the loops.
+    let second_at = |s: f64| -> f64 {
+        let (a, b) = (&along[0], &along[1]);
+        let j = (0..a.len() - 1)
+            .find(|&j| s <= a[j + 1])
+            .unwrap_or(a.len() - 2);
+        let f = (s - a[j]) / (a[j + 1] - a[j]);
+        b[j] + (b[j + 1] - b[j]) * f
+    };
+    let section = |s: f64| -> Vec<Vec<[f64; 4]>> {
+        if let Some(j) = along[0].iter().position(|&a| (a - s).abs() <= 1e-15) {
+            return real[j].clone();
+        }
+        let blend = base.at(s);
+        let corner = |k: usize| {
+            let h = blend[k][0];
+            Point3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3])
+        };
+        let (b1, g1) = (corner(corners[0]), placed[0].at(s));
+        let second = (placed.len() == 2).then(|| (corner(corners[1]), placed[1].at(second_at(s))));
+        blend
+            .iter()
+            .map(|piece| piece.iter().map(|&h| place(h, b1, g1, second)).collect())
+            .collect()
+    };
+    let bound = 0.01 * tol.resolution();
+    let mut per = 8;
+    loop {
+        // Stations at the loops and evenly between them.
+        let mut stations = Vec::new();
+        for w in along[0].windows(2) {
+            for m in 0..per {
+                stations.push(w[0] + (w[1] - w[0]) * m as f64 / per as f64);
+            }
+        }
+        stations.push(1.0);
+        let made: Rows = stations.iter().map(|&s| section(s)).collect();
+        let result = fit(&stations, &made)?;
+        // How far the fit strays between stations, by its control points.
+        let mut worst: f64 = 0.0;
+        for w in stations.windows(2) {
+            let m = 0.5 * (w[0] + w[1]);
+            let (want, got) = (section(m), result.at(m));
+            for (pw, pg) in want.iter().zip(&got) {
+                for (hw, hg) in pw.iter().zip(pg) {
+                    let p = Vec3::new(hw[0] / hw[3], hw[1] / hw[3], hw[2] / hw[3]);
+                    let q = Vec3::new(hg[0] / hg[3], hg[1] / hg[3], hg[2] / hg[3]);
+                    worst = worst.max((p - q).norm() + (hw[3] - hg[3]).abs() * p.norm());
+                }
+            }
+        }
+        if worst <= bound {
+            return result.sides(tol, &spans);
+        }
+        if per >= 256 {
+            return Err(LoftError::Invalid(format!(
+                "the guides bend too sharply to follow within {bound}"
+            )));
+        }
+        per *= 2;
+    }
 }
 
 /// `v` turned about unit `axis` by `angle` radians (Rodrigues).
@@ -531,6 +951,18 @@ pub fn loft_through(
     feature: &str,
     sections: &[(&str, &Sketch, Frame3)],
 ) -> Result<Body, LoftError> {
+    loft_guided(feature, sections, &[])
+}
+
+/// A loft through `sections` whose sides follow one or two `guides`, each a
+/// sketch's one open chain of lines and arcs from a corner of the first
+/// profile through a corner of each of the others: one guide moves each
+/// section along it, two also turn and scale it.
+pub fn loft_guided(
+    feature: &str,
+    sections: &[(&str, &Sketch, Frame3)],
+    guides: &[(&str, &Sketch, Frame3)],
+) -> Result<Body, LoftError> {
     let [from, .., to] = sections else {
         return Err(LoftError::Profile(String::from(
             "a loft needs two profiles or more",
@@ -581,6 +1013,7 @@ pub fn loft_through(
     // starts means nothing, so the top starts where the bottom does.
     if let (Some(id), Some(_)) = (&whole_bottom, &whole_top)
         && middle.is_empty()
+        && guides.is_empty()
         && let (Piece::Arc { c, axis, r, a, .. }, Piece::Arc { c: ct, r: rt, .. }) =
             (bottom[0], top[0])
     {
@@ -633,13 +1066,19 @@ pub fn loft_through(
     align(&last, &mut top);
     // Through more than two sections every side is smooth NURBS, and the
     // sides meet along curves through the sections' corners.
-    let smooth = if middle.is_empty() {
+    let loops: Vec<&[Piece]> = std::iter::once(&bottom[..])
+        .chain(middle.iter().map(|l| &l[..]))
+        .chain(std::iter::once(&top[..]))
+        .collect();
+    let smooth = if !guides.is_empty() {
+        let paths: Vec<Guide> = guides
+            .iter()
+            .map(|g| Guide::of(g.1, g.2))
+            .collect::<Result<_, _>>()?;
+        Some(guided_sides(&tol, &loops, &paths)?)
+    } else if middle.is_empty() {
         None
     } else {
-        let loops: Vec<&[Piece]> = std::iter::once(&bottom[..])
-            .chain(middle.iter().map(|l| &l[..]))
-            .chain(std::iter::once(&top[..]))
-            .collect();
         Some(smooth_sides(&tol, &loops)?)
     };
 

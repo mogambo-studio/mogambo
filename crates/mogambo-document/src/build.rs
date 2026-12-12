@@ -847,7 +847,7 @@ impl Builder {
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
             "sweep" => &["sketch", "path", "operation", "body"],
-            "loft" => &["sketch", "through", "to", "operation", "body"],
+            "loft" => &["sketch", "through", "to", "guides", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
             "chamfer" => &["body", "edges", "distance"],
             _ => &["sketch", "axis", "angle", "operation", "body"],
@@ -989,28 +989,32 @@ impl Builder {
                 None => return Err(invalid(pos, "`loft` needs `to = ...`")),
             };
             // One sketch's name, or several as all(a, b, ...).
-            let through = match args.get("through") {
-                None => Vec::new(),
-                Some((Expr::Name(n), _)) => vec![n.clone()],
-                Some((Expr::Call { name, args }, p)) if name == "all" && !args.is_empty() => args
-                    .iter()
-                    .map(|a| match a {
-                        Expr::Name(n) => Ok(n.clone()),
-                        _ => Err(invalid(*p, "`through` lists sketches' names")),
-                    })
-                    .collect::<R<Vec<String>>>()?,
-                Some((_, p)) => {
-                    return Err(invalid(
+            let sketches = |key: &str| -> R<Vec<String>> {
+                match args.get(key) {
+                    None => Ok(Vec::new()),
+                    Some((Expr::Name(n), _)) => Ok(vec![n.clone()]),
+                    Some((Expr::Call { name, args }, p)) if name == "all" && !args.is_empty() => {
+                        args.iter()
+                            .map(|a| match a {
+                                Expr::Name(n) => Ok(n.clone()),
+                                _ => Err(invalid(*p, format!("`{key}` lists sketches' names"))),
+                            })
+                            .collect()
+                    }
+                    Some((_, p)) => Err(invalid(
                         *p,
-                        "`through` is a sketch's name, or all(<sketch>, ...) for several",
-                    ));
+                        format!("`{key}` is a sketch's name, or all(<sketch>, ...) for several"),
+                    )),
                 }
             };
+            let through = sketches("through")?;
+            let guides = sketches("guides")?;
             Command::FeatureLoft {
                 id: f.id.clone(),
                 sketch,
                 to,
                 through,
+                guides,
                 operation,
                 body,
             }

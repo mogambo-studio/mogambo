@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use mogambo_engine::{
     AxisSpec, BlendSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot,
-    EdgeQuery, Engine, EntitySpec, Extent, NamedAxis, NamedPlane, Operation, Outcome,
+    EdgeQuery, Engine, EntitySpec, Extent, HoleSpec, NamedAxis, NamedPlane, Operation, Outcome,
     PatternLayout, PlaneSpec,
 };
 use mogambo_json::Value;
@@ -854,6 +854,18 @@ impl Builder {
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
+            "hole" => &[
+                "sketch",
+                "body",
+                "diameter",
+                "size",
+                "fit",
+                "depth",
+                "counterbore_diameter",
+                "counterbore_depth",
+                "countersink_diameter",
+                "countersink_angle",
+            ],
             "sweep" => &["sketch", "path", "operation", "body"],
             "loft" => &["sketch", "through", "to", "guides", "operation", "body"],
             "fillet" => &["body", "edges", "radius"],
@@ -882,6 +894,71 @@ impl Builder {
         };
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
+        if f.op == "hole" {
+            let name = |key: &str| -> R<Option<String>> {
+                match args.get(key) {
+                    None => Ok(None),
+                    Some((Expr::Name(n), _)) => Ok(Some(n.clone())),
+                    Some((_, p)) => Err(invalid(*p, format!("`{key}` must be a name"))),
+                }
+            };
+            let sketch =
+                name("sketch")?.ok_or_else(|| invalid(pos, "`hole` needs `sketch = ...`"))?;
+            let body = name("body")?.ok_or_else(|| invalid(pos, "`hole` needs `body = ...`"))?;
+            let length = |key: &str| -> R<Option<f64>> {
+                args.get(key).map(|(e, p)| self.length(e, *p)).transpose()
+            };
+            // A diameter, or a metric size: clearance or tapped.
+            let diameter = match (length("diameter")?, name("size")?) {
+                (Some(d), None) => d,
+                (None, Some(size)) => {
+                    let (_, tap, clear) = mogambo_engine::METRIC_HOLES
+                        .iter()
+                        .find(|(n, _, _)| *n == size)
+                        .ok_or_else(|| invalid(pos, format!("no metric size is called {size}")))?;
+                    let millimetres = match name("fit")?.as_deref() {
+                        None | Some("clearance") => *clear,
+                        Some("tapped") => *tap,
+                        Some(_) => return Err(invalid(pos, "`fit` is clearance or tapped")),
+                    };
+                    // The table is in millimetres; the document may not be.
+                    millimetres / self.unit_mm
+                }
+                _ => {
+                    return Err(invalid(
+                        pos,
+                        "a hole takes `diameter` or `size`, one of them",
+                    ));
+                }
+            };
+            let both = |a: &str, b: &str, angle: bool| -> R<Option<(f64, f64)>> {
+                match (length(a)?, args.get(b)) {
+                    (None, None) => Ok(None),
+                    (Some(x), Some((e, p))) => {
+                        let y = if angle {
+                            self.angle(e, *p)?
+                        } else {
+                            self.length(e, *p)?
+                        };
+                        Ok(Some((x, y)))
+                    }
+                    _ => Err(invalid(pos, format!("give `{a}` and `{b}` together"))),
+                }
+            };
+            let command = Command::FeatureHole {
+                id: f.id.clone(),
+                sketch,
+                spec: HoleSpec {
+                    diameter,
+                    depth: length("depth")?,
+                    counterbore: both("counterbore_diameter", "counterbore_depth", false)?,
+                    countersink: both("countersink_diameter", "countersink_angle", true)?,
+                },
+                body,
+            };
             self.exec(&command, pos)?;
             return Ok(());
         }

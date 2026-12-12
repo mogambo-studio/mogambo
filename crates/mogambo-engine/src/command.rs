@@ -76,6 +76,19 @@ pub enum Command {
         constraints: Vec<String>,
     },
 
+    /// Cuts holes into a body at the points of a sketch: plain,
+    /// counterbored or countersunk, to a depth or through.
+    FeatureHole {
+        /// Identifier for the feature; the faces it makes are named after it.
+        id: String,
+        /// The sketch whose points, those no curve uses, place the holes.
+        sketch: String,
+        /// The holes' shape.
+        spec: HoleSpec,
+        /// The body the holes are cut from.
+        body: String,
+    },
+
     /// Extrudes the profile of a sketch into a new solid body.
     ///
     /// The body keeps its link to the sketch: changing the sketch rebuilds
@@ -373,6 +386,37 @@ pub enum EdgeQuery {
     /// The edge with this name, or the pieces it was split into.
     Named(String),
 }
+
+/// The holes of a hole feature, at each point of its sketch that no curve
+/// uses, going into the material against the sketch's normal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HoleSpec {
+    /// The hole's diameter, in document units.
+    pub diameter: f64,
+    /// How deep, or `None` for through every body.
+    pub depth: Option<f64>,
+    /// A counterbore's diameter and depth.
+    pub counterbore: Option<(f64, f64)>,
+    /// A countersink's diameter at the face and included angle in degrees.
+    pub countersink: Option<(f64, f64)>,
+}
+
+/// ISO metric coarse threads: the tap drill and the medium clearance hole
+/// (ISO 273) for each size, in millimetres.
+pub const METRIC_HOLES: &[(&str, f64, f64)] = &[
+    ("M2", 1.6, 2.4),
+    ("M2.5", 2.05, 2.9),
+    ("M3", 2.5, 3.4),
+    ("M4", 3.3, 4.5),
+    ("M5", 4.2, 5.5),
+    ("M6", 5.0, 6.6),
+    ("M8", 6.8, 9.0),
+    ("M10", 8.5, 11.0),
+    ("M12", 10.2, 13.5),
+    ("M16", 14.0, 17.5),
+    ("M20", 17.5, 22.0),
+    ("M24", 21.0, 26.0),
+];
 
 /// Where an extrusion ends.
 #[derive(Debug, Clone, PartialEq, Default)]

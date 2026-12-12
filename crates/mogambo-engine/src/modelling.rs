@@ -85,6 +85,41 @@ impl Engine {
                 }
                 self.solve_and_rebuild(sketch)
             }
+            Command::FeatureHole {
+                id,
+                sketch,
+                spec,
+                body,
+            } => {
+                let bad =
+                    |what: &str| Err(CommandError::new(ErrorCode::InvalidValue, what.to_owned()));
+                let positive = |v: f64| v.is_finite() && v > 0.0;
+                if !positive(spec.diameter) {
+                    return bad("a hole's `diameter` must be positive");
+                }
+                if spec.depth.is_some_and(|d| !positive(d)) {
+                    return bad("a hole's `depth` must be positive");
+                }
+                if spec.counterbore.is_some() && spec.countersink.is_some() {
+                    return bad("a hole is counterbored or countersunk, not both");
+                }
+                if let Some((d, h)) = spec.counterbore
+                    && !(positive(h) && d > spec.diameter && spec.depth.is_none_or(|x| h < x))
+                {
+                    return bad(
+                        "a counterbore is wider than the hole and shallower than it is deep",
+                    );
+                }
+                if let Some((d, a)) = spec.countersink
+                    && !(d > spec.diameter && a > 0.0 && a < 180.0)
+                {
+                    return bad(
+                        "a countersink is wider than the hole, its angle between 0 and 180 degrees",
+                    );
+                }
+                let shape = Shape::Hole { spec: spec.clone() };
+                self.add_feature(id, sketch, shape, Operation::Cut, Some(body.as_str()))
+            }
             Command::FeatureExtrude {
                 id,
                 sketch,
@@ -897,6 +932,119 @@ impl Engine {
         }
     }
 
+    /// The solid a hole feature cuts: at each point of the sketch no curve
+    /// uses, its section turned about the sketch's normal, going in against
+    /// it. Each hole's faces are named after its point.
+    fn hole_tool(
+        &self,
+        id: &str,
+        sketch: &str,
+        sk: &mogambo_sketch::Sketch,
+        plane: Frame3,
+        spec: &crate::command::HoleSpec,
+    ) -> Result<mogambo_topology::Body, CommandError> {
+        use mogambo_sketch::Entity;
+        let failed = |why: String| {
+            CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+        };
+        let mut used = std::collections::BTreeSet::new();
+        for (_, e) in sk.entities() {
+            match e {
+                Entity::Line { start, end } => {
+                    used.insert(start.clone());
+                    used.insert(end.clone());
+                }
+                Entity::Arc { center, start, end } => {
+                    used.extend([center.clone(), start.clone(), end.clone()]);
+                }
+                Entity::Circle { center, .. } => {
+                    used.insert(center.clone());
+                }
+                Entity::Point { .. } => {}
+            }
+        }
+        let places: Vec<(String, f64, f64)> = sk
+            .entities()
+            .filter_map(|(name, e)| match e {
+                Entity::Point { x, y } if !used.contains(name) => Some((name.to_owned(), *x, *y)),
+                _ => None,
+            })
+            .collect();
+        if places.is_empty() {
+            return Err(failed(String::from(
+                "its sketch has no point, apart from those curves use, to place a hole at",
+            )));
+        }
+        let depth = match spec.depth {
+            Some(d) => d,
+            None => self
+                .extrude_extent(id, plane, -1.0, &crate::command::Extent::ThroughAll)?
+                .1
+                .abs(),
+        };
+        // The section in (radius, height), height up the sketch's normal,
+        // standing a little proud of the sketch plane.
+        let r = 0.5 * spec.diameter;
+        let proud = 1000.0 * self.tolerance.resolution();
+        let mut section = vec![[0.0, proud]];
+        match (spec.counterbore, spec.countersink) {
+            (Some((d, h)), _) => {
+                section.extend([[0.5 * d, proud], [0.5 * d, -h], [r, -h]]);
+            }
+            (None, Some((d, angle))) => {
+                let (sin, cos) =
+                    mogambo_math::scalar::sin_cos(mogambo_math::scalar::deg_to_rad(0.5 * angle));
+                let tan = sin / cos;
+                let top = 0.5 * d;
+                let sink = (top - r) / tan;
+                if sink >= depth {
+                    return Err(failed(String::from(
+                        "the countersink is deeper than the hole",
+                    )));
+                }
+                section.extend([[top + proud * tan, proud], [r, -sink]]);
+            }
+            (None, None) => section.push([r, proud]),
+        }
+        section.extend([[r, -depth], [0.0, -depth]]);
+        let mut tool: Option<mogambo_topology::Body> = None;
+        for (point, x, y) in &places {
+            let centre = plane.to_world(*x, *y, 0.0);
+            // A plane through the hole's axis: radius along the sketch's y,
+            // height along its normal.
+            let frame = Frame3::new(centre, plane.x(), plane.y()).expect("the sketch's own axes");
+            let mut profile = mogambo_sketch::Sketch::new(self.tolerance);
+            let fail = |e: mogambo_sketch::SketchError| failed(e.to_string());
+            for (k, p) in section.iter().enumerate() {
+                profile
+                    .add_point(&format!("q{k}"), p[0], p[1])
+                    .map_err(fail)?;
+            }
+            let n = section.len();
+            for k in 0..n {
+                let name = match k {
+                    0 => String::from("top"),
+                    k if k + 2 == n => String::from("bottom"),
+                    k if k + 1 == n => String::from("axis"),
+                    k => format!("wall{k}"),
+                };
+                profile
+                    .add_line(&name, &format!("q{k}"), &format!("q{}", (k + 1) % n))
+                    .map_err(fail)?;
+            }
+            let source = format!("{sketch}.{point}");
+            let one = revolve(id, &source, &profile, frame, [0.0, 0.0], [0.0, 1.0], 360.0)
+                .map_err(|e| revolve_error(id, e))?;
+            tool = Some(match tool {
+                None => one,
+                Some(t) => mogambo_modeling::boolean(&t, &one, mogambo_modeling::BooleanOp::Union)
+                    .map_err(|e| failed(e.to_string()))?
+                    .ok_or_else(|| failed(String::from("the holes vanished")))?,
+            });
+        }
+        Ok(tool.expect("at least one place"))
+    }
+
     /// Where an extrusion of the profile on `plane` starts and how far it
     /// goes, for its `extent`.
     fn extrude_extent(
@@ -1019,6 +1167,7 @@ impl Engine {
                         )
                     })
             }
+            Shape::Hole { spec } => self.hole_tool(id, sketch, &s.sketch, s.plane, spec),
             Shape::Revolve {
                 origin,
                 direction,

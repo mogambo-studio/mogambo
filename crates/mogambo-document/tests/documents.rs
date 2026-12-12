@@ -754,3 +754,55 @@ fn extrusion_end_conditions() {
         "{HEAD}sketch s on xy {{\n  point o at (0, 0)\n  circle c centre o radius 8\n}}\n\nextrude cone {{\n  sketch = s\n  distance = 10\n  draft = 10 deg\n}}\n\nexpect volume(cone) = 1600.0198933430142 within 0.000001\n"
     ));
 }
+
+#[test]
+fn holes_plain_counterbored_countersunk_and_tapped() {
+    // A plate 60 by 30 by 10, and two holes from a sketch on its top face.
+    let plate = "sketch base on xy {
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 30)
+  point d at (0, 30)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}
+
+extrude plate {
+  sketch = base
+  distance = 10
+}
+
+sketch spots on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {
+  point p1 at (12, 15)
+  point p2 at (48, 15)
+}
+
+";
+    let check = |hole: &str, volume: f64| {
+        let text = format!(
+            "{HEAD}{plate}hole h {{\n  sketch = spots\n  body = plate\n{hole}}}\n\nexpect volume(plate) = {volume} within 0.000001\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{:?}\n{text}", r.error);
+        assert!(r.is_ok(), "{:?}\n{text}", r.expectations);
+    };
+    // M6 clearance (6.6) through the plate.
+    check("  size = M6\n", 17315.761120048144);
+    // Counterbored for a socket head: 11 across, 6.4 deep.
+    check(
+        "  size = M6\n  counterbore_diameter = 11\n  counterbore_depth = 6.4\n",
+        16537.249327747362,
+    );
+    // Countersunk at 90 degrees to 13.44 across.
+    check(
+        "  size = M6\n  countersink_diameter = 13.44\n  countersink_angle = 90 deg\n",
+        16989.462640144728,
+    );
+    // Tapped M6: the 5 mm tap drill, 8 deep.
+    check(
+        "  size = M6\n  fit = tapped\n  depth = 8\n",
+        17685.84073464102,
+    );
+}

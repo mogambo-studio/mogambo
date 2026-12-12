@@ -168,6 +168,19 @@ loft <name> {
   body = <body>
 }
 
+hole <name> {
+  sketch = <sketch>                            # its points no curve uses
+                                               # place the holes
+  body = <body>                                # the body cut
+  diameter = <length>                          # or size = M6 (ISO metric):
+  fit = clearance | tapped                     # with size; clearance by default
+  depth = <length>                             # optional: through by default
+  counterbore_diameter = <length>              # optional, with its depth
+  counterbore_depth = <length>
+  countersink_diameter = <length>              # optional, with its angle
+  countersink_angle = <angle>
+}
+
 shell <name> {
   feature = <extrusion>                        # one that made a body, or
                                                # a revolution
@@ -257,6 +270,12 @@ named by `open` is removed, as the top of a cup is. A revolution of less
 than a whole turn keeps walls of the same thickness at its two caps too,
 unless `open` is `start` or `end`. With `open = none` the
 hollow is closed all round: a void inside the solid.
+
+A hole cuts into the body at each point of its sketch that no curve uses,
+against the sketch's normal: plain, counterbored or countersunk, to a depth
+or through every body. `size` takes the ISO metric coarse sizes from M2 to
+M24, with the medium clearance hole (ISO 273) or the tap drill. Every wall
+is an exact cylinder, cone or plane, named after the hole's point.
 
 A mirror repeats a feature reflected in a plane, its profile mirrored so
 every surface keeps its kind; it follows the feature when that changes.

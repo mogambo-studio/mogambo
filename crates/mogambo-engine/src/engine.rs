@@ -48,6 +48,8 @@ pub(crate) enum Shape {
         extent: crate::command::Extent,
         draft: f64,
     },
+    /// Holes at the sketch's free points.
+    Hole { spec: crate::command::HoleSpec },
     Revolve {
         origin: [f64; 2],
         direction: [f64; 2],
@@ -152,6 +154,7 @@ impl Engine {
             | Command::SketchDimension { .. }
             | Command::SketchRemove { .. }
             | Command::FeatureExtrude { .. }
+            | Command::FeatureHole { .. }
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
             | Command::FeatureBlend { .. }

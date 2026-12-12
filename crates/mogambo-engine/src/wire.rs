@@ -11,7 +11,8 @@ use mogambo_json::Value;
 
 use crate::command::{
     AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec, Extent,
-    FreeEntity, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout, PlaneSpec, TransformSpec,
+    FreeEntity, HoleSpec, METRIC_HOLES, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout,
+    PlaneSpec, TransformSpec,
 };
 use crate::engine::{BodySnapshot, DocumentSnapshot, SketchSnapshot};
 use crate::error::{CommandError, ErrorCode};
@@ -229,6 +230,53 @@ impl Command {
                     draft: f.opt("draft", number)?.unwrap_or(0.0),
                     operation: f.opt("operation", operation)?.unwrap_or_default(),
                     body: f.opt("body", string)?,
+                }
+            }
+            "feature.hole" => {
+                let id = f.req("id", string)?;
+                let sketch = f.req("sketch", string)?;
+                let body = f.req("body", string)?;
+                // A diameter, or a metric size and fit.
+                let diameter = match (f.opt("diameter", number)?, f.opt("size", string)?) {
+                    (Some(d), None) => d,
+                    (None, Some(size)) => {
+                        let fit = f
+                            .opt("fit", string)?
+                            .unwrap_or_else(|| String::from("clearance"));
+                        let (_, tap, clear) = METRIC_HOLES
+                            .iter()
+                            .find(|(n, _, _)| *n == size)
+                            .ok_or_else(|| format!("no metric size is called \"{size}\""))?;
+                        match fit.as_str() {
+                            "tapped" => *tap,
+                            "clearance" => *clear,
+                            other => {
+                                return Err(format!(
+                                    "fit is \"{other}\"; expected \"clearance\" or \"tapped\""
+                                ));
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(String::from(
+                            "a hole takes `diameter` or `size`, one of them",
+                        ));
+                    }
+                };
+                let pair = |v: &Value, at: &str| -> Result<(f64, f64), String> {
+                    let [a, b] = numbers::<2>(v, at)?;
+                    Ok((a, b))
+                };
+                Self::FeatureHole {
+                    id,
+                    sketch,
+                    spec: HoleSpec {
+                        diameter,
+                        depth: f.opt("depth", number)?,
+                        counterbore: f.opt("counterbore", pair)?,
+                        countersink: f.opt("countersink", pair)?,
+                    },
+                    body,
                 }
             }
             "feature.revolve" => Self::FeatureRevolve {

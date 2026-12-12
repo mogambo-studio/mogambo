@@ -116,6 +116,14 @@ corner of each of the others: with one, every section moves to keep its
 corner on the guide; with two, it also turns and scales to keep both. The
 sides follow the guides to within a hundredth of the resolution.
 
+`{"op": "feature.hole", "id": "h", "sketch": "spots", "body": "plate", "size": "M6"}`
+cuts a hole at every point of the sketch that no curve uses, going in
+against the sketch's normal. Give `"diameter"`, or `"size"` (ISO metric
+coarse, M2 to M24, in millimetres) with `"fit": "clearance"` (the default,
+ISO 273 medium) or `"tapped"` (the tap drill). `"depth"` makes it blind;
+without it the hole goes through every body. `"counterbore": [diameter,
+depth]` or `"countersink": [diameter, angle in degrees]` shape its mouth.
+
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the
 `open` cap (`end`, `start` or `none`) removed; the profile is offset inward

@@ -35,7 +35,7 @@ fillet corners, shells of changed bodies, direct editing.
 | Booleans of curved surfaces crossing at angles: cross holes, tees, oblique cuts of cones and tori | 2 | done, except surfaces meeting tangentially |
 | Booleans of freeform (NURBS) surfaces | 2 | partial: NURBS faces cut, join and intersect with analytic and NURBS faces through projection-based marching; tenths of a second rather than milliseconds |
 | Sketch on a face, reference planes, axes and points | 2 | planned |
-| Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | planned |
+| Hole wizard: drilled, counterbore, countersink, tapped, standards | 2 | partial: plain, counterbored and countersunk holes at sketch points, blind or through, exact; ISO metric coarse clearance and tap drill sizes; thread records, drill points and head size tables next |
 | Fillets and chamfers, constant and variable | 2 | partial: constant fillets and chamfers on straight edges between flat faces and on hole and boss rims; no corner blends yet |
 | Shell, draft, rib, thicken | 2 | partial: shells of extrusions and of revolutions, whole or partial, exact, open at a face or closed all round, leaving a void; solids hold voids and STEP reads and writes them; shells of bodies changed by later features are next |
 | Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |

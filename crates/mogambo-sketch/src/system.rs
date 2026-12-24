@@ -127,7 +127,10 @@ impl System {
                     radii.insert(id.clone(), values.len());
                     values.push(*radius);
                 }
-                Entity::Line { .. } | Entity::Arc { .. } | Entity::Ellipse { .. } => {}
+                Entity::Line { .. }
+                | Entity::Arc { .. }
+                | Entity::Ellipse { .. }
+                | Entity::Spline { .. } => {}
             }
         }
         let mut system = Self {
@@ -191,6 +194,7 @@ impl System {
                 [point(center), point(start), point(end)].concat()
             }
             Entity::Ellipse { center, .. } => point(center).to_vec(),
+            Entity::Spline { through, .. } => through.iter().flat_map(|p| point(p)).collect(),
         }
     }
 
@@ -377,7 +381,10 @@ impl System {
                     *y = self.values[k + 1];
                 }
                 Entity::Circle { radius, .. } => *radius = self.values[self.radii[id]],
-                Entity::Line { .. } | Entity::Arc { .. } | Entity::Ellipse { .. } => {}
+                Entity::Line { .. }
+                | Entity::Arc { .. }
+                | Entity::Ellipse { .. }
+                | Entity::Spline { .. } => {}
             }
         }
     }

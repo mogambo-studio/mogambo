@@ -30,7 +30,9 @@ mod dual;
 mod linalg;
 mod model;
 mod solve;
+mod spline;
 mod system;
 
 pub use model::{Constraint, Entity, Sketch, SketchError};
 pub use solve::{EntityStatus, FailureKind, SolveFailure, SolveReport};
+pub use spline::{Bezier, bezier_point, spline_through};

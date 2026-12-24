@@ -43,6 +43,58 @@ def round_ellipse(a, b):
     return pi * (a + b) * total
 
 
+def simpson(f, n=20000):
+    """The integral of f from 0 to 1, by Simpson's rule."""
+    h = 1.0 / n
+    total = f(0.0) + f(1.0)
+    for k in range(1, n):
+        total += (4 if k % 2 else 2) * f(k * h)
+    return total * h / 3
+
+
+# Two splines have closed forms, with f(u) = 1.5u - 0.5u^3 and its slope
+# f'(u) = 1.5(1 - u^2).
+#
+# The closed one through (r,0), (0,r), (-r,0), (0,-r): the second
+# derivatives of x are (-3r, 0, 3r, 0) a step, since (M[i-1] + 4M[i] +
+# M[i+1])/6 is the second difference of (r, 0, -r, 0); so a quarter of it
+# is (r f(1-t), r f(t)). It encloses 4 r^2 times the integral of
+# f(1-t) f'(t), which is 61/80: 61 r^2 / 20.
+#
+# The open one through (-a,0), (0,b), (a,0) does not bend at its ends and
+# bends by (0, -3b) a step in the middle; so its first half is
+# (-a + a t, b f(t)), with 2 a b times the integral of f, 5/8, between it
+# and the line joining its ends: 1.25 a b.
+def spline_f(u):
+    return 1.5 * u - 0.5 * u**3
+
+
+def spline_df(u):
+    return 1.5 * (1 - u * u)
+
+
+def round_spline(r):
+    """The length round the closed spline through a square's corners."""
+    return 4 * simpson(lambda t: r * sqrt(spline_df(1 - t) ** 2 + spline_df(t) ** 2))
+
+
+def arch_spline(a, b):
+    """The length of the open spline through (-a,0), (0,b), (a,0)."""
+    return 2 * simpson(lambda t: sqrt(a * a + (b * spline_df(t)) ** 2))
+
+
+def cone_over_round_spline(r, apex):
+    """The slanting area of the cone from the closed spline up to a point
+    `apex` above its centre: half of |(C - A) x C'| summed round it."""
+
+    def element(t):
+        x, y = r * spline_f(1 - t), r * spline_f(t)
+        dx, dy = -r * spline_df(1 - t), r * spline_df(t)
+        return sqrt(apex * apex * (dx * dx + dy * dy) + (x * dy - y * dx) ** 2)
+
+    return 0.5 * 4 * simpson(element)
+
+
 def frustum(r1, r2, h):
     return pi * h / 3 * (r1 * r1 + r1 * r2 + r2 * r2)
 
@@ -222,6 +274,36 @@ HAND = {
             (
                 pi * (200 - 36) * 5,
                 2 * pi * (200 - 36) + 5 * (round_ellipse(20, 10) + round_ellipse(12, 3)),
+            ),
+        ],
+        1e-12,
+    ),
+    "splined": (
+        # A block 16 wide and 3 high under an arch through (-8,0), (0,6)
+        # and (8,0): 48 + 1.25 * 8 * 6 = 108 in outline, extruded by 4;
+        # in area its two ends and 4 times the way round. Then a hole of
+        # radius 2 through it.
+        [
+            (108 * 4, 2 * 108 + 4 * (16 + 3 + 3 + arch_spline(8, 6))),
+            (
+                108 * 4 - pi * 4 * 4,
+                2 * 108 + 4 * (16 + 3 + 3 + arch_spline(8, 6)) + hole(2, 4),
+            ),
+        ],
+        1e-12,
+    ),
+    "pebble": (
+        # The closed spline through the corners of a square 10 out,
+        # 61 * 100 / 20 = 305 in outline, extruded by 5. Then lofted to
+        # the same shape half the size, 6 up: a frustum of the cone that
+        # comes to a point 12 up, so (305 + sqrt(305 * 76.25) + 76.25)
+        # * 6 / 3 in volume, and in area its two ends and three quarters
+        # of that cone's slanting side.
+        [
+            (305 * 5, 2 * 305 + 5 * round_spline(10)),
+            (
+                6 / 3 * (305 + sqrt(305 * 76.25) + 76.25),
+                305 + 76.25 + 0.75 * cone_over_round_spline(10, 12),
             ),
         ],
         1e-12,

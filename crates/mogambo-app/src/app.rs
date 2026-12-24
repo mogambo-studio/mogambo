@@ -782,6 +782,14 @@ fn sketch_curves(s: &mogambo_document::Sketch) -> Value {
                     ("id", Value::from(id.as_str())),
                     ("points", Value::from(vec![centre.as_str()])),
                 ])),
+                SketchStmt::Spline { id, through, .. } => Some(Value::object([
+                    ("kind", Value::from("spline")),
+                    ("id", Value::from(id.as_str())),
+                    (
+                        "points",
+                        Value::from(through.iter().map(String::as_str).collect::<Vec<_>>()),
+                    ),
+                ])),
                 SketchStmt::Arc {
                     id,
                     centre,

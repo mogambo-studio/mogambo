@@ -429,6 +429,10 @@ pub struct SketchSnapshot {
     /// Every ellipse, by identifier: its larger radius, its smaller, and
     /// the angle of the larger from the X axis in degrees.
     pub ellipses: BTreeMap<String, [f64; 3]>,
+    /// Every spline, by identifier, as points along it close enough
+    /// together to draw it by: sixteen steps between each two of the
+    /// points it passes through, a closed one ending where it began.
+    pub splines: BTreeMap<String, Vec<[f64; 2]>>,
     /// Number of constraints.
     pub constraints: usize,
 }
@@ -438,6 +442,7 @@ impl SketchSnapshot {
         let mut points = BTreeMap::new();
         let mut radii = BTreeMap::new();
         let mut ellipses = BTreeMap::new();
+        let mut splines = BTreeMap::new();
         for (id, entity) in s.sketch.entities() {
             match entity {
                 Entity::Point { x, y } => {
@@ -454,6 +459,20 @@ impl SketchSnapshot {
                 } => {
                     ellipses.insert(id.to_owned(), [*major, *minor, *angle]);
                 }
+                Entity::Spline { .. } => {
+                    // None while two of its points in a row coincide.
+                    if let Some(pieces) = s.sketch.spline(id) {
+                        let mut walk: Vec<[f64; 2]> = pieces
+                            .iter()
+                            .flat_map(|b| {
+                                (0..16)
+                                    .map(move |k| mogambo_sketch::bezier_point(b, k as f64 / 16.0))
+                            })
+                            .collect();
+                        walk.push(pieces[pieces.len() - 1][3]);
+                        splines.insert(id.to_owned(), walk);
+                    }
+                }
                 Entity::Line { .. } | Entity::Arc { .. } => {}
             }
         }
@@ -464,6 +483,7 @@ impl SketchSnapshot {
             points,
             radii,
             ellipses,
+            splines,
             constraints: s.sketch.constraints().count(),
         }
     }

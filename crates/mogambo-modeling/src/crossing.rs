@@ -51,7 +51,9 @@ impl Shape {
                 r: *radius,
                 arc: None,
             },
-            Segment::Ellipse { .. } => unreachable!("ellipses are left out of the check"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("ellipses and splines are left out of the exact check")
+            }
         }
     }
 
@@ -198,19 +200,40 @@ fn ends(s: &Segment) -> Vec<(&str, [f64; 2])> {
             to_point,
             ..
         } => vec![(from_point.as_str(), *from), (to_point.as_str(), *to)],
-        Segment::Circle { .. } | Segment::Ellipse { .. } => Vec::new(),
+        Segment::Circle { .. } | Segment::Ellipse { .. } | Segment::Spline { .. } => Vec::new(),
     }
 }
 
 /// The first pair of segments, in the order given, that cross, touch or
 /// overlap anywhere other than at a sketch point they share as ends.
 pub(crate) fn first_crossing<'a>(segments: &[&'a Segment], tol: f64) -> Option<(&'a str, &'a str)> {
+    // A spline is checked by walking it, and whatever it is checked
+    // against, in short straight steps: a crossing is found, a bare touch
+    // is not.
+    for (i, s) in segments.iter().enumerate() {
+        let Segment::Spline { closed, .. } = s else {
+            continue;
+        };
+        let walked = s.polyline();
+        if steps_cross(&walked, &walked, Some(*closed)) {
+            return Some((s.id(), s.id()));
+        }
+        for (j, t) in segments.iter().enumerate() {
+            if j == i || (j < i && matches!(t, Segment::Spline { .. })) {
+                continue;
+            }
+            if steps_cross(&walked, &t.polyline(), None) {
+                let (first, second) = if i < j { (s, t) } else { (t, s) };
+                return Some((first.id(), second.id()));
+            }
+        }
+    }
     // An ellipse is not checked against the others yet: so far it is
     // used only as a profile by itself.
     let segments: Vec<&'a Segment> = segments
         .iter()
         .copied()
-        .filter(|s| !matches!(s, Segment::Ellipse { .. }))
+        .filter(|s| !matches!(s, Segment::Ellipse { .. } | Segment::Spline { .. }))
         .collect();
     let shapes: Vec<Shape> = segments.iter().map(|s| Shape::of(s)).collect();
     for i in 0..segments.len() {
@@ -237,6 +260,30 @@ pub(crate) fn first_crossing<'a>(segments: &[&'a Segment], tol: f64) -> Option<(
         }
     }
     None
+}
+
+/// Whether a step of `a` crosses a step of `b` from one side to the
+/// other. With `itself`, the two are one walk, whose neighbouring steps
+/// are left out, the last and the first too when it is closed.
+fn steps_cross(a: &[[f64; 2]], b: &[[f64; 2]], itself: Option<bool>) -> bool {
+    let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let steps = a.len() - 1;
+    for (i, s) in a.windows(2).enumerate() {
+        for (j, t) in b.windows(2).enumerate() {
+            if let Some(closed) = itself
+                && (j <= i + 1 || (closed && i == 0 && j == steps - 1))
+            {
+                continue;
+            }
+            let across = side(t[0], t[1], s[0]) * side(t[0], t[1], s[1]) < 0.0;
+            if across && side(s[0], s[1], t[0]) * side(s[0], s[1], t[1]) < 0.0 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Whether two shapes on the same line or circle share more than points.

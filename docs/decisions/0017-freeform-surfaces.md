@@ -167,6 +167,18 @@ across the profiles with a B-spline of up to the third degree, at stations
 spaced by the distances between the profiles' centres, so their sides pass
 through every profile and circles stay circles at every height.
 
+A sketch spline is the cubic through its points with no jump in direction
+or bend, walked by the distances between them, not bending at an open
+end and periodic when closed. It is kept as one Bézier piece between each
+two points, so any two profiles' curves can be matched span for span
+without a common knot vector. Lines, arcs and ellipses are quadratic
+along the profile; where a spline is matched with one of them that curve
+is raised a degree, on its weighted control points, which leaves it the
+same curve, and the side is cubic along the profile. An extruded spline
+is a loft from its outline to itself moved along, as an ellipse is, so
+one construction makes both, and a spline's wall is one face however
+many points it passes through.
+
 Guide curves control position and scale, as in the systems people move
 from: one guide moves every section so its corner stays on the guide, and
 two also turn and scale it so both corners do. Sections in between are

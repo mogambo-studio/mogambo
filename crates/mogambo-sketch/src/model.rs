@@ -54,6 +54,15 @@ pub enum Entity {
         /// in degrees.
         angle: f64,
     },
+    /// A smooth curve through points, in order: see
+    /// [`spline_through`](crate::spline_through). The points move with the
+    /// sketch and the curve with them; no constraint refers to it yet.
+    Spline {
+        /// The points it passes through.
+        through: Vec<String>,
+        /// True if it runs on from its last point to its first.
+        closed: bool,
+    },
 }
 
 impl Entity {
@@ -63,6 +72,7 @@ impl Entity {
             Self::Line { .. } => Kind::Line,
             Self::Circle { .. } | Self::Arc { .. } => Kind::Curve,
             Self::Ellipse { .. } => Kind::Ellipse,
+            Self::Spline { .. } => Kind::Spline,
         }
     }
 }
@@ -73,6 +83,7 @@ enum Kind {
     Line,
     Curve,
     Ellipse,
+    Spline,
 }
 
 impl fmt::Display for Kind {
@@ -82,6 +93,7 @@ impl fmt::Display for Kind {
             Self::Line => "a line",
             Self::Curve => "a circle or arc",
             Self::Ellipse => "an ellipse",
+            Self::Spline => "a spline",
         })
     }
 }
@@ -462,6 +474,42 @@ impl Sketch {
         Ok(())
     }
 
+    /// Adds a smooth curve through existing points, in order: open, from
+    /// the first to the last, or `closed`, running on to the first again.
+    pub fn add_spline(
+        &mut self,
+        id: &str,
+        through: &[&str],
+        closed: bool,
+    ) -> Result<(), SketchError> {
+        self.fresh(id)?;
+        for p in through {
+            self.expect(p, Kind::Point)?;
+        }
+        let least = if closed { 3 } else { 2 };
+        if through.len() < least {
+            return Err(SketchError::InvalidValue(format!(
+                "{} spline needs {least} points or more",
+                if closed { "a closed" } else { "a" }
+            )));
+        }
+        for (i, p) in through.iter().enumerate() {
+            if through[..i].contains(p) {
+                return Err(SketchError::InvalidValue(format!(
+                    "a spline passes through each of its points once; {p} is given twice"
+                )));
+            }
+        }
+        self.entities.insert(
+            id.to_owned(),
+            Entity::Spline {
+                through: through.iter().map(|p| (*p).to_owned()).collect(),
+                closed,
+            },
+        );
+        Ok(())
+    }
+
     /// Adds an arc about `center`, anticlockwise from `start` to `end`.
     pub fn add_arc(
         &mut self,
@@ -585,6 +633,20 @@ impl Sketch {
             }
             _ => None,
         }
+    }
+
+    /// The cubic pieces of a spline as it now lies, one from each of its
+    /// points to the next. `None` if `id` is no spline, or if two of its
+    /// points in a row have come to lie on one another.
+    pub fn spline(&self, id: &str) -> Option<Vec<crate::Bezier>> {
+        let Entity::Spline { through, closed } = self.entities.get(id)? else {
+            return None;
+        };
+        let points: Vec<[f64; 2]> = through
+            .iter()
+            .map(|p| self.point(p))
+            .collect::<Option<_>>()?;
+        crate::spline_through(&points, *closed, self.tolerance.resolution())
     }
 
     /// The tolerance the sketch is solved to.

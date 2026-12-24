@@ -1,0 +1,145 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "side",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "side",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "a",
+          "at": [
+            -8,
+            -3
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "b",
+          "at": [
+            8,
+            -3
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "c",
+          "at": [
+            8,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "d",
+          "at": [
+            -8,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "top",
+          "at": [
+            0,
+            6
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "base",
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "kind": "line",
+          "id": "right",
+          "from": "b",
+          "to": "c"
+        },
+        {
+          "kind": "spline",
+          "id": "roof",
+          "through": [
+            "d",
+            "top",
+            "c"
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "left",
+          "from": "d",
+          "to": "a"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "block",
+      "sketch": "side",
+      "distance": 4
+    },
+    {
+      "op": "measure.mass",
+      "body": "block"
+    },
+    {
+      "op": "sketch.create",
+      "id": "bore",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "bore",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            0,
+            1
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "h",
+          "center": "o",
+          "radius": 2
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "hole",
+      "sketch": "bore",
+      "distance": 4,
+      "operation": "cut",
+      "body": "block"
+    },
+    {
+      "op": "measure.mass",
+      "body": "block"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "block"
+      ],
+      "file": "splined.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "block"
+      ],
+      "file": "splined.stl"
+    }
+  ]
+}

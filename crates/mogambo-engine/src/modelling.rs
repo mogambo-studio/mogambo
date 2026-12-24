@@ -1426,6 +1426,9 @@ impl Engine {
                 Entity::Ellipse { .. } => {
                     return Err(bad("an ellipse cannot be a path"));
                 }
+                Entity::Spline { .. } => {
+                    return Err(bad("a spline cannot be a path yet"));
+                }
                 Entity::Point { .. } => {}
             }
         }
@@ -1613,6 +1616,10 @@ impl Engine {
                 } => mirrored
                     .add_ellipse(name, center, *major, *minor, 180.0 - angle)
                     .map_err(fail)?,
+                mogambo_sketch::Entity::Spline { through, closed } => {
+                    let through: Vec<&str> = through.iter().map(String::as_str).collect();
+                    mirrored.add_spline(name, &through, *closed).map_err(fail)?
+                }
             }
         }
         match shape {
@@ -1677,6 +1684,7 @@ impl Engine {
                 Entity::Circle { center, .. } | Entity::Ellipse { center, .. } => {
                     used.insert(center.clone());
                 }
+                Entity::Spline { through, .. } => used.extend(through.iter().cloned()),
                 Entity::Point { .. } => {}
             }
         }
@@ -2434,6 +2442,7 @@ impl Engine {
                     Entity::Circle { center, .. } | Entity::Ellipse { center, .. } => {
                         used.insert(center.clone());
                     }
+                    Entity::Spline { through, .. } => used.extend(through.iter().cloned()),
                     Entity::Point { .. } => {}
                 }
             }
@@ -2688,6 +2697,14 @@ fn add_entity(s: &mut Sketch, e: &EntitySpec) -> Result<(), CommandError> {
             minor,
             angle,
         } => s.add_ellipse(id, center, *major, *minor, *angle),
+        EntitySpec::Spline {
+            id,
+            through,
+            closed,
+        } => {
+            let through: Vec<&str> = through.iter().map(String::as_str).collect();
+            s.add_spline(id, &through, *closed)
+        }
         EntitySpec::Arc {
             id,
             center,

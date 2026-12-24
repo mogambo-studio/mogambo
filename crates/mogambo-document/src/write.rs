@@ -143,6 +143,16 @@ fn sketch_line(out: &mut String, l: &Line) {
                 let _ = write!(out, " angle {}", expr(angle));
             }
         }
+        SketchStmt::Spline {
+            id,
+            through,
+            closed,
+        } => {
+            let _ = write!(out, "spline {id} through {}", through.join(" "));
+            if *closed {
+                out.push_str(" closed");
+            }
+        }
         SketchStmt::Circle {
             id,
             centre,

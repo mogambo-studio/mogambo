@@ -714,6 +714,16 @@ pub enum EntitySpec {
         /// anticlockwise, in degrees.
         angle: f64,
     },
+    /// A smooth curve through points, in order.
+    Spline {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// The points it passes through: two or more, or three or more
+        /// when closed.
+        through: Vec<String>,
+        /// True if it runs on from its last point to its first.
+        closed: bool,
+    },
     /// An arc running anticlockwise from `from` to `to` about `center`.
     Arc {
         /// Identifier, unique within the sketch.

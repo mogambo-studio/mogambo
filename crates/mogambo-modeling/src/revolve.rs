@@ -144,10 +144,15 @@ pub fn revolve(
         .iter()
         .flat_map(|r| core::iter::once(&r.outer).chain(&r.holes))
         .flat_map(|l| &l.segments)
-        .find(|s| matches!(s, Segment::Ellipse { .. }))
+        .find(|s| matches!(s, Segment::Ellipse { .. } | Segment::Spline { .. }))
     {
+        let what = if matches!(ellipse, Segment::Spline { .. }) {
+            "a spline"
+        } else {
+            "an ellipse"
+        };
         return Err(RevolveError::Unsupported(format!(
-            "{} is an ellipse, and an ellipse is not revolved yet",
+            "{} is {what}, and {what} is not revolved yet",
             ellipse.id()
         )));
     }
@@ -242,7 +247,9 @@ fn samples(seg: &Segment) -> Vec<[f64; 2]> {
             .collect::<Vec<_>>()
     };
     match seg {
-        Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
+        Segment::Ellipse { .. } | Segment::Spline { .. } => {
+            unreachable!("neither is revolved yet")
+        }
         Segment::Line { from, to, .. } => vec![*from, *to],
         Segment::Arc {
             center,
@@ -608,7 +615,9 @@ impl Builder<'_> {
         };
         let f = self.sketch_plane;
         match seg {
-            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("neither is revolved yet")
+            }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
                 let c = self.b.add_curve(moved(Curve::line(&self.tol, p, q - p)?));
@@ -723,7 +732,9 @@ impl Builder<'_> {
         let f = self.sketch_plane;
         let az = self.axis.z();
         let (mid, tangent) = match seg {
-            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("neither is revolved yet")
+            }
             Segment::Line { from, to, .. } => {
                 let m = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
                 (self.at(m), self.at(*to) - self.at(*from))
@@ -755,7 +766,9 @@ impl Builder<'_> {
             .normalized()
             .ok_or(RevolveError::BadAxis)?;
         let surface = match seg {
-            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("neither is revolved yet")
+            }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
                 let ((r0, h0), (r1, h1)) = (self.rh(p), self.rh(q));
@@ -919,7 +932,9 @@ impl Builder<'_> {
 
 fn start_of(seg: &Segment) -> Option<[f64; 2]> {
     match seg {
-        Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
+        Segment::Ellipse { .. } | Segment::Spline { .. } => {
+            unreachable!("neither is revolved yet")
+        }
         Segment::Line { from, .. } | Segment::Arc { from, .. } => Some(*from),
         Segment::Circle { .. } => None,
     }

@@ -104,24 +104,33 @@ pub fn extrude(
         return Err(ExtrudeError::BadDistance(distance));
     }
     let found = profiles(sketch).map_err(ExtrudeError::Profile)?;
-    // An ellipse's wall is no cylinder: it is made as a loft makes it,
-    // from the ellipse to itself moved along.
-    let elliptical = |p: &Profile| {
+    // An ellipse's wall is no cylinder, nor a spline's: they are made as
+    // a loft makes them, from the outline to itself moved along.
+    let has = |p: &Profile, spline: bool| {
         core::iter::once(&p.outer)
             .chain(&p.holes)
             .flat_map(|l| &l.segments)
-            .any(|s| matches!(s, Segment::Ellipse { .. }))
+            .any(|s| match s {
+                Segment::Spline { .. } => spline,
+                Segment::Ellipse { .. } => !spline,
+                _ => false,
+            })
     };
-    if found.iter().any(elliptical) {
+    let splined = found.iter().any(|p| has(p, true));
+    if splined || found.iter().any(|p| has(p, false)) {
         let [only] = &found[..] else {
-            return Err(ExtrudeError::Unsupported(String::from(
-                "an ellipse is extruded so far only as a profile by itself",
-            )));
+            return Err(ExtrudeError::Unsupported(String::from(if splined {
+                "a spline is extruded so far only in a sketch with one outline"
+            } else {
+                "an ellipse is extruded so far only as a profile by itself"
+            })));
         };
         if !only.holes.is_empty() {
-            return Err(ExtrudeError::Unsupported(String::from(
-                "an ellipse is extruded so far only as a profile by itself, with no hole in it and in no other curve",
-            )));
+            return Err(ExtrudeError::Unsupported(String::from(if splined {
+                "a spline is extruded so far only in an outline with no hole in it"
+            } else {
+                "an ellipse is extruded so far only as a profile by itself, with no hole in it and in no other curve"
+            })));
         }
         let moved = Frame3::new(plane.origin() + plane.z() * distance, plane.z(), plane.x())
             .expect("a frame's axes are perpendicular");
@@ -311,7 +320,9 @@ impl<'a> Builder<'a> {
             )?;
             let surface = self.side_surface(segment)?;
             let face_sense = match segment {
-                Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
+                Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                    unreachable!("ellipses and splines are extruded as a loft")
+                }
                 Segment::Line { .. } => Sense::Same,
                 Segment::Arc { ccw, .. } | Segment::Circle { ccw, .. } => {
                     if *ccw {
@@ -350,7 +361,9 @@ impl<'a> Builder<'a> {
         after: NameId,
     ) -> Result<Corner, ExtrudeError> {
         let (point, vertical_name, faces_at): (Point3, NameId, Vec<NameId>) = match segment {
-            Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("ellipses and splines are extruded as a loft")
+            }
             Segment::Line { from, .. } | Segment::Arc { from, .. } => {
                 let name = self.b.names().edge(before, after)?;
                 (self.at(*from, 0.0), name, vec![before, after])
@@ -411,7 +424,9 @@ impl<'a> Builder<'a> {
             (self.height, top_name, (start.1, end.1)),
         ] {
             let edge = match segment {
-                Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
+                Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                    unreachable!("ellipses and splines are extruded as a loft")
+                }
                 Segment::Line { from, to, .. } => {
                     let (p, q) = (self.at(*from, level), self.at(*to, level));
                     let c = self.b.add_curve(Curve::line(&self.tol, p, q - p)?);
@@ -470,7 +485,9 @@ impl<'a> Builder<'a> {
         segment: &Segment,
     ) -> Result<mogambo_topology::SurfaceId, ExtrudeError> {
         let surface = match segment {
-            Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
+            Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("ellipses and splines are extruded as a loft")
+            }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from, 0.0), self.at(*to, 0.0));
                 let along = q - p;

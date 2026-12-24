@@ -95,6 +95,7 @@ pub(crate) fn names(s: &Sketch) -> BTreeSet<String> {
             | SketchStmt::Line { id, .. }
             | SketchStmt::Circle { id, .. }
             | SketchStmt::Ellipse { id, .. }
+            | SketchStmt::Spline { id, .. }
             | SketchStmt::Arc { id, .. }
             | SketchStmt::Driven { id, .. } => Some(id.clone()),
             SketchStmt::Constraint { id, .. } => id.clone(),
@@ -109,6 +110,7 @@ pub(crate) fn uses(stmt: &SketchStmt) -> Vec<&str> {
         SketchStmt::Driven { refs, .. } => refs.iter().map(String::as_str).collect(),
         SketchStmt::Line { from, to, .. } => vec![from, to],
         SketchStmt::Circle { centre, .. } | SketchStmt::Ellipse { centre, .. } => vec![centre],
+        SketchStmt::Spline { through, .. } => through.iter().map(String::as_str).collect(),
         SketchStmt::Arc {
             centre, from, to, ..
         } => vec![centre, from, to],
@@ -126,6 +128,7 @@ pub(crate) fn id_of(stmt: &SketchStmt) -> Option<&str> {
         | SketchStmt::Line { id, .. }
         | SketchStmt::Circle { id, .. }
         | SketchStmt::Ellipse { id, .. }
+        | SketchStmt::Spline { id, .. }
         | SketchStmt::Arc { id, .. }
         | SketchStmt::Driven { id, .. } => Some(id),
         SketchStmt::Constraint { id, .. } => id.as_deref(),

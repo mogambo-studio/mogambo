@@ -4,7 +4,7 @@ use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mogambo_math::scalar;
-use mogambo_sketch::{Entity, Sketch};
+use mogambo_sketch::{Bezier, Entity, Sketch, bezier_point};
 
 use crate::crossing::first_crossing;
 
@@ -71,6 +71,43 @@ pub enum Segment {
         /// True if the loop runs anticlockwise.
         ccw: bool,
     },
+    /// A smooth curve through points: between two of them, or closed, when
+    /// it is a loop by itself.
+    Spline {
+        /// The sketch spline.
+        id: String,
+        /// Its cubic pieces, in loop direction.
+        pieces: Vec<Bezier>,
+        /// The sketch point it starts at.
+        from_point: String,
+        /// The sketch point it ends at: the same one if it is closed.
+        to_point: String,
+        /// True if it runs on from its last point to its first.
+        closed: bool,
+    },
+}
+
+/// Twice the signed area a cubic piece contributes to its loop: the sum of
+/// `x dy - y dx` along it, a polynomial of the fifth degree, which three
+/// Gauss points sum exactly.
+fn bezier_double_area(b: &Bezier) -> f64 {
+    let half = 0.5 * scalar::sqrt(0.6);
+    let mut sum = 0.0;
+    for (t, w) in [
+        (0.5 - half, 5.0 / 18.0),
+        (0.5, 8.0 / 18.0),
+        (0.5 + half, 5.0 / 18.0),
+    ] {
+        let s = 1.0 - t;
+        let p = bezier_point(b, t);
+        let d = |k: usize| {
+            3.0 * (s * s * (b[1][k] - b[0][k])
+                + 2.0 * s * t * (b[2][k] - b[1][k])
+                + t * t * (b[3][k] - b[2][k]))
+        };
+        sum += w * (p[0] * d(1) - p[1] * d(0));
+    }
+    sum
 }
 
 impl Segment {
@@ -80,7 +117,8 @@ impl Segment {
             Self::Line { id, .. }
             | Self::Arc { id, .. }
             | Self::Circle { id, .. }
-            | Self::Ellipse { id, .. } => id,
+            | Self::Ellipse { id, .. }
+            | Self::Spline { id, .. } => id,
         }
     }
 
@@ -88,8 +126,14 @@ impl Segment {
     /// circle has none.
     pub fn from_point(&self) -> Option<&str> {
         match self {
-            Self::Line { from_point, .. } | Self::Arc { from_point, .. } => Some(from_point),
-            Self::Circle { .. } | Self::Ellipse { .. } => None,
+            Self::Line { from_point, .. }
+            | Self::Arc { from_point, .. }
+            | Self::Spline {
+                from_point,
+                closed: false,
+                ..
+            } => Some(from_point),
+            Self::Circle { .. } | Self::Ellipse { .. } | Self::Spline { .. } => None,
         }
     }
 
@@ -162,6 +206,23 @@ impl Segment {
                 angle,
                 ccw: !ccw,
             },
+            Self::Spline {
+                id,
+                pieces,
+                from_point,
+                to_point,
+                closed,
+            } => Self::Spline {
+                id,
+                pieces: pieces
+                    .iter()
+                    .rev()
+                    .map(|b| [b[3], b[2], b[1], b[0]])
+                    .collect(),
+                from_point: to_point,
+                to_point: from_point,
+                closed,
+            },
         }
     }
 
@@ -226,6 +287,19 @@ impl Segment {
                 angle: -angle,
                 ccw: !ccw,
             },
+            Self::Spline {
+                id,
+                pieces,
+                from_point,
+                to_point,
+                closed,
+            } => Self::Spline {
+                id,
+                pieces: pieces.iter().map(|b| b.map(m)).collect(),
+                from_point,
+                to_point,
+                closed,
+            },
         }
     }
 
@@ -258,6 +332,7 @@ impl Segment {
                 let a = TAU * major * minor;
                 if *ccw { a } else { -a }
             }
+            Self::Spline { pieces, .. } => pieces.iter().map(bezier_double_area).sum(),
         }
     }
 
@@ -310,7 +385,22 @@ impl Segment {
                     })
                     .collect()
             }
+            Self::Spline { pieces, .. } => pieces
+                .iter()
+                .flat_map(|b| (0..16).map(move |k| bezier_point(b, k as f64 / 16.0)))
+                .collect(),
         }
+    }
+
+    /// The segment walked in short straight steps, its end included.
+    pub(crate) fn polyline(&self) -> Vec<[f64; 2]> {
+        let mut points = self.samples();
+        points.push(match self {
+            Self::Line { to, .. } | Self::Arc { to, .. } => *to,
+            Self::Circle { .. } | Self::Ellipse { .. } => points[0],
+            Self::Spline { pieces, .. } => pieces[pieces.len() - 1][3],
+        });
+        points
     }
 }
 
@@ -387,6 +477,10 @@ pub enum ProfileError {
     /// Two curves cross, touch or overlap other than at a point they share
     /// as ends.
     Crossing(String, String),
+    /// Two points in a row of a spline lie on one another.
+    Spline(String),
+    /// A curve ends at a point a spline passes through between its ends.
+    Joined(String, String),
 }
 
 impl fmt::Display for ProfileError {
@@ -401,6 +495,17 @@ impl fmt::Display for ProfileError {
                 f,
                 "more than two curves meet at point {p}; a profile's outline must not branch"
             ),
+            Self::Joined(s, p) => write!(
+                f,
+                "a curve ends at point {p}, which the spline {s} passes through between its ends; end the spline there, or the curve elsewhere"
+            ),
+            Self::Spline(s) => write!(
+                f,
+                "two points in a row of the spline {s} lie on one another; move them apart"
+            ),
+            Self::Crossing(a, b) if a == b => {
+                write!(f, "{a} crosses itself; a profile's outline may not cross")
+            }
             Self::Crossing(a, b) => write!(
                 f,
                 "{a} and {b} cross or touch; curves of a profile may meet only at shared end points"
@@ -477,6 +582,24 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
                     ccw: true,
                 }],
             }),
+            Entity::Spline { through, closed } => {
+                let pieces = sketch
+                    .spline(id)
+                    .ok_or_else(|| ProfileError::Spline(id.to_owned()))?;
+                let last = if *closed { 0 } else { through.len() - 1 };
+                let s = Segment::Spline {
+                    id: id.to_owned(),
+                    pieces,
+                    from_point: through[0].clone(),
+                    to_point: through[last].clone(),
+                    closed: *closed,
+                };
+                if *closed {
+                    loops.push(ProfileLoop { segments: vec![s] });
+                } else {
+                    open.push(s);
+                }
+            }
             Entity::Point { .. } => {}
         }
     }
@@ -495,9 +618,15 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
                 from_point,
                 to_point,
                 ..
+            }
+            | Segment::Spline {
+                from_point,
+                to_point,
+                closed: false,
+                ..
             } => (from_point.clone(), to_point.clone()),
-            Segment::Circle { .. } | Segment::Ellipse { .. } => {
-                unreachable!("circles and ellipses are not open segments")
+            Segment::Circle { .. } | Segment::Ellipse { .. } | Segment::Spline { .. } => {
+                unreachable!("circles, ellipses and closed splines are not open segments")
             }
         }
     };
@@ -506,6 +635,19 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
         let (a, b) = ends(s);
         at.entry(a).or_default().push(i);
         at.entry(b).or_default().push(i);
+    }
+    // A spline's points between its ends are no place for a curve to end.
+    for (id, e) in sketch.entities() {
+        if let Entity::Spline { through, closed } = e {
+            let inner = if *closed {
+                &through[..]
+            } else {
+                &through[1..through.len() - 1]
+            };
+            if let Some(p) = inner.iter().find(|p| at.contains_key(*p)) {
+                return Err(ProfileError::Joined(id.to_owned(), p.clone()));
+            }
+        }
     }
     for (p, uses) in &at {
         match uses.len() {

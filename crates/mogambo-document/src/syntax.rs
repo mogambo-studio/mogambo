@@ -193,6 +193,15 @@ pub enum SketchStmt {
         /// The angle of the larger radius from the sketch's X axis.
         angle: Option<Expr>,
     },
+    /// `spline id through a b c` (and `closed`)
+    Spline {
+        /// Identifier.
+        id: String,
+        /// The points it passes through, in order.
+        through: Vec<String>,
+        /// True if it runs on from its last point to its first.
+        closed: bool,
+    },
     /// `circle id centre c radius r` (or `diameter d`)
     Circle {
         /// Identifier.
@@ -862,6 +871,25 @@ impl Parser {
                     centre,
                     radii,
                     angle,
+                })
+            }
+            "spline" => {
+                let id = self.ident("the spline's name")?;
+                self.keyword("through")?;
+                let mut through = vec![self.ident("a point")?];
+                let mut closed = false;
+                while let Tok::Ident(s) = self.peek().clone() {
+                    self.next();
+                    if s == "closed" {
+                        closed = true;
+                        break;
+                    }
+                    through.push(s);
+                }
+                Ok(SketchStmt::Spline {
+                    id,
+                    through,
+                    closed,
                 })
             }
             "arc" => {

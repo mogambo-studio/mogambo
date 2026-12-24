@@ -627,6 +627,11 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
             minor: f.req("minor", number)?,
             angle: f.opt("angle", number)?.unwrap_or(0.0),
         },
+        "spline" => EntitySpec::Spline {
+            id: f.req("id", string)?,
+            through: f.req("through", strings)?,
+            closed: f.opt("closed", truth)?.unwrap_or(false),
+        },
         "arc" => EntitySpec::Arc {
             id: f.req("id", string)?,
             center: f.req("center", string)?,
@@ -635,7 +640,7 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
         },
         _ => {
             return Err(format!(
-                "no sketch entity is called \"{kind}\"; use point, line, circle or arc"
+                "no sketch entity is called \"{kind}\"; use point, line, circle, arc, ellipse or spline"
             ));
         }
     };
@@ -931,6 +936,18 @@ impl SketchSnapshot {
         }
         if !self.ellipses.is_empty() {
             pairs.push(("ellipses", map(&self.ellipses, |e| Value::from(e.to_vec()))));
+        }
+        if !self.splines.is_empty() {
+            pairs.push((
+                "splines",
+                map(&self.splines, |walk| {
+                    Value::from(
+                        walk.iter()
+                            .map(|p| Value::from(p.to_vec()))
+                            .collect::<Vec<_>>(),
+                    )
+                }),
+            ));
         }
         pairs.push(("constraints", self.constraints.into()));
         obj(pairs)

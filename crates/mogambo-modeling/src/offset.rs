@@ -44,6 +44,7 @@ enum Moved {
 fn moved(s: &Segment, d: f64) -> Result<(Moved, P2, P2), String> {
     match s {
         Segment::Ellipse { .. } => Err(String::from("an ellipse is not offset yet")),
+        Segment::Spline { .. } => Err(String::from("a spline is not offset yet")),
         Segment::Line { from, to, .. } => {
             let dir = sub(*to, *from);
             let l = len(dir);
@@ -180,7 +181,8 @@ pub fn shell_revolved_profile(
                     }
                     Segment::Arc { id, .. }
                     | Segment::Circle { id, .. }
-                    | Segment::Ellipse { id, .. } => {
+                    | Segment::Ellipse { id, .. }
+                    | Segment::Spline { id, .. } => {
                         known.insert(id.clone());
                     }
                 }

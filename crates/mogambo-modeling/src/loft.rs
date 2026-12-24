@@ -6,7 +6,8 @@
 //! the corners nearest each other; each matched pair becomes a ruled
 //! surface: straight lines join corresponding points. A ruled surface
 //! between lines and arcs is exactly a NURBS surface, quadratic along the
-//! profile and linear across, so the loft is exact. Its caps are the two
+//! profile and linear across, so the loft is exact; where a spline is one
+//! of the pair it is cubic along the profile, and as exact. Its caps are the two
 //! profiles' planes and its edges keep their exact lines, arcs and
 //! circles.
 
@@ -51,7 +52,7 @@ impl fmt::Display for LoftError {
 impl std::error::Error for LoftError {}
 
 /// One curve of a loop in model space, in the direction of travel.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Piece {
     Line {
         a: Point3,
@@ -76,6 +77,23 @@ enum Piece {
         from: f64,
         sweep: f64,
     },
+    /// A smooth curve as cubic Bézier pieces end to end.
+    Spline {
+        pieces: Vec<[Point3; 4]>,
+    },
+}
+
+/// The point of a cubic Bézier piece where its three blossom arguments
+/// are `u`: its point at `t` when all three are `t`, and with two values
+/// the shaping points of the stretch between them.
+fn blossom(b: &[Point3; 4], u: [f64; 3]) -> Point3 {
+    let mix = |p: Point3, q: Point3, t: f64| p + (q - p) * t;
+    let a = [
+        mix(b[0], b[1], u[0]),
+        mix(b[1], b[2], u[0]),
+        mix(b[2], b[3], u[0]),
+    ];
+    mix(mix(a[0], a[1], u[1]), mix(a[1], a[2], u[1]), u[2])
 }
 
 /// The point of an ellipse at an angle.
@@ -89,6 +107,7 @@ impl Piece {
         match *self {
             Self::Line { a, .. } | Self::Arc { a, .. } => a,
             Self::Ellipse { c, u, v, from, .. } => on_ellipse(c, u, v, from),
+            Self::Spline { ref pieces } => pieces[0][0],
         }
     }
 
@@ -105,6 +124,7 @@ impl Piece {
                 from,
                 sweep,
             } => on_ellipse(c, u, v, from + sweep),
+            Self::Spline { ref pieces } => pieces[pieces.len() - 1][3],
         }
     }
 
@@ -134,18 +154,88 @@ impl Piece {
                 from: -(from + sweep),
                 sweep,
             },
+            Self::Spline { ref pieces } => Self::Spline {
+                pieces: pieces
+                    .iter()
+                    .rev()
+                    .map(|b| [b[3], b[2], b[1], b[0]])
+                    .collect(),
+            },
         }
     }
 
     /// Spans of at most a quarter turn, so the rational weights stay well
-    /// away from zero.
+    /// away from zero; a spline's are its pieces.
     fn spans(&self) -> usize {
         match *self {
             Self::Line { .. } => 1,
             Self::Arc { sweep, .. } | Self::Ellipse { sweep, .. } => {
                 (sweep / (TAU / 4.0) - 1e-9).ceil().max(1.0) as usize
             }
+            Self::Spline { ref pieces } => pieces.len(),
         }
+    }
+
+    /// The degree the curve is exact at: lines, arcs and ellipses are
+    /// quadratic, a spline cubic.
+    fn degree(&self) -> usize {
+        match self {
+            Self::Spline { .. } => 3,
+            _ => 2,
+        }
+    }
+
+    /// The curve as NURBS control points and weights of `degree`, in `n`
+    /// spans, each a Bézier piece: `n` is at least [`Piece::spans`] and
+    /// `degree` at least [`Piece::degree`], and no more than three.
+    fn control(&self, n: usize, degree: usize) -> (Vec<Point3>, Vec<f64>) {
+        if let Self::Spline { pieces } = self {
+            // More spans than pieces: the first pieces are cut in equal
+            // parts, which leaves the curve as it is.
+            let m = pieces.len();
+            let mut pts = vec![pieces[0][0]];
+            for (i, piece) in pieces.iter().enumerate() {
+                let parts = n / m + usize::from(i < n % m);
+                if parts == 1 {
+                    pts.extend([piece[1], piece[2], piece[3]]);
+                    continue;
+                }
+                for j in 0..parts {
+                    let (t0, t1) = (j as f64 / parts as f64, (j + 1) as f64 / parts as f64);
+                    pts.push(blossom(piece, [t0, t0, t1]));
+                    pts.push(blossom(piece, [t0, t1, t1]));
+                    pts.push(if j + 1 == parts {
+                        piece[3]
+                    } else {
+                        blossom(piece, [t1, t1, t1])
+                    });
+                }
+            }
+            let ws = vec![1.0; pts.len()];
+            return (pts, ws);
+        }
+        let (pts, ws) = self.quadratic(n);
+        if degree == 2 {
+            return (pts, ws);
+        }
+        // Raised a degree, span by span, on the weighted points: the same
+        // curve, with two shaping points to a span in place of one.
+        let h = |k: usize| (pts[k].to_vec() * ws[k], ws[k]);
+        let unweighted = |(p, w): (Vec3, f64)| (Point3::new(p.x / w, p.y / w, p.z / w), w);
+        let mut out = vec![pts[0]];
+        let mut weights = vec![ws[0]];
+        for span in 0..n {
+            let (h0, h1, h2) = (h(2 * span), h(2 * span + 1), h(2 * span + 2));
+            let first = ((h0.0 + h1.0 * 2.0) * (1.0 / 3.0), (h0.1 + 2.0 * h1.1) / 3.0);
+            let second = ((h1.0 * 2.0 + h2.0) * (1.0 / 3.0), (2.0 * h1.1 + h2.1) / 3.0);
+            for (p, w) in [unweighted(first), unweighted(second)] {
+                out.push(p);
+                weights.push(w);
+            }
+            out.push(pts[2 * span + 2]);
+            weights.push(ws[2 * span + 2]);
+        }
+        (out, weights)
     }
 
     /// The curve as quadratic NURBS control points and weights in `n`
@@ -200,6 +290,7 @@ impl Piece {
                 pts.push(on_ellipse(c, u, v, from + sweep));
                 ws.push(1.0);
             }
+            Self::Spline { .. } => unreachable!("a spline is cubic: see `control`"),
         }
         (pts, ws)
     }
@@ -212,6 +303,13 @@ impl Piece {
                 Curve::line(tol, a, b - a).map_err(bad)?,
                 [0.0, a.distance(b)],
             )),
+            Self::Spline { ref pieces } => {
+                let n = pieces.len();
+                let (points, weights) = self.control(n, 3);
+                let curve =
+                    NurbsCurve::new(tol, 3, profile_knots(n, 3), points, weights).map_err(bad)?;
+                Ok((Curve::Nurbs(std::sync::Arc::new(curve)), [0.0, 1.0]))
+            }
             Self::Ellipse {
                 c,
                 u,
@@ -250,7 +348,7 @@ fn analytic_side(
     top: &Piece,
     x_axis: Vec3,
 ) -> Result<Option<Surface>, LoftError> {
-    if let (Piece::Line { a, b }, Piece::Line { a: c, b: d }) = (*bottom, *top) {
+    if let (&Piece::Line { a, b }, &Piece::Line { a: c, b: d }) = (bottom, top) {
         // Along the profile, then up: the normal points out, as the
         // ruled surface's would.
         let Some(normal) = (b - a).cross(c - a).normalized() else {
@@ -265,21 +363,21 @@ fn analytic_side(
         return Ok(Some(plane));
     }
     let (
-        Piece::Arc {
+        &Piece::Arc {
             c: cb,
             axis: ab,
             r: rb,
             a: sb,
             sweep: wb,
         },
-        Piece::Arc {
+        &Piece::Arc {
             c: ct,
             axis: at,
             r: rt,
             a: st,
             sweep: wt,
         },
-    ) = (*bottom, *top)
+    ) = (bottom, top)
     else {
         return Ok(None);
     };
@@ -313,15 +411,15 @@ fn analytic_side(
     }
 }
 
-/// The knots of a quadratic along a profile piece in `spans` equal spans,
-/// each knot inside doubled, so the spans join without smoothing.
-fn profile_knots(spans: usize) -> Vec<f64> {
-    let mut knots = vec![0.0; 3];
+/// The knots of a curve of `degree` along a profile piece in `spans` equal
+/// spans, each knot inside repeated `degree` times, so the spans are
+/// Bézier pieces joined as their control points join them.
+fn profile_knots(spans: usize, degree: usize) -> Vec<f64> {
+    let mut knots = vec![0.0; degree + 1];
     for s in 1..spans {
-        let x = s as f64 / spans as f64;
-        knots.extend([x, x]);
+        knots.extend(vec![s as f64 / spans as f64; degree]);
     }
-    knots.extend([1.0; 3]);
+    knots.extend(vec![1.0; degree + 1]);
     knots
 }
 
@@ -391,25 +489,32 @@ fn solve4(mut a: Vec<Vec<f64>>, mut rhs: Vec<[f64; 4]>) -> Option<Vec<[f64; 4]>>
 }
 
 /// Homogeneous control points `[x·w, y·w, z·w, w]`: for each section, for
-/// each piece, the piece as a quadratic in its common number of spans.
+/// each piece, the piece in its common number of spans and degree.
 type Rows = Vec<Vec<Vec<[f64; 4]>>>;
 
-/// The common number of spans of each piece across the loops.
-fn common_spans(loops: &[&[Piece]]) -> Vec<usize> {
+/// The common number of spans of each piece across the loops, and the
+/// common degree: the most any loop needs.
+fn common_spans(loops: &[&[Piece]]) -> Vec<(usize, usize)> {
     (0..loops[0].len())
-        .map(|k| loops.iter().map(|l| l[k].spans()).max().unwrap_or(1))
+        .map(|k| {
+            (
+                loops.iter().map(|l| l[k].spans()).max().unwrap_or(1),
+                loops.iter().map(|l| l[k].degree()).max().unwrap_or(2),
+            )
+        })
         .collect()
 }
 
-/// Each loop's pieces as homogeneous control points, `spans` per piece.
-fn rows(loops: &[&[Piece]], spans: &[usize]) -> Rows {
+/// Each loop's pieces as homogeneous control points, in the spans and
+/// degree given for each piece.
+fn rows(loops: &[&[Piece]], spans: &[(usize, usize)]) -> Rows {
     loops
         .iter()
         .map(|l| {
             l.iter()
                 .zip(spans)
-                .map(|(piece, &n)| {
-                    let (p, w) = piece.quadratic(n);
+                .map(|(piece, &(n, degree))| {
+                    let (p, w) = piece.control(n, degree);
                     p.iter()
                         .zip(&w)
                         .map(|(p, &w)| [p.x * w, p.y * w, p.z * w, w])
@@ -486,17 +591,17 @@ impl Fit {
             .collect()
     }
 
-    /// Each side's surface, quadratic along the profile, and the curve its
-    /// first edge along the loft follows.
+    /// Each side's surface, quadratic or cubic along the profile, and the
+    /// curve its first edge along the loft follows.
     fn sides(
         &self,
         tol: &mogambo_math::Tolerance,
-        spans: &[usize],
+        spans: &[(usize, usize)],
     ) -> Result<Vec<(NurbsSurface, Curve)>, LoftError> {
         let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
         let count = self.control[0][0].len();
         let mut out = Vec::with_capacity(self.control.len());
-        for (piece, &n) in self.control.iter().zip(spans) {
+        for (piece, &(n, across)) in self.control.iter().zip(spans) {
             let along = piece.len();
             let mut points = Vec::with_capacity(along * count);
             let mut weights = Vec::with_capacity(along * count);
@@ -521,9 +626,9 @@ impl Fit {
             .map_err(bad)?;
             let surface = NurbsSurface::new(
                 tol,
-                2,
+                across,
                 self.degree,
-                profile_knots(n),
+                profile_knots(n, across),
                 self.knots.clone(),
                 along,
                 count,
@@ -575,9 +680,9 @@ impl Piece {
         match *self {
             Self::Line { a, b } => a.distance(b),
             Self::Arc { r, sweep, .. } => r * sweep,
-            // No guide is an ellipse; were one, its length is summed
-            // along chords, an ellipse's having no closed form.
-            Self::Ellipse { .. } => (0..256)
+            // No guide is an ellipse or a spline; were one, its length is
+            // summed along chords, neither's having a closed form.
+            Self::Ellipse { .. } | Self::Spline { .. } => (0..256)
                 .map(|k| {
                     self.along(k as f64 / 256.0)
                         .distance(self.along((k + 1) as f64 / 256.0))
@@ -600,6 +705,13 @@ impl Piece {
                 from,
                 sweep,
             } => on_ellipse(c, u, v, from + sweep * f),
+            Self::Spline { ref pieces } => {
+                let m = pieces.len();
+                let x = f.clamp(0.0, 1.0) * m as f64;
+                let i = (x as usize).min(m - 1);
+                let t = x - i as f64;
+                blossom(&pieces[i], [t, t, t])
+            }
         }
     }
 }
@@ -659,7 +771,7 @@ impl Guide {
         let first = (0..loose.len())
             .find_map(|k| {
                 if free(loose[k].start(), k, &loose) {
-                    Some(loose[k])
+                    Some(loose[k].clone())
                 } else if free(loose[k].end(), k, &loose) {
                     Some(loose[k].reversed())
                 } else {
@@ -684,7 +796,7 @@ impl Guide {
             };
             used[k] = true;
             pieces.push(if close(loose[k].start(), end) {
-                loose[k]
+                loose[k].clone()
             } else {
                 loose[k].reversed()
             });
@@ -1024,6 +1136,26 @@ fn loop_of(
                     ids.push(format!("{id}.{}", k + 1));
                 }
             }
+            Segment::Spline {
+                id, pieces, closed, ..
+            } => {
+                let lift = |b: &[[f64; 2]; 4]| b.map(at);
+                if *closed {
+                    // Two halves, as a circle is.
+                    let half = pieces.len() / 2;
+                    for (k, part) in [&pieces[..half], &pieces[half..]].into_iter().enumerate() {
+                        out.push(Piece::Spline {
+                            pieces: part.iter().map(lift).collect(),
+                        });
+                        ids.push(format!("{id}.{}", k + 1));
+                    }
+                } else {
+                    out.push(Piece::Spline {
+                        pieces: pieces.iter().map(lift).collect(),
+                    });
+                    ids.push(id.clone());
+                }
+            }
         }
     }
     Ok((out, ids, whole))
@@ -1043,6 +1175,12 @@ fn turning(pieces: &[Piece], n: Vec3) -> f64 {
                 .map(|k| c + rotate(a - c, axis, sweep * k as f64 / 8.0))
                 .collect(),
             Piece::Ellipse { .. } => (0..=8).map(|k| p.along(k as f64 / 8.0)).collect(),
+            Piece::Spline { ref pieces } => {
+                let steps = 8 * pieces.len();
+                (0..=steps)
+                    .map(|k| p.along(k as f64 / steps as f64))
+                    .collect()
+            }
         };
         for w in pts.windows(2) {
             sum = sum + (w[0] - o).cross(w[1] - o);
@@ -1132,8 +1270,8 @@ pub fn loft_guided(
     if let (Some(id), Some(_)) = (&whole_bottom, &whole_top)
         && middle.is_empty()
         && guides.is_empty()
-        && let (Piece::Arc { c, axis, r, a, .. }, Piece::Arc { c: ct, r: rt, .. }) =
-            (bottom[0], top[0])
+        && let (&Piece::Arc { c, axis, r, a, .. }, &Piece::Arc { c: ct, r: rt, .. }) =
+            (&bottom[0], &top[0])
     {
         let start = (a - c) * (1.0 / r);
         let wb = Piece::Arc {
@@ -1302,6 +1440,7 @@ pub fn loft_guided(
             Piece::Arc { c, a, .. } => a - c,
             Piece::Line { a, b: end } => end - a,
             Piece::Ellipse { u, .. } => u,
+            Piece::Spline { ref pieces } => pieces[0][3] - pieces[0][0],
         };
         if let Some(surface) = analytic_side(&tol, &bottom[k], &top[k], x_axis)? {
             let sid = b.add_surface(surface);
@@ -1320,14 +1459,10 @@ pub fn loft_guided(
             continue;
         }
         let spans = bottom[k].spans().max(top[k].spans());
-        let (pb, wb) = bottom[k].quadratic(spans);
-        let (pt, wt) = top[k].quadratic(spans);
-        let mut knots = vec![0.0; 3];
-        for s in 1..spans {
-            let x = s as f64 / spans as f64;
-            knots.extend([x, x]);
-        }
-        knots.extend([1.0; 3]);
+        let degree = bottom[k].degree().max(top[k].degree());
+        let (pb, wb) = bottom[k].control(spans, degree);
+        let (pt, wt) = top[k].control(spans, degree);
+        let knots = profile_knots(spans, degree);
         let mut points = Vec::with_capacity(2 * pb.len());
         let mut weights = Vec::with_capacity(2 * pb.len());
         for i in 0..pb.len() {
@@ -1336,7 +1471,7 @@ pub fn loft_guided(
         }
         let surface = NurbsSurface::new(
             &tol,
-            2,
+            degree,
             1,
             knots,
             vec![0.0, 0.0, 1.0, 1.0],

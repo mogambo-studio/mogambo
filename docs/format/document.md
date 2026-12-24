@@ -171,6 +171,8 @@ circle <name> centre <point> diameter <length>
 arc <name> centre <point> from <point> to <point>     # anticlockwise
 ellipse <name> centre <point> radii (<length>, <length>)
 ellipse <name> centre <point> radii (<length>, <length>) angle <angle>
+spline <name> through <point> <point> ...             # two points or more
+spline <name> through <point> <point> ... closed      # three or more
 ```
 
 An ellipse's radii are its larger and then its smaller, and its angle
@@ -180,6 +182,21 @@ constraint or dimension refers to it yet. So far an ellipse is a profile
 by itself: it is extruded, joined or cut, its wall an exact surface, and
 lofted from or to; with other curves in its sketch, revolved, swept,
 offset or trimmed it is refused with the reason.
+
+A spline is the smooth curve through its points in order: a cubic from
+each point to the next, joined so that neither its direction nor its bend
+jumps anywhere along it. An open one stops bending at its two ends, where
+it joins the outline like a line or an arc; a closed one runs on from its
+last point through its first, and is an outline by itself. Its points are
+ordinary points, so they are constrained, dimensioned and moved like any
+others and the curve follows; no constraint refers to the spline itself
+yet, and a point named `closed` cannot be one of its points. Only its end
+points may end another curve. A sketch with a spline in one outline, with
+no hole in it, is extruded, joined or cut, the spline's wall one exact
+face, and lofted from or to, to any curve; revolved, swept along, used as
+a path or a guide, offset or trimmed it is refused with the reason. Where
+a spline crosses itself or another curve the sketch is refused; that is
+found by walking it in short steps, so a bare touch is not.
 
 Constraints are a kind followed by the names they bind, optionally named
 with `<name>:` in front; give a name to any dimension that other things

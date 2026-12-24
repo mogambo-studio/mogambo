@@ -791,6 +791,15 @@ impl Builder {
                         .transpose()?
                         .unwrap_or(0.0),
                 }),
+                SketchStmt::Spline {
+                    id,
+                    through,
+                    closed,
+                } => entities.push(EntitySpec::Spline {
+                    id: id.clone(),
+                    through: through.clone(),
+                    closed: *closed,
+                }),
                 SketchStmt::Arc {
                     id,
                     centre,

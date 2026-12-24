@@ -39,6 +39,15 @@ adds geometry and constraints, then solves. Entities:
   lofted.
 - `{"kind": "arc", "id": "a1", "center": "o", "from": "p1", "to": "p2"}`,
   anticlockwise from `from` to `to`.
+- `{"kind": "spline", "id": "s1", "through": ["p1", "p2", "p3"], "closed": false}`:
+  the smooth curve through those points in order, a cubic from each to the
+  next with no jump in direction or bend. Open (two points or more) it
+  stops bending at its ends and joins an outline as a line does; `closed`
+  (three or more) it runs on through its first point and is an outline by
+  itself. It follows its points, and no constraint refers to it yet. So
+  far extruded, as one outline without holes, or lofted. A sketch's
+  snapshot gives each one under `splines` as points along it, close
+  enough together to draw it by.
 
 Constraints (each may have an `id`; give one to any dimension you will
 change):
@@ -113,7 +122,8 @@ makes a solid between the profile of one sketch and the profile of another
 in a different plane. Each profile is one loop of lines and arcs with as
 many curves as the other; the `k`-th curve of each, counted from where its
 loop starts, are joined by an exact ruled surface. A circle counts as two
-half circles. `operation` and `body` work as for extrusions. With
+half circles, an ellipse or a closed spline as two halves, and an open
+spline as one curve whatever it is matched with. `operation` and `body` work as for extrusions. With
 `"through": ["waist", ...]`, the solid passes through the profiles of those
 sketches in order, each with as many curves again: its sides are smooth
 NURBS surfaces through every profile, of up to the third degree along the

@@ -18,6 +18,7 @@
  * @typedef {{ origin: number[], normal: number[], x_axis: number[],
  *   points: Record<string, [number, number]>, radii: Record<string, number>,
  *   ellipses?: Record<string, [number, number, number]>,
+ *   splines?: Record<string, [number, number][]>,
  *   curves: { kind: string, id: string, points: string[] }[], movable: string[] }} Sketch2D
  * @typedef {{ point: string | null, curve: string | null }} SketchHit
  */
@@ -402,6 +403,10 @@ export class Viewport {
     }
     if (c.kind === "circle") {
       return arc(p[0], s.radii[c.id] ?? 1, 0, 2 * Math.PI);
+    }
+    if (c.kind === "spline") {
+      // Walked by the engine; straight through its points until it has.
+      return s.splines?.[c.id] ?? p;
     }
     if (c.kind === "ellipse") {
       const [major, minor, angle] = s.ellipses?.[c.id] ?? [1, 1, 0];

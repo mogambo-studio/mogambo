@@ -3065,3 +3065,123 @@ fn an_expectation_fails_on_a_measure_that_did_not_settle() {
     let written = r.to_json().to_compact();
     assert!(written.contains("\"uncertain\""), "{written}");
 }
+
+/// Simpson's rule on 0 to 1.
+fn simpson(f: impl Fn(f64) -> f64) -> f64 {
+    let n = 20_000;
+    let h = 1.0 / n as f64;
+    let mut sum = f(0.0) + f(1.0);
+    for k in 1..n {
+        sum += if k % 2 == 1 { 4.0 } else { 2.0 } * f(k as f64 * h);
+    }
+    sum * h / 3.0
+}
+
+#[test]
+fn splines_are_drawn_extruded_cut_and_lofted() {
+    // Worked by hand, with f(u) = 1.5u - 0.5u^3 (see the modelling
+    // crate's spline tests for the working).
+    //
+    // The closed spline through the corners of a square 10 out from its
+    // centre runs, a quarter at a time, through (10 f(1-t), 10 f(t)), and
+    // encloses 61 r^2 / 20 = 305. Extruded by 5: 1525, and in area its
+    // two ends and the length round it, summed here from that formula,
+    // times 5.
+    let round = 4.0
+        * simpson(|t| {
+            let (u, v) = (1.0 - (1.0 - t) * (1.0 - t), 1.0 - t * t);
+            15.0 * (u * u + v * v).sqrt()
+        });
+    let pebble = format!(
+        "{HEAD}sketch base on xy {{\n  point e at (13, 4)\n  point n at (3, 14)\n  point w at (-7, 4)\n  point s at (3, -6)\n  spline c through e n w s closed\n}}\n\nextrude pebble {{\n  sketch = base\n  distance = 5\n}}\n\nexpect volume(pebble) = 1525 within 0.0000001 %\nexpect area(pebble) = {} within 0.000000001 %\nexpect faces(pebble) = 4\n",
+        2.0 * 305.0 + 5.0 * round
+    );
+    let r = build(&pebble);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(
+        mogambo_document::format(&pebble)
+            .unwrap()
+            .replace("kernel 1\n\n", "kernel 1\n"),
+        pebble
+    );
+
+    // A block 16 wide and 3 high under an arch: the open spline through
+    // (-8, 0), (0, 6) and (8, 0) is (-8 + 8t, 6 f(t)) and its mirror, with
+    // 1.25 * 8 * 6 = 60 between it and its ends. So 108 in outline; by 4,
+    // 432, and in area the two ends and 4 times the way round: the base,
+    // two sides and the arch's length.
+    let arch = 2.0
+        * simpson(|t| {
+            let rise = 9.0 * (1.0 - t * t);
+            (64.0 + rise * rise).sqrt()
+        });
+    let side = "sketch side on xy {\n  point a at (-8, -3)\n  point b at (8, -3)\n  point c at (8, 0)\n  point d at (-8, 0)\n  point top at (0, 6)\n  line base from a to b\n  line right from b to c\n  spline roof through d top c\n  line left from d to a\n}\n\n";
+    let block = "extrude block {\n  sketch = side\n  distance = 4\n}\n\n";
+    let text = format!(
+        "{HEAD}{side}{block}expect volume(block) = 432 within 0.0000001 %\nexpect area(block) = {} within 0.000000001 %\nexpect faces(block) = 6\n",
+        2.0 * 108.0 + 4.0 * (16.0 + 3.0 + 3.0 + arch)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(
+        mogambo_document::format(&text)
+            .unwrap()
+            .replace("kernel 1\n\n", "kernel 1\n"),
+        text
+    );
+
+    // Everything past x = 4 cut away, through the arch. What is left is
+    // 12 by 3 below, the arch's rising half, 30, and its falling half as
+    // far as x = 4: 48 times the integral of f from a half to one, which
+    // is 0.625 - (0.1875 - 0.0078125), so 21.375. In all 87.375, by 4.
+    // The cut's edge on the arch is traced, so it is held less closely.
+    let text = format!(
+        "{HEAD}{side}{block}sketch off on xy {{\n  point p at (4, -5)\n  point q at (10, -5)\n  point r at (10, 10)\n  point t at (4, 10)\n  line pq from p to q\n  line qr from q to r\n  line rt from r to t\n  line tp from t to p\n}}\n\nextrude trim {{\n  sketch = off\n  distance = 4\n  operation = cut\n  body = block\n}}\n\nexpect volume(block) = 349.5 within 0.00001 %\nexpect faces(block) = 6\n"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+
+    // Lofted to a block with a flat top 2 higher, 5 up. A share of the
+    // way along, the arch and the flat top are at the same x, so each
+    // section between is the block under a blend of the two: its area
+    // runs straight from 48 + 60 to 48 + 32, and the volume is the mean,
+    // 94, times 5.
+    let text = format!(
+        "{HEAD}{side}sketch above on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point a at (-8, -3)\n  point b at (8, -3)\n  point c at (8, 2)\n  point d at (-8, 2)\n  line base from a to b\n  line right from b to c\n  line roof from c to d\n  line left from d to a\n}}\n\nloft hood {{\n  sketch = side\n  to = above\n}}\n\nexpect volume(hood) = 470 within 0.0000001 %\nexpect faces(hood) = 6\n"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+
+    // What a spline cannot do yet is said, and what it is not.
+    for (sketch, feature, why) in [
+        (
+            "  point a at (20, 0)\n  point b at (30, 5)\n  point c at (20, 10)\n  line ac from c to a\n  spline s through a b c\n",
+            "revolve f {\n  sketch = s\n  axis = y\n}\n",
+            "not revolved yet",
+        ),
+        (
+            "  point a at (0, 0)\n  point b at (20, 0)\n  point c at (10, 20)\n  spline s through a b c closed\n  point o at (10, 5)\n  circle h centre o radius 1\n",
+            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
+            "no hole in it",
+        ),
+        (
+            "  point a at (0, 0)\n  point b at (20, 0)\n  spline s through a b closed\n",
+            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
+            "needs 3 points or more",
+        ),
+        (
+            "  point a at (0, 0)\n  point b at (10, 10)\n  point c at (10, 0)\n  point d at (0, 10)\n  spline s through a b c d closed\n",
+            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
+            "crosses itself",
+        ),
+    ] {
+        let e = build(&format!("{HEAD}sketch s on xy {{\n{sketch}}}\n\n{feature}"))
+            .error
+            .unwrap_or_else(|| panic!("{why}: built"));
+        assert!(e.message.contains(why), "{why}: {}", e.message);
+    }
+}

@@ -105,6 +105,45 @@ impl Tally {
         }
     }
 
+    /// One boolean whose result is known whole: what it encloses, the area
+    /// of its skin, and how many separate pieces it is.
+    fn whole(
+        &mut self,
+        what: &str,
+        (a, b): (&Body, &Body),
+        op: BooleanOp,
+        (volume, area, pieces): (f64, f64, usize),
+    ) {
+        let body = match boolean(a, b, op) {
+            Err(e) => return self.refused.push(format!("{what}: {e}")),
+            Ok(None) => return self.wrong.push(format!("{what}: nothing left")),
+            Ok(Some(body)) => body,
+        };
+        let mp = match mass_properties(&body) {
+            Ok(mp) => mp,
+            Err(e) => {
+                return self
+                    .wrong
+                    .push(format!("{what}: made a body that cannot be measured: {e}"));
+            }
+        };
+        let near = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want.abs();
+        if !near(mp.volume, volume) {
+            self.wrong
+                .push(format!("{what}: volume {} and not {volume}", mp.volume));
+        } else if !near(mp.area, area) {
+            self.wrong
+                .push(format!("{what}: area {} and not {area}", mp.area));
+        } else if body.lump_ids().len() != pieces {
+            self.wrong.push(format!(
+                "{what}: {} pieces and not {pieces}",
+                body.lump_ids().len()
+            ));
+        } else {
+            self.right += 1;
+        }
+    }
+
     /// Prints the tally, and fails on any wrong answer or on fewer right
     /// than `at_least`.
     fn settle(&self, set: &str, at_least: usize) {
@@ -666,4 +705,138 @@ fn poles_and_apexes() {
         );
     }
     tally.settle("poles and apexes", 88);
+}
+
+/// A rod of radius `r` reaching `back` and `on` from `centre` along
+/// `axis`, its seam on the side `seam` points to.
+fn rod_about(id: &str, centre: Point3, axis: Vec3, seam: Vec3, r: f64, back: f64, on: f64) -> Body {
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("o", 0.0, 0.0).unwrap();
+    sk.add_circle("c", "o", r).unwrap();
+    let frame = Frame3::new(centre - axis * back, axis, seam).unwrap();
+    extrude(id, "s", &sk, frame, back + on).unwrap()
+}
+
+/// Two rods of one radius whose axes cross. Their walls touch at two
+/// points, and meet in two ellipses that cross each other there: the case
+/// tracing cannot pass, and the one a tee of equal pipes, a cross-drilled
+/// hole as wide as its bar, and fillets of one radius at a corner all are.
+///
+/// By hand, for radius r and the axes at an angle t. A plane square to
+/// both walls' common normal, at height h from the axes, cuts each rod in
+/// a strip 2 sqrt(r^2 - h^2) wide, and the two strips in a rhombus of area
+/// 4 (r^2 - h^2) / sin t; summed over h from -r to r, what is common is
+/// 16 r^3 / (3 sin t), Steinmetz's solid at a right angle. A line along
+/// one wall at the angle p round it lies 2 r |cos p| / sin t inside the
+/// other rod, so each wall has 8 r^2 / sin t inside the other, and the
+/// skin of what is common is 16 r^2 / sin t. Joined, the two rods lose
+/// that skin and what is common once. Cut, a rod loses what is common,
+/// and trades the 8 r^2 / sin t of its wall for as much of the other's,
+/// so its area does not change; and it is in two pieces, which meet at
+/// the two points and nowhere else.
+#[test]
+fn equal_cylinders_crossing() {
+    let mut tally = Tally::default();
+    let centre = Point3::new(1.3, -0.7, 2.1);
+    for r in [1.0, 2.5] {
+        for degrees in [90.0, 60.0, 45.0, 30.0] {
+            let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(degrees));
+            let lean = Vec3::new(sin, 0.0, cos);
+            // The walls touch at the centre and r along Y, either way.
+            // Seams are turned to fall clear of those points, on them,
+            // and through the middle of what is common.
+            for (turn_a, turn_b) in [
+                (0.0, 0.0),
+                (37.0, 0.0),
+                (0.0, 53.0),
+                (90.0, 90.0),
+                (201.0, 270.0),
+            ] {
+                let (sa, ca) = scalar::sin_cos(scalar::deg_to_rad(turn_a));
+                let (sb, cb) = scalar::sin_cos(scalar::deg_to_rad(turn_b));
+                let seam_a = Vec3::X * ca + Vec3::Y * sa;
+                let seam_b = lean.cross(Vec3::Y) * cb + Vec3::Y * sb;
+                let half = 6.0 * r;
+                let a = rod_about("a", centre, Vec3::Z, seam_a, r, half, half);
+                let b = rod_about("b", centre, lean, seam_b, r, half, half);
+                let rod = PI * r * r * 2.0 * half;
+                let skin = 2.0 * PI * r * 2.0 * half + 2.0 * PI * r * r;
+                let common = 16.0 * r * r * r / (3.0 * sin);
+                let common_skin = 16.0 * r * r / sin;
+                let what = format!("radius {r} at {degrees}, seams turned {turn_a} and {turn_b}");
+                tally.whole(
+                    &format!("{what}, common"),
+                    (&a, &b),
+                    BooleanOp::Intersect,
+                    (common, common_skin, 1),
+                );
+                tally.whole(
+                    &format!("{what}, joined"),
+                    (&a, &b),
+                    BooleanOp::Union,
+                    (2.0 * rod - common, 2.0 * skin - common_skin, 1),
+                );
+                tally.whole(
+                    &format!("{what}, the first cut by the second"),
+                    (&a, &b),
+                    BooleanOp::Subtract,
+                    (rod - common, skin, 2),
+                );
+                tally.whole(
+                    &format!("{what}, the second cut by the first"),
+                    (&b, &a),
+                    BooleanOp::Subtract,
+                    (rod - common, skin, 2),
+                );
+            }
+        }
+        // A tee: the second rod stops at the first's axis. Square on,
+        // half of everything above is in it, by symmetry, and its flat
+        // end, a whole disc, lies inside the first rod.
+        let half = 6.0 * r;
+        let a = rod_about("a", centre, Vec3::Z, Vec3::X, r, half, half);
+        let b = rod_about("b", centre, Vec3::X, Vec3::Y, r, 0.0, half);
+        let rod = PI * r * r * 2.0 * half;
+        let skin = 2.0 * PI * r * 2.0 * half + 2.0 * PI * r * r;
+        let branch = PI * r * r * half;
+        let branch_skin = 2.0 * PI * r * half + 2.0 * PI * r * r;
+        let common = 8.0 * r * r * r / 3.0;
+        let disc = PI * r * r;
+        tally.whole(
+            &format!("tee of radius {r}, common"),
+            (&a, &b),
+            BooleanOp::Intersect,
+            (common, 8.0 * r * r + disc, 1),
+        );
+        tally.whole(
+            &format!("tee of radius {r}, joined"),
+            (&a, &b),
+            BooleanOp::Union,
+            (
+                rod + branch - common,
+                skin + branch_skin - 8.0 * r * r - disc,
+                1,
+            ),
+        );
+        // The run with the branch cut out of it: a notch to its axis,
+        // floored by the branch's flat end.
+        tally.whole(
+            &format!("tee of radius {r}, the run cut by the branch"),
+            (&a, &b),
+            BooleanOp::Subtract,
+            (rod - common, skin - 4.0 * r * r + 4.0 * r * r + disc, 1),
+        );
+        // The branch with the run cut out of it: it loses its flat end.
+        tally.whole(
+            &format!("tee of radius {r}, the branch cut by the run"),
+            (&b, &a),
+            BooleanOp::Subtract,
+            (
+                branch - common,
+                branch_skin - disc - 4.0 * r * r + 4.0 * r * r,
+                1,
+            ),
+        );
+    }
+    tally.settle("equal cylinders crossing", 168);
 }

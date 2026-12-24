@@ -221,9 +221,10 @@ less the ball that touches the three faces, takes the rest, leaving a
 sphere. The corner is built from the existing booleans; what they lacked
 was the meeting of two equal cylinders whose axes cross, which is two
 ellipses crossing where the cylinders touch. That intersection is now a
-closed form, so nothing is traced through the touching points. Booleans
-through tangent contact in general are still to come: faces that cross
-through such a point, and fillets that meet with no flat between them,
+closed form, so nothing is traced through the touching points. Faces
+that cross through such a point are cut too (record 0013): a vertex is
+made where the two ellipses cross. Booleans through tangent contact in
+general are still to come: fillets that meet with no flat between them
 are refused with a reason.
 
 Corners at other angles follow from the same picture. The ball's centre

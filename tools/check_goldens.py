@@ -347,6 +347,27 @@ HAND = {
         [(2 * pi * 30 * 305, 2 * pi * 30 * round_spline(10))],
         1e-12,
     ),
+    "crossed": (
+        # A block 40 each way, bored 12 through from top to bottom, and
+        # then 12 through from side to side, the two bores crossing at its
+        # middle. What two equal bores of radius r have in common where
+        # they cross squarely is Steinmetz's solid, 16 r^3 / 3, with a skin
+        # of 16 r^2: a plane at height h off both axes cuts each bore in a
+        # strip 2 sqrt(r^2 - h^2) wide and the pair in a square, 4 (r^2 -
+        # h^2), which summed from -r to r is 16 r^3 / 3; and a line along
+        # one wall at the angle p round it lies 2 r |cos p| inside the
+        # other, 8 r^2 over the wall. So the second bore takes its volume
+        # less that, and adds its wall and removes the first's, less 8 r^2
+        # each.
+        [
+            (40**3 - pi * 36 * 40, 6 * 1600 - 2 * pi * 36 + 2 * pi * 6 * 40),
+            (
+                40**3 - 2 * pi * 36 * 40 + 16 * 6**3 / 3,
+                6 * 1600 - 4 * pi * 36 + 2 * (2 * pi * 6 * 40) - 16 * 36,
+            ),
+        ],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

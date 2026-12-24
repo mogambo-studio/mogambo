@@ -246,3 +246,26 @@ boundary lies on none of them or on several, the surface of the face
 that brought the most edge is kept. This is the rule for imported
 geometry (record 0021) applied to our own: the edges and surfaces of a
 body agree to the last digit, not only to the resolution.
+
+## Equal cylinders that cross, and touching at a point
+
+Two cylinders of one radius whose axes cross meet in two ellipses, in
+the planes that mirror one axis onto the other. The ellipses cross each
+other at two points, where the cylinders' walls touch and share a
+tangent plane. No tracing passes such a point, and none is needed: the
+ellipses are exact, and where both faces reach a crossing point a vertex
+is made there, so that each ellipse is cut in two and four edges leave
+the vertex, square to one another. From there the boolean is the usual
+one. Equal pipes in a tee or a cross, a hole as wide as its bar, and
+fillets of one radius at a corner are all this case.
+
+It brings a result that touches itself at a point. The faces round a
+vertex make a ring, each joined to the next along an edge; where they
+make two rings, two pieces of surface meet at that point and nowhere
+near it. Two separate pieces may: a rod cut through by a hole of its own
+width is two rods that meet at two points, and that is what is returned,
+two lumps that share those two vertices. A place has one vertex however
+many pieces reach it, which is also what two boxes joined corner to
+corner have always been. One piece that touches itself at a point is
+refused, as one that touches itself along an edge is: it is not a solid
+a part can be.

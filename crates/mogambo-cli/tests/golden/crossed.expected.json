@@ -1,0 +1,274 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "outline"
+    },
+    {
+      "sketch": "outline",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "ab",
+          "free": 4
+        },
+        {
+          "id": "b",
+          "free": 2
+        },
+        {
+          "id": "bc",
+          "free": 4
+        },
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "cd",
+          "free": 4
+        },
+        {
+          "id": "d",
+          "free": 2
+        },
+        {
+          "id": "da",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "block",
+      "faces": 6,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "sketch": "down"
+    },
+    {
+      "sketch": "down",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "bore",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "block",
+      "faces": 7,
+      "edges": 15,
+      "vertices": 10
+    },
+    {
+      "volume": 59476.10657883073,
+      "area": 10881.769802664638,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        -1.0658141036401503e-14,
+        -1.0658141036401503e-14,
+        19.999999999999957
+      ],
+      "inertia": [
+        [
+          16422765.83638702,
+          -1.4901161193847656e-8,
+          -8.195638656616211e-8
+        ],
+        [
+          -1.4901161193847656e-8,
+          16422765.83638702,
+          -5.21540641784668e-8
+        ],
+        [
+          -8.195638656616211e-8,
+          -5.21540641784668e-8,
+          16985236.585085668
+        ]
+      ]
+    },
+    {
+      "sketch": "across"
+    },
+    {
+      "sketch": "across",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "bore",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "block",
+      "faces": 10,
+      "edges": 26,
+      "vertices": 16
+    },
+    {
+      "volume": 56104.213157661434,
+      "area": 11587.539605329268,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        -4.618527782440651e-14,
+        -1.4210854715202004e-14,
+        19.999999999999954
+      ],
+      "inertia": [
+        [
+          16360689.354805976,
+          -8.568167686462402e-8,
+          -1.2293457984924316e-7
+        ],
+        [
+          -8.568167686462402e-8,
+          15800983.406107329,
+          -5.587935447692871e-8
+        ],
+        [
+          -1.2293457984924316e-7,
+          -5.587935447692871e-8,
+          16360689.354805976
+        ]
+      ]
+    },
+    {
+      "file": "crossed.step",
+      "bytes": 15204,
+      "checksum": "8950b7fa64db0cdb"
+    },
+    {
+      "file": "crossed.stl",
+      "triangles": 20280,
+      "bytes": 1014084,
+      "checksum": "c7af7bea2ab99e16"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "across": {
+        "origin": [
+          -20.0,
+          0.0,
+          20.0
+        ],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "x_axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "bore": 6.0
+        },
+        "constraints": 0
+      },
+      "down": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "bore": 6.0
+        },
+        "constraints": 0
+      },
+      "outline": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "a": [
+            -20.0,
+            -20.0
+          ],
+          "b": [
+            20.0,
+            -20.0
+          ],
+          "c": [
+            20.0,
+            20.0
+          ],
+          "d": [
+            -20.0,
+            20.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "block": {
+        "faces": 10,
+        "edges": 26,
+        "vertices": 16
+      }
+    }
+  }
+}

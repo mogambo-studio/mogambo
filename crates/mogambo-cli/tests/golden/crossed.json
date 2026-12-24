@@ -1,0 +1,42 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "outline", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "outline",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [-20, -20]},
+       {"kind": "point", "id": "b", "at": [20, -20]},
+       {"kind": "point", "id": "c", "at": [20, 20]},
+       {"kind": "point", "id": "d", "at": [-20, 20]},
+       {"kind": "line", "id": "ab", "from": "a", "to": "b"},
+       {"kind": "line", "id": "bc", "from": "b", "to": "c"},
+       {"kind": "line", "id": "cd", "from": "c", "to": "d"},
+       {"kind": "line", "id": "da", "from": "d", "to": "a"}
+     ]},
+    {"op": "feature.extrude", "id": "block", "sketch": "outline", "distance": 40},
+
+    {"op": "sketch.create", "id": "down", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "down",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "bore", "center": "o", "radius": 6}
+     ]},
+    {"op": "feature.extrude", "id": "down_bore", "sketch": "down", "distance": 40,
+     "operation": "cut", "body": "block"},
+    {"op": "measure.mass", "body": "block"},
+
+    {"op": "sketch.create", "id": "across",
+     "plane": {"origin": [-20, 0, 20], "normal": [1, 0, 0], "x_axis": [0, 1, 0]}},
+    {"op": "sketch.add", "sketch": "across",
+     "entities": [
+       {"kind": "point", "id": "o", "at": [0, 0]},
+       {"kind": "circle", "id": "bore", "center": "o", "radius": 6}
+     ]},
+    {"op": "feature.extrude", "id": "across_bore", "sketch": "across", "distance": 40,
+     "operation": "cut", "body": "block"},
+    {"op": "measure.mass", "body": "block"},
+    {"op": "export.step", "bodies": ["block"], "file": "crossed.step"},
+    {"op": "export.stl", "bodies": ["block"], "file": "crossed.stl"}
+  ]
+}

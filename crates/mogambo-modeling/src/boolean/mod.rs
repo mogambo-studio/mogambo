@@ -864,9 +864,11 @@ impl Work {
                     })
                     .collect();
                 // Equal cylinders whose axes cross touch where their two
-                // ellipses cross. Faces that only reach that point at their
-                // boundaries, as fillets at a corner do, are cut as usual;
-                // faces that run through it are not handled yet.
+                // ellipses cross each other. Where both faces reach such a
+                // point it is a vertex: each ellipse is cut there, and four
+                // edges leave it, square to one another in the plane the
+                // two walls share at that point.
+                let mut crossings = Vec::new();
                 if let [Curve::Ellipse(e), Curve::Ellipse(_)] = &curves[..]
                     && matches!(
                         (&self.faces[fa].surface, &self.faces[fb].surface),
@@ -876,19 +878,16 @@ impl Work {
                     let f = e.frame();
                     for side in [1.0, -1.0] {
                         let touch = f.origin() + f.y() * (side * e.minor_radius());
-                        if self.contains(fa, touch) == Containment::Inside
-                            && self.contains(fb, touch) == Containment::Inside
+                        if self.contains(fa, touch) != Containment::Outside
+                            && self.contains(fb, touch) != Containment::Outside
                         {
-                            return Err(self.unsupported(
-                                &self.faces[fa].name,
-                                &self.faces[fb].name,
-                                "equal cylinders that cross through each other",
-                            ));
+                            crossings.push(self.vertex(touch));
                         }
                     }
                 }
                 let mut candidates = self.vertices_on(fa);
                 candidates.extend(self.vertices_on(fb));
+                candidates.extend(crossings);
                 // Ends of new edges already on either face: where two face
                 // pairs meet along one curve, as tangent and transverse
                 // faces of a tool can, the second finds the first's vertex
@@ -1554,13 +1553,59 @@ impl Work {
             };
             edge_names.insert(e, name);
         }
+        // The faces round a vertex make a ring, each joined to the next
+        // along an edge. Where they make more than one ring the result
+        // touches itself at that point. Two pieces may: the halves of a
+        // rod that a hole of its own width has cut through meet at two
+        // points, and are two sound solids that share those vertices, a
+        // place having one vertex however many pieces reach it. A single
+        // piece that touches itself at a point is refused, as one that
+        // touches itself along an edge is.
+        let mut node: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for &e in users.keys() {
+            for end in 0..2 {
+                let n = node.len();
+                node.insert((e, end), n);
+            }
+        }
+        let mut rings = UnionFind::new(node.len());
+        for rf in &faces {
+            for l in &rf.loops {
+                for (i, &(e, s)) in l.iter().enumerate() {
+                    let (next, next_sense) = l[(i + 1) % l.len()];
+                    let arrives = usize::from(s == Sense::Same);
+                    let leaves = usize::from(next_sense != Sense::Same);
+                    rings.join(node[&(e, arrives)], node[&(next, leaves)]);
+                }
+            }
+        }
+        let mut pieces = UnionFind::new(faces.len());
+        for u in users.values() {
+            pieces.join(u[0].0, u[1].0);
+        }
+        // For each vertex, the piece each of its rings belongs to.
+        let mut rings_at: BTreeMap<usize, BTreeMap<usize, usize>> = BTreeMap::new();
         let mut vertex_faces: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
         for (&e, u) in &users {
-            for v in [edges[e].v0, edges[e].v1] {
+            for (end, v) in [edges[e].v0, edges[e].v1].into_iter().enumerate() {
+                rings_at
+                    .entry(v)
+                    .or_default()
+                    .insert(rings.root(node[&(e, end)]), pieces.root(u[0].0));
                 vertex_faces
                     .entry(v)
                     .or_default()
                     .extend(u.iter().map(|x| x.0));
+            }
+        }
+        for (&v, of) in &rings_at {
+            let mut seen = BTreeSet::new();
+            if of.values().any(|&piece| !seen.insert(piece)) {
+                let p = self.verts[v];
+                return Err(BooleanError::NonManifold(format!(
+                    "the point ({}, {}, {})",
+                    p.x, p.y, p.z
+                )));
             }
         }
         let mut vertex_names = BTreeMap::new();

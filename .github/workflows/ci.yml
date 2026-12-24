@@ -102,6 +102,8 @@ jobs:
           cd python
           ../venv/bin/python -m unittest discover -s tests -v
           ../venv/bin/python -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
+          # The wheel is named for the processor it was built for and runs on.
+          ../venv/bin/python -c "import glob, platform; m = platform.machine().lower(); w = glob.glob('../dist/*.whl')[0]; print(w, m); assert {'amd64': 'amd64', 'x86_64': 'x86_64', 'arm64': 'arm64', 'aarch64': 'aarch64'}[m] in w, (w, m)"
 
   wasm:
     name: Build (wasm32)
@@ -238,7 +240,7 @@ jobs:
       fail-fast: false
       matrix:
         # macOS is covered in the test job, to need one machine there.
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out
@@ -264,6 +266,8 @@ jobs:
           cd python
           "../$vpy" -m unittest discover -s tests -v
           "../$vpy" -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
+          # The wheel is named for the processor it was built for and runs on.
+          "../$vpy" -c "import glob, platform; m = platform.machine().lower(); w = glob.glob('../dist/*.whl')[0]; print(w, m); assert {'amd64': 'amd64', 'x86_64': 'x86_64', 'arm64': 'arm64', 'aarch64': 'aarch64'}[m] in w, (w, m)"
 
   fuzz:
     name: Fuzz the parsers

@@ -44,7 +44,8 @@ precision highp float;
 in vec3 vNormal;
 in vec3 vPos;
 flat in float vFace;
-uniform float hovered;
+// How far each face is chosen (red) and under the pointer (green), from
+// 0 to 1: these fade, so a face lights up and dims and does not flick.
 uniform sampler2D chosen;
 // A section: what lies beyond the plane clip.xyz · p = clip.w is not drawn.
 uniform vec4 clip;
@@ -64,10 +65,10 @@ void main() {
   float spec = pow(max(dot(n, halfway), 0.0), 48.0);
   int size = textureSize(chosen, 0).x;
   int id = int(vFace + 0.5);
-  bool isChosen = texelFetch(chosen, ivec2(id % size, id / size), 0).r > 0.5;
-  vec3 base = inside ? vec3(0.83, 0.47, 0.36)
-    : abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26)
-    : isChosen ? vec3(0.36, 0.58, 0.95) : vec3(0.70, 0.75, 0.82);
+  vec2 lit = texelFetch(chosen, ivec2(id % size, id / size), 0).rg;
+  vec3 base = mix(vec3(0.70, 0.75, 0.82), vec3(0.36, 0.58, 0.95), lit.r);
+  base = mix(base, vec3(0.95, 0.62, 0.26), lit.g);
+  if (inside) base = vec3(0.83, 0.47, 0.36);
   vec3 c = base * (0.30 + 0.55 * diffuse + 0.15 * back) + vec3(0.18) * spec;
   color = vec4(pow(c, vec3(1.0 / 1.1)), 1.0);
 }`;
@@ -172,6 +173,49 @@ function rotate(v, axis, angle) {
 }
 
 /** Named views: the direction to the eye and the up direction, Z up. */
+/** The right, up and back (towards the eye) directions of a camera that
+ * looks from `eye` with `up` upwards.
+ * @param {V3} eye @param {V3} up @returns {{ x: V3, y: V3, z: V3 }} */
+function basisOf(eye, up) {
+  const z = unit(eye);
+  let x = cross(up, z);
+  if (Math.hypot(x[0], x[1], x[2]) < 1e-9) {
+    x = cross([0, 1, 0], z);
+  }
+  x = unit(x);
+  const y = cross(z, x);
+  return { x, y, z };
+}
+
+/**
+ * The single turn that carries one camera's directions onto another's:
+ * its axis and its angle. A camera flown along it turns the short way
+ * and never tumbles, whatever the two views are.
+ * @param {{ x: V3, y: V3, z: V3 }} a @param {{ x: V3, y: V3, z: V3 }} b
+ * @returns {{ axis: V3, angle: number }}
+ */
+function turnBetween(a, b) {
+  // R = B Aᵀ, the matrices having the directions as columns.
+  const r = [0, 1, 2].map((i) => [0, 1, 2].map((j) => b.x[i] * a.x[j] + b.y[i] * a.y[j] + b.z[i] * a.z[j]));
+  const cos = Math.min(1, Math.max(-1, (r[0][0] + r[1][1] + r[2][2] - 1) / 2));
+  const angle = Math.acos(cos);
+  if (angle < 1e-6) {
+    return { axis: [0, 0, 1], angle: 0 };
+  }
+  /** @type {V3} */
+  let axis = [r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]];
+  if (Math.hypot(axis[0], axis[1], axis[2]) < 1e-6) {
+    // Half a turn: the axis is the direction the turn leaves alone,
+    // which R + 1 has in its largest column.
+    const k = [0, 1, 2].reduce((best, i) => (r[i][i] > r[best][best] ? i : best), 0);
+    axis = [r[0][k] + (k === 0 ? 1 : 0), r[1][k] + (k === 1 ? 1 : 0), r[2][k] + (k === 2 ? 1 : 0)];
+  }
+  return { axis: unit(axis), angle };
+}
+
+/** Whether the person has asked their system for less motion. */
+const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const VIEWS = /** @type {Record<string, [V3, V3]>} */ ({
   front: [[0, -1, 0], [0, 0, 1]],
   top: [[0, 0, 1], [0, 1, 0]],
@@ -202,6 +246,16 @@ export class Viewport {
     /** @type {{ body: string, face: string }[]} */
     this.faceNames = [];
     this.hovered = -1;
+    /** Which faces are chosen, one flag each. */
+    this.chosenMask = new Uint8Array(0);
+    /** How far each face is lit as chosen and as under the pointer, two
+     * numbers a face from 0 to 1, which move towards what is so. */
+    this.levels = new Float32Array(0);
+    /** When the last frame was drawn, while anything is moving. */
+    this.lastFrame = 0;
+    /** The camera's flight to another view, while it lasts.
+     * @type {{ start: number, eye: V3, up: V3, axis: V3, angle: number, target: V3, scale: number, to: { eye: V3, up: V3, target: V3, scale: number } } | null} */
+    this.flight = null;
     this.showEdges = true;
     /** The section shown: 0 for none, 1 to 3 for a cut across x, y or z. */
     this.section = 0;
@@ -496,20 +550,59 @@ export class Viewport {
   }
 
   uploadChosen() {
-    const gl = this.gl;
     const n = Math.max(1, this.faceNames.length);
-    const size = Math.min(4096, Math.ceil(Math.sqrt(n)));
-    const rows = Math.ceil(n / size);
-    const data = new Uint8Array(size * rows);
+    const mask = new Uint8Array(n);
     const test = this.chooser;
     if (test) {
       this.faceNames.forEach((f, i) => {
-        data[i] = test(f.face) ? 255 : 0;
+        mask[i] = test(f.face) ? 1 : 0;
       });
+    }
+    this.chosenMask = mask;
+    if (this.levels.length !== 2 * n) {
+      // Another model: there is nothing to fade from.
+      this.levels = new Float32Array(2 * n);
+      this.stepLevels(Infinity);
+    }
+    this.uploadLevels();
+  }
+
+  /**
+   * Moves every face's light towards what it should be, `dt` milliseconds
+   * on, and says whether any is still on its way.
+   * @param {number} dt
+   */
+  stepLevels(dt) {
+    const k = still() ? 1 : 1 - Math.exp(-dt / 45);
+    let moving = false;
+    const levels = this.levels;
+    for (let i = 0; 2 * i < levels.length; i++) {
+      for (let c = 0; c < 2; c++) {
+        const want = c === 0 ? this.chosenMask[i] || 0 : i === this.hovered ? 1 : 0;
+        const d = want - levels[2 * i + c];
+        if (Math.abs(d) < 0.02 || k >= 1) {
+          levels[2 * i + c] = want;
+        } else {
+          levels[2 * i + c] += d * k;
+          moving = true;
+        }
+      }
+    }
+    return moving;
+  }
+
+  uploadLevels() {
+    const gl = this.gl;
+    const n = this.levels.length / 2;
+    const size = Math.min(4096, Math.ceil(Math.sqrt(n)));
+    const rows = Math.ceil(n / size);
+    const data = new Uint8Array(size * rows * 2);
+    for (let i = 0; i < 2 * n; i++) {
+      data[i] = Math.round(this.levels[i] * 255);
     }
     gl.bindTexture(gl.TEXTURE_2D, this.chosenTexture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, size, rows, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, size, rows, 0, gl.RG, gl.UNSIGNED_BYTE, data);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   }
@@ -580,14 +673,7 @@ export class Viewport {
 
   /** The camera's right, up and back (towards the eye) directions. */
   basis() {
-    const z = unit(this.eye);
-    let x = cross(this.up, z);
-    if (Math.hypot(x[0], x[1], x[2]) < 1e-9) {
-      x = cross([0, 1, 0], z);
-    }
-    x = unit(x);
-    const y = cross(z, x);
-    return { x, y, z };
+    return basisOf(this.eye, this.up);
   }
 
   /** Half the visible width and height, in model units. */
@@ -626,26 +712,100 @@ export class Viewport {
     return new Float32Array([x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]);
   }
 
-  fit() {
-    this.target = /** @type {V3} */ ([...this.center]);
+  /** Where the camera looks, and how closely, to show the whole model.
+   * @returns {{ target: V3, scale: number }} */
+  fitted() {
     const w = this.canvas.width || 1;
     const h = this.canvas.height || 1;
     const aspect = w / h;
-    this.scale = (this.radius * 1.08) / Math.min(1, aspect);
+    return {
+      target: /** @type {V3} */ ([...this.center]),
+      scale: (this.radius * 1.08) / Math.min(1, aspect),
+    };
+  }
+
+  fit() {
+    this.flight = null;
+    const { target, scale } = this.fitted();
+    this.target = target;
+    this.scale = scale;
+  }
+
+  /**
+   * Flies the camera to a view of the whole model from `eye` with `up`
+   * upwards: one turn the short way, the model drawing in or out as it
+   * goes, quick at first and settling. Where less motion is asked for it
+   * is there at once.
+   * @param {V3} eye @param {V3} up
+   */
+  flyTo(eye, up) {
+    const to = { eye, up, ...this.fitted() };
+    const from = this.basis();
+    const { axis, angle } = turnBetween(from, basisOf(eye, up));
+    this.flight = {
+      start: performance.now(),
+      eye: this.eye,
+      up: from.y,
+      axis,
+      angle,
+      target: this.target,
+      scale: this.scale,
+      to,
+    };
+    if (still()) {
+      this.land();
+    }
+  }
+
+  /** Ends a flight where it was going. */
+  land() {
+    const f = this.flight;
+    if (f) {
+      this.eye = f.to.eye;
+      this.up = f.to.up;
+      this.target = f.to.target;
+      this.scale = f.to.scale;
+      this.flight = null;
+    }
+  }
+
+  /**
+   * Moves the camera along its flight to where it is at `now`, and says
+   * whether it is still flying.
+   * @param {number} now
+   */
+  advanceFlight(now) {
+    const f = this.flight;
+    if (!f) {
+      return false;
+    }
+    // A quarter of a second, the most a movement may take (record 0016).
+    const t = (now - f.start) / 240;
+    if (t >= 1) {
+      this.land();
+      return false;
+    }
+    // Fast away and gently in.
+    const e = 1 - (1 - t) ** 3;
+    this.eye = rotate(f.eye, f.axis, f.angle * e);
+    this.up = rotate(f.up, f.axis, f.angle * e);
+    this.target = /** @type {V3} */ (f.target.map((v, k) => v + (f.to.target[k] - v) * e));
+    this.scale = f.scale * (f.to.scale / f.scale) ** e;
+    return true;
   }
 
   /** @param {string} command */
   command(command) {
     if (command === "fit") {
-      this.fit();
+      this.flyTo(this.eye, this.up);
     } else if (command === "edges") {
       this.showEdges = !this.showEdges;
     } else if (command === "section") {
       // Off, then across x, y and z through the middle of the model.
       this.section = (this.section + 1) % 4;
     } else if (VIEWS[command]) {
-      [this.eye, this.up] = VIEWS[command];
-      this.fit();
+      const [eye, up] = VIEWS[command];
+      this.flyTo(eye, up);
     }
     this.draw();
   }
@@ -791,6 +951,16 @@ export class Viewport {
   render() {
     this.resize();
     const gl = this.gl;
+    // What moves is moved on by the time since the last frame, and
+    // another frame asked for while any of it is still on its way.
+    const now = performance.now();
+    const flying = this.advanceFlight(now);
+    const fading = this.stepLevels(this.lastFrame ? now - this.lastFrame : 16);
+    this.uploadLevels();
+    this.lastFrame = flying || fading ? now : 0;
+    if (flying || fading) {
+      this.draw();
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -807,7 +977,6 @@ export class Viewport {
       this.setClip(this.faceProgram);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.faceProgram, "viewProj"), false, vp);
       gl.uniformMatrix3fv(gl.getUniformLocation(this.faceProgram, "rotation"), false, this.rotation());
-      gl.uniform1f(gl.getUniformLocation(this.faceProgram, "hovered"), this.hovered);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.chosenTexture);
       gl.uniform1i(gl.getUniformLocation(this.faceProgram, "chosen"), 0);
@@ -1047,6 +1216,8 @@ export class Viewport {
      * @type {{ x: number, y: number, moved: boolean } | null} */
     let press = null;
     c.addEventListener("pointerdown", (e) => {
+      // A hand on the camera ends its flight where it is.
+      this.flight = null;
       c.setPointerCapture(e.pointerId);
       const rect = c.getBoundingClientRect();
       press = e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false } : null;
@@ -1147,6 +1318,7 @@ export class Viewport {
       "wheel",
       (e) => {
         e.preventDefault();
+        this.flight = null;
         const rect = c.getBoundingClientRect();
         // Pinching arrives as a wheel with the control key.
         const amount = e.ctrlKey ? e.deltaY * 0.01 : e.deltaY * 0.0015;
@@ -1192,6 +1364,9 @@ export class Viewport {
 
   /** A PNG of the current frame, as a data URL. */
   snapshot() {
+    // As it will be once everything has come to rest.
+    this.land();
+    this.stepLevels(Infinity);
     this.render();
     return this.canvas.toDataURL("image/png");
   }

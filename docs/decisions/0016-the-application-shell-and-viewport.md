@@ -149,9 +149,19 @@ held to.
   light and dark.
 
 Small things that are cheap go in as they come up: the amber caution for
-a part healed on import is one. The camera travelling to a view and a
-smooth selection highlight are the next of them. The order of the other
-work does not change for it.
+a part healed on import is one. Two more are in. The camera travels to a
+named view, or to fit the model, in 240 milliseconds: one turn the short
+way between the two views, found as the single rotation that carries one
+onto the other so that it cannot tumble, fast away and gently in, the
+model drawing in or out as it goes; a hand on the mouse or the wheel ends
+it where it is. And what is under the pointer and what is chosen light
+up and dim over about a tenth of a second instead of switching: each
+face has two levels the shader mixes its colour by, moved towards what
+is so on every frame. Neither moves for someone who has asked their
+system for less motion, and a picture taken of the viewport is of
+everything come to rest, so pictures are what they were: the same bytes
+as before for a view flown to, with and without a face chosen. The order
+of the other work does not change for it.
 
 ### What would change this
 

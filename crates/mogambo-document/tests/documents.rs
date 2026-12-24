@@ -1543,6 +1543,10 @@ fn a_shell_s_inner_faces_can_be_written() {
     // level: it adds the three quarters outside, and of the quarter over
     // the box what is in the hollow, where both coordinates pass 2: by
     // hand, the area under the arc from 2 to root 32, less a 2 high strip.
+    // This sum was corrected after a first one, which forgot the part
+    // outside the box, disagreed with what was built. It was then checked
+    // two other ways: strip by strip with Simpson's rule, 93.549494, and by
+    // counting the cells of a fine grid, 93.5503, against 93.549498 here.
     let (r, a, b) = (6.0_f64, 2.0_f64, 32.0_f64.sqrt());
     let under =
         |x: f64| 0.5 * (x * (r * r - x * x).sqrt() + r * r * mogambo_math::scalar::asin(x / r));
@@ -1781,6 +1785,10 @@ fn patterns_at_the_points_of_a_sketch() {
     // more points of a sketch: four pegs of 48 each. A fifth point that a
     // line uses takes no copy. Moving a point with a parameter moves its
     // peg: half off the plate's edge it still adds the whole of itself.
+    // This sum was corrected after a first one, which added more for the
+    // overhang, disagreed with what was built. Checked again slice by
+    // slice: the plate up to 5, then four 4 square pegs that do not
+    // overlap, 3 high, wherever they stand.
     let text = |x: f64| {
         format!(
             "{HEAD}param x = {x}

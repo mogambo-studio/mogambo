@@ -75,7 +75,10 @@ impl Tally {
                         }
                     },
                 };
-                let near = |w: f64| (got - w).abs() <= 1e-9 * (1.0 + w.abs());
+                // A part in a thousand million of the figure itself, however
+                // small it is, and a rounding's worth beside the bodies'
+                // own size for a figure that should be nothing.
+                let near = |w: f64| (got - w).abs() <= 1e-9 * w.abs() + 1e-11;
                 if near(want) || also.iter().any(|&w| near(w)) {
                     self.right += 1;
                 } else {

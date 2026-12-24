@@ -187,13 +187,34 @@ fn coincident_and_overlapping_faces() {
 }
 
 /// The area of the piece of a circle of radius `r` cut off by a line
-/// `depth` in from its edge.
+/// `depth` in from its edge: half of `r^2 (x - sin x)`, `x` the angle the
+/// piece spans at the centre.
+///
+/// The form usually written, `r^2 acos(d / r) - d sqrt(r^2 - d^2)` with
+/// `d = r - depth`, is a difference of two nearly equal numbers when the
+/// piece is shallow, and for a dip of 0.0002 in a radius of 5 it is out
+/// by three parts in a thousand million. (Found by this very test, which
+/// called the modeller wrong; worked to fifty digits, the modeller was
+/// right to two parts in a million million.) So the angle is taken from
+/// the half-chord, and `x - sin x` from its series while `x` is small.
 fn segment(r: f64, depth: f64) -> f64 {
     if depth <= 0.0 {
         return 0.0;
     }
-    let d = r - depth;
-    r * r * scalar::acos(d / r) - d * scalar::sqrt(r * r - d * d)
+    let x = 4.0 * scalar::asin(scalar::sqrt(depth / (2.0 * r)));
+    let lens = if x < 0.5 {
+        // x^3/3! - x^5/5! + x^7/7! - ...
+        let mut term = x * x * x / 6.0;
+        let mut sum = 0.0;
+        for k in 1..8 {
+            sum += term;
+            term *= -x * x / (f64::from(2 * k + 2) * f64::from(2 * k + 3));
+        }
+        sum
+    } else {
+        x - scalar::sin(x)
+    };
+    r * r * lens / 2.0
 }
 
 /// A cylinder dipping into a block's flat side by less and less, down to
@@ -314,4 +335,100 @@ fn slivers() {
         );
     }
     tally.settle("slivers", 27);
+}
+
+/// A box from `lo` to `hi` in the coordinates of `frame`, in `tol`.
+fn cuboid_in(id: &str, tol: Tolerance, frame: Frame3, lo: [f64; 3], hi: [f64; 3]) -> Body {
+    let mut sk = Sketch::new(tol);
+    for (p, x, y) in [
+        ("p1", lo[0], lo[1]),
+        ("p2", hi[0], lo[1]),
+        ("p3", hi[0], hi[1]),
+        ("p4", lo[0], hi[1]),
+    ] {
+        sk.add_point(p, x, y).unwrap();
+    }
+    for (l, a, b) in [
+        ("l1", "p1", "p2"),
+        ("l2", "p2", "p3"),
+        ("l3", "p3", "p4"),
+        ("l4", "p4", "p1"),
+    ] {
+        sk.add_line(l, a, b).unwrap();
+    }
+    let plane = Frame3::new(frame.to_world(0.0, 0.0, lo[2]), frame.z(), frame.x()).unwrap();
+    extrude(id, "s", &sk, plane, hi[2] - lo[2]).unwrap()
+}
+
+/// What counts as touching is ten times the resolution, and the
+/// resolution is a length, 10 nm, the same in every document: only the
+/// number that stands for it changes with the unit. So the cylinder
+/// dipping into the block is answered, or taken to be touching, at the
+/// same real depths whether the part is written in millimetres or in
+/// micrometres, where every number is a thousand times larger.
+#[test]
+fn what_counts_as_touching_is_a_length_not_a_number() {
+    use mogambo_math::LengthUnit;
+    let mut tally = Tally::default();
+    for (unit, per_mm) in [
+        (LengthUnit::Millimetre, 1.0),
+        (LengthUnit::Micrometre, 1000.0),
+    ] {
+        let tol = Tolerance::for_unit(unit);
+        let s = per_mm;
+        let block = cuboid_in(
+            "a",
+            tol,
+            Frame3::WORLD,
+            [-10.0 * s, -10.0 * s, 0.0],
+            [10.0 * s, 0.0, 4.0 * s],
+        );
+        let r = 5.0 * s;
+        // In millimetres: 0.0002 is answered, being twenty times the
+        // resolution; 0.00005 is within ten times and is touching.
+        for (depth_mm, answered) in [(2e-4, true), (5e-5, false)] {
+            let depth = depth_mm * s;
+            let mut sk = Sketch::new(tol);
+            sk.add_point("o", 0.0, r - depth).unwrap();
+            sk.add_circle("c", "o", r).unwrap();
+            let from = Frame3::new(Point3::new(0.0, 0.0, -s), Vec3::Z, Vec3::X).unwrap();
+            let pin = extrude("b", "s", &sk, from, 6.0 * s).unwrap();
+            let common = segment(r, depth) * 4.0 * s;
+            let want = if answered { common } else { 0.0 };
+            tally.boolean(
+                &format!("{unit:?} in by {depth_mm} mm"),
+                &block,
+                &pin,
+                BooleanOp::Intersect,
+                want,
+                &[],
+            );
+        }
+    }
+    tally.settle("touching is a length", 4);
+}
+
+/// A face that is nowhere quite on another, and nowhere clear of it: two
+/// flat sides back to back, one leaning from the other by a hundred
+/// thousandth of a turn's worth, so that they are within what counts as
+/// touching except at their far corners. No point of either says whether
+/// it is inside or outside the other body, and the boolean says so; it
+/// does not guess.
+#[test]
+fn a_face_neither_on_another_nor_clear_of_it_is_refused() {
+    let tol = Tolerance::default();
+    let block = cuboid("a", [-10.0, -10.0, 0.0], [10.0, 0.0, 4.0]);
+    let lean = 1.01e-5;
+    let (sin, cos) = scalar::sin_cos(lean);
+    let leaning = Frame3::new(Point3::ORIGIN, Vec3::Z, Vec3::new(cos, sin, 0.0)).unwrap();
+    let other = cuboid_in("b", tol, leaning, [-10.0, 0.0, 0.0], [10.0, 10.0, 4.0]);
+    for op in [BooleanOp::Union, BooleanOp::Intersect, BooleanOp::Subtract] {
+        let refusal = boolean(&block, &other, op)
+            .expect_err("no point of the face says which side it is on")
+            .to_string();
+        assert_eq!(
+            refusal,
+            "the boolean could not find a point of a piece of face a:side(s:l3) clear of the other body's faces"
+        );
+    }
 }

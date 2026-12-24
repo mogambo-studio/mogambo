@@ -119,6 +119,30 @@ lies on that edge" are made once, in step 2 or 3, and every later step uses
 the recorded decision rather than recomputing it, so the steps cannot
 disagree.
 
+**What counts as touching.** A point is on a surface, and a piece of one
+face lies on another face, within ten times the resolution: 100 nm. Two
+bodies that pass through each other by less than that are touching, and
+have nothing in common; two that are apart by less are touching too. The
+resolution is a length, the same in every document (record 0006), so this
+does not change with the unit: a part written in micrometres is cut at
+the same real depths as the same part written in millimetres, though
+every number in it is a thousand times larger. There is no finer setting,
+by that record's decision; a feature smaller than 100 nm is below what a
+boolean tells apart. The stress set has the same cylinder dipping into
+the same block in both units: 0.0002 mm in is answered in both, 0.00005
+mm in is touching in both.
+
+**A piece is judged by all of it.** A fragment of a face is inside the
+other body, outside it, or lying on one of its faces. It lies on a face
+only if a point of it does, the two face the same or opposite ways there,
+and the fragment's whole boundary lies on that face's surface; one point
+is not enough, since a point may happen to be close to a face the
+fragment only passes near. The point used is clear of the fragment's own
+boundary by a quarter of the step taken in from its edge, and if it is
+within touching distance of a face the fragment does not lie on, another
+is taken. A fragment with no point clear of every such face is refused,
+saying so; the boolean does not guess which side it is on.
+
 ### Naming
 
 Following record 0007:

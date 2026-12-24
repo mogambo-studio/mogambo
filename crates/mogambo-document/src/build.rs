@@ -1052,6 +1052,7 @@ impl Builder {
             "copy" => &["body"],
             "split" => &["body", "at"],
             "push" => &["face", "distance"],
+            "delete" => &["face"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -1090,6 +1091,18 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "delete" {
+            let (face, fp) = args
+                .get("face")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`delete` needs `face = ...`"))?;
+            let command = Command::FaceDelete {
+                id: f.id.clone(),
+                face: self.face_ref(face, fp)?,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "push" {
             let (face, fp) = args
                 .get("face")

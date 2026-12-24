@@ -2539,3 +2539,56 @@ fn a_point_finds_a_face_of_a_freeform_body() {
         e.message
     );
 }
+
+#[test]
+fn deleting_a_round_hole_or_boss() {
+    // A 40 by 30 by 10 plate with something round at its middle, taken
+    // away again by any one of its faces: by hand the plate as it was,
+    // 12 000, with its six faces.
+    let plate = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude plate {\n  sketch = base\n  distance = 10\n}\n\nsketch spot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point o at (20, 15)\n  circle c centre o radius 3\n}\n\n";
+    let round = |distance: &str, operation: &str| {
+        format!(
+            "extrude round {{\n  sketch = spot\n  distance = {distance}\n  operation = {operation}\n  body = plate\n}}\n\n"
+        )
+    };
+    let sunk = "sketch mark on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point o at (20, 15)\n}\n\nhole round {\n  sketch = mark\n  body = plate\n  diameter = 6\n  countersink_diameter = 12\n  countersink_angle = 90 deg\n}\n\n";
+    for (what, feature, face) in [
+        ("a hole through", round("-10", "cut"), "side(round, c)"),
+        ("a blind hole", round("-6", "cut"), "side(round, c)"),
+        (
+            "a blind hole, by a point on its wall",
+            round("-6", "cut"),
+            "at(plate, 20, 18, 7)",
+        ),
+        ("a boss", round("8", "join"), "side(round, c)"),
+        (
+            "a boss, by a point on it",
+            round("8", "join"),
+            "at(plate, 20, 18, 14)",
+        ),
+        (
+            "a countersunk hole, by its bore",
+            sunk.to_owned(),
+            "at(plate, 20, 18, 3)",
+        ),
+        (
+            "a countersunk hole, by its cone",
+            sunk.to_owned(),
+            "at(plate, 20, 19.5, 8.5)",
+        ),
+    ] {
+        let text = format!(
+            "{HEAD}{plate}{feature}delete gone {{\n  face = {face}\n}}\n\nexpect volume(plate) = 12000\nexpect area(plate) = 2 * (40 * 30 + 40 * 10 + 30 * 10)\nexpect faces(plate) = 6\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    // A flat face is not a hole or a boss, and says so.
+    let e = build(&format!(
+        "{HEAD}{plate}delete gone {{\n  face = end(plate)\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("round hole or boss"), "{}", e.message);
+}

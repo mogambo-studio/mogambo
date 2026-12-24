@@ -509,6 +509,42 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::FaceDelete { id, face } => {
+                self.fresh_id(id)?;
+                let holder = self
+                    .state
+                    .bodies
+                    .iter()
+                    .find(|(_, b)| {
+                        b.names().lookup(face).is_some_and(|r| {
+                            b.face_ids()
+                                .any(|f| b.names().matches(b.face(f).name(), r).is_some())
+                        })
+                    })
+                    .map(|(name, _)| name.clone())
+                    .ok_or_else(|| {
+                        CommandError::new(
+                            ErrorCode::UnknownEntity,
+                            format!("no face is called {face}"),
+                        )
+                    })?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Remove { face: face.clone() },
+                    operation: Operation::Join,
+                    body: Some(holder.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[&holder];
+                Ok(Outcome::BodyCreated {
+                    body: holder,
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::FacePush { id, face, distance } => {
                 self.fresh_id(id)?;
                 let holder = self
@@ -1763,6 +1799,7 @@ impl Engine {
             | Shape::Split { .. }
             | Shape::Hollow { .. }
             | Shape::Push { .. }
+            | Shape::Remove { .. }
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
@@ -1786,6 +1823,42 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Remove { face } = shape {
+            let target = body.as_deref().expect("a deletion acts on a body");
+            let current = self.body(target)?;
+            let names = current.names();
+            let one = names
+                .lookup(face)
+                .and_then(|r| {
+                    current
+                        .face_ids()
+                        .find(|&f| names.matches(current.face(f).name(), r).is_some())
+                })
+                .ok_or_else(|| {
+                    CommandError::new(
+                        ErrorCode::UnknownEntity,
+                        format!("feature \"{id}\": no face of body \"{target}\" is called {face}"),
+                    )
+                })?;
+            let left = mogambo_modeling::remove_round(id, current, one).map_err(|e| {
+                let (code, why) = match e {
+                    mogambo_modeling::HollowError::Unsupported(what) => (
+                        ErrorCode::Unsupported,
+                        format!(
+                            "{what}: what is deleted so far is a round hole or boss, of cylinders and cones about one axis, that ends on flat faces square to it"
+                        ),
+                    ),
+                    mogambo_modeling::HollowError::TooThick => (
+                        ErrorCode::FeatureFailed,
+                        String::from("nothing of the body would be left"),
+                    ),
+                    other => (ErrorCode::FeatureFailed, other.to_string()),
+                };
+                CommandError::new(code, format!("feature \"{id}\": {why}"))
+            })?;
+            self.state.bodies.insert(target.to_owned(), left);
             return Ok(());
         }
         if let Shape::Push { face, distance } = shape {

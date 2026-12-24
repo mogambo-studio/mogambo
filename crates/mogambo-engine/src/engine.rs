@@ -101,6 +101,9 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// The round hole or boss a face of the feature's body is part of,
+    /// taken away.
+    Remove { face: String },
     /// A flat face of the feature's body moved out or in.
     Push { face: String, distance: f64 },
     /// The feature's body hollowed, face by face.
@@ -205,6 +208,7 @@ impl Engine {
             | Command::BodySplit { .. }
             | Command::BodyShell { .. }
             | Command::FacePush { .. }
+            | Command::FaceDelete { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }

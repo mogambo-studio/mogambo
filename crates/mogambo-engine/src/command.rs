@@ -288,6 +288,15 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Takes away the round hole or boss that a face is part of, whatever
+    /// features made it: a hole is filled, a boss cut off.
+    FaceDelete {
+        /// Identifier for the new feature.
+        id: String,
+        /// A face of the hole or boss, by name.
+        face: String,
+    },
+
     /// Moves a flat face out of its body by a distance, or in if it is
     /// negative, whatever features made the body: the faces that stand
     /// square to it carry on or are cut back.

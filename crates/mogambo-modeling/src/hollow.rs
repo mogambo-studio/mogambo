@@ -1282,3 +1282,103 @@ fn chain_slab(work: &Work<'_>, id: &str, feature: &str, run: &Run) -> Result<Bod
     }
     Ok(slab)
 }
+
+/// Takes away the round hole or boss that face `face` is part of: a hole
+/// is filled and a boss cut off, leaving the faces it stood in as they
+/// would be without it. The hole or boss is the run of whole cylinders and
+/// cones about one axis that the face belongs to, and must end on flat
+/// faces square to that axis. The solid added or cut is named after
+/// `feature`.
+pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let proud = 1000.0 * tol.resolution();
+    // The wall's thickness is not used here but to tell the ends apart:
+    // past an inside corner a run goes on by exactly the thickness, and
+    // past an outside one by something else.
+    let work = Work {
+        body,
+        thickness: 2.0 * proud,
+        proud,
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let run = chain(&work, face)?.ok_or_else(|| {
+        HollowError::Unsupported(format!(
+            "{name} is not a whole round hole or boss about one axis"
+        ))
+    })?;
+    let inside_corner = run.past.map(|grow| grow == work.thickness);
+    // The run as points, radius then height, and whether the body lies
+    // outside it, as round a hole, or inside, as in a boss.
+    let mut points: Vec<[f64; 2]> = run
+        .pieces
+        .iter()
+        .map(|p| [p.ends[0][1], p.ends[0][0]])
+        .collect();
+    let last = run.pieces.last().expect("a run has a piece").ends[1];
+    points.push([last[1], last[0]]);
+    let first = [points[1][0] - points[0][0], points[1][1] - points[0][1]];
+    let side = if run.left { 1.0 } else { -1.0 };
+    let hole = -first[1] * side < 0.0 || (first[1] == 0.0 && first[0] * side > 0.0);
+    // What fills a hole reaches a little into the body round it and under
+    // its floor, and ends level with the face it opens in; what cuts a
+    // boss off stands a little clear of it and over its top, and ends
+    // level with the face it stands on.
+    let count = points.len();
+    let reach = |end: usize| -> f64 {
+        let level = if hole {
+            !inside_corner[end]
+        } else {
+            inside_corner[end]
+        };
+        if level { 0.0 } else { proud }
+    };
+    let up = |from: [f64; 2], to: [f64; 2]| if to[1] >= from[1] { 1.0 } else { -1.0 };
+    let low = points[0][1] - up(points[0], points[1]) * reach(0);
+    let high = points[count - 1][1] + up(points[count - 2], points[count - 1]) * reach(1);
+    let mut section = vec![[0.0, low], [points[0][0] + proud, low]];
+    section.extend(points.iter().map(|p| [p[0] + proud, p[1]]));
+    section.push([points[count - 1][0] + proud, high]);
+    section.push([0.0, high]);
+    section.dedup_by(|a, b| {
+        (a[0] - b[0]).abs() <= tol.resolution() && (a[1] - b[1]).abs() <= tol.resolution()
+    });
+    let frame = Frame3::new(run.origin, run.across.cross(run.axis), run.across)
+        .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    let mut sketch = Sketch::new(tol);
+    for (i, p) in section.iter().enumerate() {
+        sketch
+            .add_point(&format!("q{i}"), p[0], p[1])
+            .map_err(fail)?;
+    }
+    let sides = section.len();
+    for i in 0..sides {
+        sketch
+            .add_line(
+                &format!("s{i}"),
+                &format!("q{i}"),
+                &format!("q{}", (i + 1) % sides),
+            )
+            .map_err(fail)?;
+    }
+    let tool = revolve(
+        feature,
+        feature,
+        &sketch,
+        frame,
+        [0.0, 0.0],
+        [0.0, 1.0],
+        360.0,
+    )
+    .map_err(|e| HollowError::Tool(format!("round {name}: {e}")))?;
+    let op = if hole {
+        BooleanOp::Union
+    } else {
+        BooleanOp::Subtract
+    };
+    boolean(body, &tool, op)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
+}

@@ -240,6 +240,10 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+delete <name> {
+  face = <face>                                # a face of a round hole or
+}                                              # boss, which is taken away
+
 push <name> {
   face = <face>                                # a flat face, moved out of
   distance = <length>                          # its body, or in if negative;
@@ -376,6 +380,13 @@ balls at their corners. A hole or boss may be several such pieces about
 one axis, as a countersunk hole is. Inside corners between flat faces, or
 between a flat face and a round one, must be square steps; others are
 refused with the reason.
+
+A delete takes away a round hole or boss of the body as it stands,
+whatever features made it or whether it came in a file: a hole is filled
+and a boss cut off, and the faces it stood in close over as if it had
+never been. Any face of it names it. So far for holes and bosses made of
+cylinders and cones about one axis, a countersunk hole among them, that
+end on flat faces square to that axis.
 
 A push moves a face of the body as it stands, whatever features made it:
 the faces round it carry on, or are cut back: walls square to it, flat or

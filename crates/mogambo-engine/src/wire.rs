@@ -363,6 +363,10 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "face.delete" => Self::FaceDelete {
+                id: f.req("id", string)?,
+                face: f.req("face", string)?,
+            },
             "face.push" => Self::FacePush {
                 id: f.req("id", string)?,
                 face: f.req("face", string)?,

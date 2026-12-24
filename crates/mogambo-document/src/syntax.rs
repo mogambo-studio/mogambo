@@ -699,7 +699,7 @@ impl Parser {
                 }
                 "extrude" | "revolve" | "sweep" | "loft" | "shell" | "pattern" | "mirror"
                 | "fillet" | "chamfer" | "hole" | "combine" | "move" | "copy" | "split"
-                | "push" => {
+                | "push" | "delete" => {
                     let (f, note) = self.feature(word)?;
                     (ItemKind::Feature(Box::new(f)), note)
                 }

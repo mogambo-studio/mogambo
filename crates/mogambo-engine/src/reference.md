@@ -152,6 +152,12 @@ repeats a feature at the points of a sketch: the original stands at the
 point `from`, and a copy goes to each other point no curve uses. The
 copies follow the sketch when it changes.
 
+`{"op": "face.delete", "id": "plain", "face": "bore:side(spot:c)"}` takes
+away the round hole or boss that the face is part of, whatever features
+made it: a hole is filled and a boss cut off, and the faces it stood in
+are as they would be without it. So far for holes and bosses of cylinders
+and cones about one axis that end on flat faces square to it.
+
 `{"op": "face.push", "id": "taller", "face": "block:cap.end", "distance": 5}`
 moves a flat face out of its body by a distance, or in if it is negative,
 whatever features made the body. The faces round it carry on or are cut

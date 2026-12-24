@@ -21,7 +21,7 @@ mod sweep;
 pub use blend::{Blend, BlendError, blend};
 pub use boolean::{BooleanError, BooleanOp, OnFace, boolean, point_on_face};
 pub use extrude::{ExtrudeError, extrude};
-pub use hollow::{HollowError, hollow, push_face};
+pub use hollow::{HollowError, hollow, push_face, remove_round};
 pub use loft::{LoftError, loft, loft_guided, loft_through};
 pub use mass::{MassError, MassProperties, mass_properties};
 pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};

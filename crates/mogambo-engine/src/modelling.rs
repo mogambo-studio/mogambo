@@ -2004,91 +2004,104 @@ impl Engine {
         }
         if let Shape::Remove { face } = shape {
             let target = body.as_deref().expect("a deletion acts on a body");
-            let current = self.body(target)?;
-            let names = current.names();
-            let one = names
-                .lookup(face)
-                .and_then(|r| {
-                    current
-                        .face_ids()
-                        .find(|&f| names.matches(current.face(f).name(), r).is_some())
-                })
-                .ok_or_else(|| {
-                    CommandError::new(
-                        ErrorCode::UnknownEntity,
-                        format!("feature \"{id}\": no face of body \"{target}\" is called {face}"),
-                    )
-                })?;
-            let left = mogambo_modeling::remove_face(id, current, one).map_err(|e| {
-                let (code, why) = match e {
-                    mogambo_modeling::HollowError::Unsupported(what) => (
-                        ErrorCode::Unsupported,
-                        format!(
-                            "{what}: what is deleted so far is a round hole or boss about one axis, a pocket by its floor or a boss by its top, or a round along an edge"
-                        ),
-                    ),
-                    mogambo_modeling::HollowError::TooThick => (
-                        ErrorCode::FeatureFailed,
-                        String::from("nothing of the body would be left"),
-                    ),
-                    other => (ErrorCode::FeatureFailed, other.to_string()),
+            // A face that later features cut in pieces answers to its
+            // name as all of them, and all of them go: one at a time,
+            // looked for again each time, since taking one away may take
+            // others with it, as the two halves of a hole's wall go
+            // together.
+            let answering = |body: &mogambo_topology::Body| {
+                let names = body.names();
+                names
+                    .lookup(face)
+                    .map(|r| {
+                        body.face_ids()
+                            .filter(|&f| names.matches(body.face(f).name(), r).is_some())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            };
+            let mut current = self.body(target)?.clone();
+            let pieces = answering(&current).len();
+            if pieces == 0 {
+                return Err(CommandError::new(
+                    ErrorCode::UnknownEntity,
+                    format!("feature \"{id}\": no face of body \"{target}\" is called {face}"),
+                ));
+            }
+            for _ in 0..pieces {
+                let Some(&one) = answering(&current).first() else {
+                    break;
                 };
-                CommandError::new(code, format!("feature \"{id}\": {why}"))
-            })?;
-            self.state.bodies.insert(target.to_owned(), left);
+                current = mogambo_modeling::remove_face(id, &current, one).map_err(|e| {
+                    let (code, why) = match e {
+                        mogambo_modeling::HollowError::Unsupported(what) => (
+                            ErrorCode::Unsupported,
+                            format!(
+                                "{what}: what is deleted so far is a round hole or boss about one axis, a pocket by its floor or a boss by its top, or a round along an edge"
+                            ),
+                        ),
+                        mogambo_modeling::HollowError::TooThick => (
+                            ErrorCode::FeatureFailed,
+                            String::from("nothing of the body would be left"),
+                        ),
+                        other => (ErrorCode::FeatureFailed, other.to_string()),
+                    };
+                    CommandError::new(code, format!("feature \"{id}\": {why}"))
+                })?;
+            }
+            self.state.bodies.insert(target.to_owned(), current);
             return Ok(());
         }
         if let Shape::Push { face, distance } = shape {
             let target = body.as_deref().expect("a push acts on a body");
-            let current = self.body(target)?;
-            let names = current.names();
-            let found: Vec<_> = names
-                .lookup(face)
-                .map(|r| {
-                    current
-                        .face_ids()
-                        .filter(|&f| names.matches(current.face(f).name(), r).is_some())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let [one] = found[..] else {
-                return Err(CommandError::new(
-                    if found.is_empty() {
-                        ErrorCode::UnknownEntity
-                    } else {
-                        ErrorCode::Unsupported
-                    },
-                    format!(
-                        "feature \"{id}\": {} of body \"{target}\" answer to {face}; one face is pushed at a time",
-                        if found.is_empty() {
-                            "no faces"
-                        } else {
-                            "several faces"
-                        }
-                    ),
-                ));
+            // As a deletion: every piece of a face that was cut in pieces
+            // is pushed, one at a time, each looked for again by the name
+            // once the one before has moved and no longer answers to it.
+            let answering = |body: &mogambo_topology::Body| {
+                let names = body.names();
+                names
+                    .lookup(face)
+                    .map(|r| {
+                        body.face_ids()
+                            .filter(|&f| names.matches(body.face(f).name(), r).is_some())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
             };
-            let pushed = mogambo_modeling::push_face(id, current, one, *distance).map_err(|e| {
-                let code = match e {
-                    mogambo_modeling::HollowError::Unsupported(_) => ErrorCode::Unsupported,
-                    mogambo_modeling::HollowError::BadThickness(_) => ErrorCode::InvalidValue,
-                    _ => ErrorCode::FeatureFailed,
+            let mut current = self.body(target)?.clone();
+            let pieces = answering(&current).len();
+            if pieces == 0 {
+                return Err(CommandError::new(
+                    ErrorCode::UnknownEntity,
+                    format!("feature \"{id}\": no faces of body \"{target}\" answer to {face}"),
+                ));
+            }
+            for _ in 0..pieces {
+                let Some(&one) = answering(&current).first() else {
+                    break;
                 };
-                let why = match e {
-                    mogambo_modeling::HollowError::BadThickness(d) => {
-                        format!("a face cannot be pushed by {d}")
-                    }
-                    mogambo_modeling::HollowError::Unsupported(what) => format!(
-                        "{what}: what is pushed so far is a flat face, or the whole wall of a round hole or boss"
-                    ),
-                    mogambo_modeling::HollowError::TooThick => {
-                        String::from("nothing of the body would be left")
-                    }
-                    other => other.to_string(),
-                };
-                CommandError::new(code, format!("feature \"{id}\": {why}"))
-            })?;
-            self.state.bodies.insert(target.to_owned(), pushed);
+                current = mogambo_modeling::push_face(id, &current, one, *distance).map_err(|e| {
+                    let code = match e {
+                        mogambo_modeling::HollowError::Unsupported(_) => ErrorCode::Unsupported,
+                        mogambo_modeling::HollowError::BadThickness(_) => ErrorCode::InvalidValue,
+                        _ => ErrorCode::FeatureFailed,
+                    };
+                    let why = match e {
+                        mogambo_modeling::HollowError::BadThickness(d) => {
+                            format!("a face cannot be pushed by {d}")
+                        }
+                        mogambo_modeling::HollowError::Unsupported(what) => format!(
+                            "{what}: what is pushed so far is a flat face, or the whole wall of a round hole or boss"
+                        ),
+                        mogambo_modeling::HollowError::TooThick => {
+                            String::from("nothing of the body would be left")
+                        }
+                        other => other.to_string(),
+                    };
+                    CommandError::new(code, format!("feature \"{id}\": {why}"))
+                })?;
+            }
+            self.state.bodies.insert(target.to_owned(), current);
             return Ok(());
         }
         if let Shape::Hollow { thickness, open } = shape {

@@ -215,8 +215,77 @@ fn names_of_faces_that_were_cut_joined_to_or_moved() {
             w - 2.0,
             d / 2.0 + 2.0
         );
+        // The same notch a quarter of the way along the side, and three
+        // quarters: the side is then three pieces.
+        let notch_at = |name: &str, y: f64| {
+            format!(
+                "sketch {name}_s on xy {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+                w - 2.0,
+                y - 2.0,
+                w + 1.0,
+                y - 2.0,
+                w + 1.0,
+                y + 2.0,
+                w - 2.0,
+                y + 2.0
+            )
+        };
+        let two_notches = format!(
+            "{}{}",
+            notch_at("first", d / 4.0),
+            notch_at("second", 3.0 * d / 4.0)
+        );
+        // A boss 8 across and 3 high on the plate's end, and a slot 2
+        // wide and 1 deep cut across its top, which is then two pieces.
+        let slotted = format!(
+            "sketch up on end(plate) {{\n  point o at (12, 12)\n  circle c centre o radius 4\n}}\n\nextrude boss {{\n  sketch = up\n  distance = 3\n  operation = join\n  body = plate\n}}\n\nsketch cut on plane(origin: (0, 0, {}), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point p at (11, 6)\n  point q at (13, 6)\n  point r at (13, 18)\n  point s at (11, 18)\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slot {{\n  sketch = cut\n  distance = 1\n  operation = cut\n  body = plate\n}}\n\n",
+            h + 2.0
+        );
+        // A slot 2 wide and 10 long through the plate, across the hole,
+        // whose wall is then two pieces, one each side of the slot.
+        let across = format!(
+            "sketch through on xy {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slit {{\n  sketch = through\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+            w / 2.0 - 1.0,
+            d / 2.0 - 5.0,
+            w / 2.0 + 1.0,
+            d / 2.0 - 5.0,
+            w / 2.0 + 1.0,
+            d / 2.0 + 5.0,
+            w / 2.0 - 1.0,
+            d / 2.0 + 5.0
+        );
         let round = 2.0;
-        let cases: [(&str, String, f64); 5] = [
+        let cases: [(&str, String, f64); 9] = [
+            (
+                // The hole goes and the slot stays.
+                "a hole's wall cut in two by a slot, then deleted by name",
+                format!("{base}{hole}{across}delete gone {{\n  face = side(bore, c)\n}}\n\n"),
+                plain - 2.0 * 10.0 * h,
+            ),
+            (
+                // All three pieces move out, and both notches are deeper
+                // by as much.
+                "a side cut in three by two notches, then pushed by name",
+                format!(
+                    "{base}{two_notches}push out {{\n  face = side(plate, l2)\n  distance = {push}\n}}\n\n"
+                ),
+                (w + push) * d * h - 2.0 * 4.0 * (2.0 + push) * h,
+            ),
+            (
+                // Both pieces move in by 1, and the notch, 2 deep, is 1.
+                "a side cut in two by a notch, then pushed in by name",
+                format!(
+                    "{base}{notch}push inwards {{\n  face = side(plate, l2)\n  distance = -1\n}}\n\n"
+                ),
+                (w - 1.0) * d * h - 4.0 * 1.0 * h,
+            ),
+            (
+                // A boss is deleted by its top; its top is two pieces,
+                // and the slot between them goes with the boss.
+                "a boss's top cut in two by a slot, then deleted by name",
+                format!("{base}{slotted}delete gone {{\n  face = end(boss)\n}}\n\n"),
+                plain,
+            ),
             (
                 // Both pieces of the side move out; the notch between
                 // them is as wide, and deeper by as much.
@@ -283,7 +352,7 @@ fn names_of_faces_that_were_cut_joined_to_or_moved() {
         }
     }
     println!(
-        "names of changed faces: {right} right, {} refused, of 200",
+        "names of changed faces: {right} right, {} refused, of 360",
         refused.len()
     );
     refused.sort();
@@ -291,14 +360,19 @@ fn names_of_faces_that_were_cut_joined_to_or_moved() {
     for r in &refused {
         println!("  refused: {r}");
     }
-    // What is refused says why: a face a notch cut in two answers to its
-    // name as two faces, and a push takes one. The count answered may
-    // not fall.
+    // A push moves every piece of a face that was cut in pieces. A
+    // deletion takes every piece too, but what a cut leaves of a boss or
+    // a hole is no longer one of the plain shapes a deletion can close
+    // over, and those two are refused saying what the piece is not. The
+    // count answered may not fall.
     assert!(
-        refused.iter().all(|r| r.contains("several faces of body")),
+        refused.iter().all(|r| {
+            r.contains("is not the floor of a pocket or the top of a boss")
+                || r.contains("is not a round along one edge")
+        }),
         "{refused:?}"
     );
-    assert!(right >= 160, "{right} right, where 160 were before");
+    assert!(right >= 280, "{right} right, where 280 were before");
 }
 
 /// A hole of radius `rho` through a plate `h` thick at (`x`, `y`), cut by

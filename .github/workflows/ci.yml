@@ -325,6 +325,21 @@ jobs:
         run: oracle/bin/python tools/import_oracle.py target/release/mogambo out/oracle
       - name: Loose STEP files, healed and read by another kernel
         run: oracle/bin/python tools/loose_oracle.py target/release/mogambo crates/mogambo-exchange/tests/data/plate-two-holes.step out/loose
+      - name: Sixty directly edited plates, read by another kernel
+        # The fuzz of direct edits keeps a sample of what it built: each
+        # is built again here, written to STEP, and must be a valid solid
+        # of the same volume and area to the other kernel.
+        run: |
+          mkdir -p out/edits
+          MOGAMBO_FUZZ_KEEP="$PWD/out/edits" MOGAMBO_FUZZ=200 cargo test --locked --release -p mogambo-document --test fuzz_edits
+          count=0
+          for doc in out/edits/*.mogprt; do
+            name="$(basename "$doc" .mogprt)"
+            target/release/mogambo build "$doc" --export "$name.step" --output "out/edits/$name.json" --files out/edits
+            oracle/bin/python tools/check_step.py "out/edits/$name.step" "out/edits/$name.json"
+            count=$((count + 1))
+          done
+          test "$count" -ge 40
       - name: Stage 1's done test, timed, read back by another kernel
         run: |
           python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mogprt out/done

@@ -1075,12 +1075,6 @@ struct Run {
     across: Vec3,
     pieces: Vec<Piece>,
     past: [f64; 2],
-    /// Whether each end is an inside corner of the body.
-    inside: [bool; 2],
-    /// Whether each end is an inside corner along part of its circle and
-    /// an outside one along the rest, as the foot of a boss that stands
-    /// half on a plate and half over a slot in it.
-    mixed: [bool; 2],
     /// Whether the way out of the body lies to the left of the run, going
     /// along it with radius across and height up.
     left: bool,
@@ -1130,7 +1124,6 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     let mut queue = vec![f];
     let mut out = None;
     let mut across = None;
-    let mut mixed_at: Vec<[f64; 2]> = Vec::new();
     while let Some(start) = queue.pop() {
         if pieces.iter().any(|p| p.faces.contains(&start)) {
             continue;
@@ -1171,20 +1164,11 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
                                 }
                                 Some((grow, inside))
                             };
-                            match circles.iter().position(|(q, _)| {
+                            if !circles.iter().any(|(q, _)| {
                                 (q[0] - at[0]).abs() <= tol.resolution()
                                     && (q[1] - at[1]).abs() <= tol.resolution()
                             }) {
-                                None => circles.push((at, grow)),
-                                // Another arc of a circle met before:
-                                // the same kind of corner, or not.
-                                Some(k) => {
-                                    if let (Some((_, was)), Some((_, is))) = (circles[k].1, grow)
-                                        && was != is
-                                    {
-                                        mixed_at.push(at);
-                                    }
-                                }
+                                circles.push((at, grow));
                             }
                         }
                         _ => return Err(unsupported(g)),
@@ -1211,15 +1195,13 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     };
     let mut order = vec![first];
     let mut flipped = vec![beyond[first][0].is_none()];
-    let (grow, corner) = beyond[first][usize::from(flipped[0])].unwrap_or((0.0, false));
+    let (grow, _) = beyond[first][usize::from(flipped[0])].unwrap_or((0.0, false));
     let mut past = [grow, 0.0];
-    let mut inside = [corner, false];
     loop {
         let last = *order.last().expect("not empty");
         let far = usize::from(!flipped[order.len() - 1]);
-        if let Some((grow, corner)) = beyond[last][far] {
+        if let Some((grow, _)) = beyond[last][far] {
             past[1] = grow;
-            inside[1] = corner;
             break;
         }
         let end = pieces[last].ends[far];
@@ -1257,16 +1239,12 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
             ends,
         });
     }
-    let ends = [sorted[0].ends[0], sorted[sorted.len() - 1].ends[1]];
-    let mixed = ends.map(|e| mixed_at.iter().any(|&m| close(m, e)));
     Ok(Some(Run {
         origin,
         axis,
         across,
         pieces: sorted,
         past,
-        inside,
-        mixed,
         left,
     }))
 }
@@ -2103,26 +2081,15 @@ fn push_round(
             "pushed {distance}, {name} would close up, its radius being {radius}: delete it instead"
         )));
     }
-    // The ring between where the wall is and where it is to be. What is
-    // added reaches a little into the body, radially and past an end that
-    // is an inside corner, and ends level with a face it carries on; what
-    // is cut stands a little clear, and ends level at an inside corner,
-    // where the face it stops at stays.
+    // The ring between where the wall is and where it is to be, and no
+    // more: from one radius to the other and from one end to the other.
+    // It reached a little past each once, to stand clear of the faces it
+    // shares with the body; but a hole widened until it comes under a
+    // boss has the boss within that little, and the ring took a sliver
+    // of its foot.
     let adds = distance > 0.0;
-    let (inner, outer) = if moved > radius {
-        (radius - proud, moved)
-    } else {
-        (moved, radius + proud)
-    };
-    let up = if rise > 0.0 { 1.0 } else { -1.0 };
-    let reach = |end: usize| {
-        if run.inside[end] == adds && !run.mixed[end] {
-            proud
-        } else {
-            0.0
-        }
-    };
-    let (from, to) = (low[0] - up * reach(0), high[0] + up * reach(1));
+    let (inner, outer) = (radius.min(moved), radius.max(moved));
+    let (from, to) = (low[0], high[0]);
     let section = [[inner, from], [outer, from], [outer, to], [inner, to]];
     let frame = Frame3::new(run.origin, run.across.cross(run.axis), run.across)
         .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;

@@ -10,7 +10,7 @@ solid from what it finds, and joins that to the body or cuts it away.
 The solid is right only if those faces are what the edit takes them to
 be: flat, square, level, whole, clear of everything else.
 
-Six times in three batches of tests an edit built a body of the wrong
+Eight times in four batches of tests an edit built a body of the wrong
 shape and said nothing. Each time the cause was the same: something the
 edit took for granted about the body was not so, and it had not looked.
 
@@ -22,6 +22,8 @@ edit took for granted about the body was not so, and it had not looked.
 | A round along an edge, stopped short of the hole it ran into | that an edge ends on a face square to it |
 | A boss half over a slot deleted, and a hundredth of the plate with it | that an end of a round boss is one kind of corner all the way round |
 | A boss touching a slot's end deleted, and a sliver of the plate with it | that nothing else lies within the margin a tool is made larger by |
+| A hole widened until it came under a boss, and a sliver of the boss's foot with it | the same, of the ring a pushed wall is moved by |
+| A hole's rim rounded where a boss stood within the round's reach | that a blend no wider than its face at three places is no wider anywhere |
 
 None was caught by a test that was there before. All were caught by
 tests that held a result to a figure worked out without the edit.
@@ -65,7 +67,8 @@ where it is to be.
 |---|---|---|
 | The wall is one whole cylinder between two circles | checked | "not the whole wall of a round hole or boss" |
 | It ends on flat faces square to its axis | checked | `square_ends`; added by the audit |
-| Each end is one kind of corner all the way round | exact | level at an end that is both; found by the fuzz |
+| Each end is one kind of corner all the way round | exact | the ring ends at the wall's ends, whatever they are |
+| Nothing else lies within a margin of it | exact | the ring is the ring and no larger; found by the fuzz |
 | It does not close up | checked | "would close up" |
 
 A deletion of a whole round hole or boss (`remove_round`): the hole
@@ -115,7 +118,7 @@ A blend of a straight edge (`blend`): a prism along the edge.
 | Taken for granted | Kind | Where |
 |---|---|---|
 | The faces beside it are flat and meet at an angle | checked | "not one blends handle yet", "are tangent" |
-| The blend is no wider than either face, anywhere along the edge | checked | "would reach ... across face" |
+| The blend is no wider than either face, anywhere along the edge | checked | "would reach ... across face": at three places along the edge, and against every other edge of the two faces, gone along at 33 points each; the second found by the fuzz |
 | It does not overlap another on the face between | checked | "would overlap" |
 | The edge ends on a flat face square to it, or at a corner a ball rounds | checked | "ends on face"; found by the tests |
 
@@ -124,7 +127,8 @@ A blend of a round edge: a ring about the axis.
 | Taken for granted | Kind | Where |
 |---|---|---|
 | A flat face meets a cylinder square to it, the circle about the cylinder's axis | checked | "not one blends handle yet" |
-| The edge goes all the way round | checked | "only part of a circle"; added by the audit |
+| The edge goes all the way round, between the same two faces | checked | "only part of a circle"; added by the audit, and the fuzz found it counting an arc under a boss |
+| Nothing else of either face is within the round's reach | checked | as for a straight edge |
 
 Hollowing (`hollow`) was gone through for the parts the edits above
 share with it, `chain` and `past`, and not otherwise: it has its own set
@@ -147,16 +151,33 @@ sketches, extrusions and booleans alone: without the feature deleted,
 drawn wider or thicker for a face pushed, the hole drawn another size
 for its wall pushed, or less a formula for a round. An edit is right to
 a part in a thousand million, or refused; a body of another volume
-fails. Six hundred plates: 4123 edits right, 529 refused, none wrong.
-Four hundred run in continuous integration.
+fails.
 
-The plate built another way is not always what the edit means, and
-where it is not the edit is held to nothing: two pockets that overlap
-are one pocket to a deletion and two to the document; a hole that opens
-in a pocket's floor has a wall only below it, and moving that wall is
-not drawing the hole another size. Those were each found as a
-difference, looked at, and written into the test as a case the other
-build does not decide.
+The plate built another way is not always what the edit means. Each
+such case was found as a difference, looked at, and settled one of two
+ways. Where the edit's meaning can still be built another way, it is:
+pockets that overlap are one pocket to a deletion, bosses one boss, and
+a hole with another inside it one hole, so a deletion is held to the
+document without every feature that is one with the one named. Where it
+cannot, the result is held to bounds it may not be outside: a hole that
+opens in a pocket's floor has a wall only below it, and moving that
+wall is not drawing the hole another size, but it adds or takes no more
+than the ring between the two sizes, and never the other way; a rim
+rounded beside another feature takes no more than a whole rim does; a
+top pushed up under a boss that overhangs adds something, and no more
+than a layer over the plate. The bounds are how the last two faults in
+the table were found.
+
+Six hundred plates: 4191 edits right to a figure, 253 more within
+bounds, 553 refused, none wrong. No answer is held to nothing. Four
+hundred run in continuous integration.
+
+A sample of the edited plates, seven of each kind of edit, is built
+again in continuous integration, written to STEP and read by another
+kernel, which must find each a valid solid of the same volume and area.
+That says the body is sound and that two kernels measure it alike; it
+does not say the edit meant that body, which is what the other build
+and the bounds are for.
 
 Two parts made by direct edits are among those another kernel reads: a
 plate whose hole, cut through by a slot, is deleted, and a plate whose

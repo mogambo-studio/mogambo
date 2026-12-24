@@ -495,6 +495,55 @@ pub fn blend(
                 }
             }
         }
+        // That looked at three places along the edge. Between them
+        // something else may stand within the blend's reach: another
+        // hole in the face, a boss's foot on it, a notch in its side. So
+        // every other edge of the two faces is gone along too, and none
+        // may come nearer the edge than the blend reaches. Edges that
+        // meet this one at its ends are its ends' business.
+        let ends = [edge.start(), edge.end()];
+        // How near a point is to this edge: to the part of its curve
+        // that is the edge, not to the rest of a circle it is an arc of.
+        let (lo, hi) = (t0.min(t1), t0.max(t1));
+        let nearest = |p: Point3| {
+            let mut t = curve.closest_parameter(p);
+            if let Some(period) = curve.period() {
+                while t < lo {
+                    t += period;
+                }
+                while t >= lo + period {
+                    t -= period;
+                }
+            }
+            if (lo..=hi).contains(&t) {
+                curve.point(t).distance(p)
+            } else {
+                curve.point(lo).distance(p).min(curve.point(hi).distance(p))
+            }
+        };
+        for &face in &beside {
+            for &l in body.face(face).loops() {
+                for &c in body.loop_(l).coedges() {
+                    let x = body.coedge(c).edge();
+                    let other = body.edge(x);
+                    if x == e || ends.contains(&other.start()) || ends.contains(&other.end()) {
+                        continue;
+                    }
+                    let [a, b] = other.interval();
+                    let path = body.curve(other.curve());
+                    for k in 0..=32 {
+                        let p = path.point(a + (b - a) * f64::from(k) / 32.0);
+                        if nearest(p) < reach - 10.0 * tol.resolution() {
+                            return Err(BlendError::TooWide(
+                                name.clone(),
+                                body.names().text(body.face(face).name()).to_owned(),
+                                reach,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         let convex = sides.into[1].dot(sides.normal[0]) < 0.0;
         // Outward into air for a cut, inward into material for an addition.
         let side = if convex { 1.0 } else { -1.0 };
@@ -600,13 +649,36 @@ pub fn blend(
                 // kinds of face, add up to a whole turn. Where part of
                 // the rim is gone, cut away or built over, a ring all
                 // round would round what is not this edge.
+                // Which way a flat face looks.
+                let looks = |f: mogambo_topology::FaceId| {
+                    let face = body.face(f);
+                    match body.surface(face.surface()) {
+                        Surface::Plane(p) if face.sense() == mogambo_topology::Sense::Same => {
+                            Some(p.frame().z())
+                        }
+                        Surface::Plane(p) => Some(-p.frame().z()),
+                        _ => None,
+                    }
+                };
+                let Some(way) = beside.iter().find_map(|&f| looks(f)) else {
+                    return Err(BlendError::Unsupported(name));
+                };
+                // An arc of the same circle that lies in a flat face
+                // looking the other way is another edge: where a hole
+                // comes up under a boss, its wall meets the boss's
+                // underside along the rest of the circle its rim is on.
                 let turn: f64 = body
                     .edge_ids()
                     .filter_map(|x| {
                         let o = body.edge(x);
+                        let same_way = o.coedges().iter().any(|&c| {
+                            looks(body.loop_(body.coedge(c).owner()).face())
+                                .is_some_and(|n| n.dot(way) > 0.999)
+                        });
                         match body.curve(o.curve()) {
                             Curve::Circle(c)
-                                if c.frame().origin().distance(centre) <= tol.resolution()
+                                if same_way
+                                    && c.frame().origin().distance(centre) <= tol.resolution()
                                     && (c.radius() - k.radius()).abs() <= tol.resolution()
                                     && c.frame().z().cross(axis).norm() <= 1e-9 =>
                             {

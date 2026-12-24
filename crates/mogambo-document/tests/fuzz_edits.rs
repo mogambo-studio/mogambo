@@ -51,6 +51,24 @@ impl Feature {
         }
     }
 
+    /// Whether two features of one kind are one in the body: pockets or
+    /// bosses that overlap or touch, whose floors or tops are then one
+    /// face, and a hole with another drawn in the same place or wholly
+    /// inside it.
+    fn one_with(&self, other: &Feature) -> bool {
+        if self.kind != other.kind {
+            return false;
+        }
+        let (dx, dy) = ((self.x - other.x).abs(), (self.y - other.y).abs());
+        match self.kind {
+            // The same hole, or one that lies wholly inside this one and
+            // so is no hole of its own.
+            Kind::Hole => (dx * dx + dy * dy).sqrt() + other.a <= self.a,
+            Kind::Boss => (dx * dx + dy * dy).sqrt() <= self.a + other.a,
+            _ => dx <= self.a + other.a && dy <= self.b + other.b,
+        }
+    }
+
     fn near(&self, other: &Feature) -> bool {
         let (p, q) = (self.reach(), other.reach());
         (self.x - other.x).abs() <= p[0] + q[0] + 1.0
@@ -67,12 +85,12 @@ struct Plate {
 
 impl Plate {
     /// The document: the plate `wider` and `taller` than it is, without
-    /// feature `without`, and with the hole `narrowed` by that much.
+    /// the features `without`, and with the hole `narrowed` by that much.
     fn text(
         &self,
         wider: f64,
         taller: f64,
-        without: Option<usize>,
+        without: &[usize],
         narrowed: Option<(usize, f64)>,
     ) -> String {
         let (w, d, h) = (self.w + wider, self.d, self.h + taller);
@@ -81,7 +99,7 @@ impl Plate {
         );
         let top = format!("plane(origin: (0, 0, {h}), normal: (0, 0, 1), x: (1, 0, 0))");
         for (i, f) in self.features.iter().enumerate() {
-            if without == Some(i) {
+            if without.contains(&i) {
                 continue;
             }
             let round = |r: f64| {
@@ -124,6 +142,13 @@ impl Plate {
     }
 }
 
+/// What an edit's result is held to: a figure, or, where the plate built
+/// another way is not what the edit means, bounds it cannot be outside.
+enum Hold {
+    To(f64),
+    Between(f64, f64),
+}
+
 fn volume(text: &str) -> Result<f64, String> {
     let report = build(&format!(
         "{text}expect volume(plate) = 1 within 100000000 %\n"
@@ -141,8 +166,15 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(40);
     let mut rng = Rng::new(0x0045_4449);
-    let mut tally: std::collections::BTreeMap<&str, (usize, usize)> =
-        std::collections::BTreeMap::new();
+    // For each kind of edit: how many were right to a figure, how many
+    // within bounds where there is no figure, and how many refused.
+    let mut tally: std::collections::BTreeMap<&str, [usize; 3]> = std::collections::BTreeMap::new();
+    // `MOGAMBO_FUZZ_KEEP` names a folder to keep a sample of the edited
+    // documents in.
+    let keep = std::env::var("MOGAMBO_FUZZ_KEEP").ok();
+    // Seven of each kind of edit, so that the sample has them all.
+    let mut kept = 0usize;
+    let mut kept_of: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let mut reasons: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut unbuilt = 0;
     for case in 0..cases {
@@ -168,87 +200,114 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
                 b,
             });
         }
-        let doc = plate.text(0.0, 0.0, None, None);
+        let doc = plate.text(0.0, 0.0, &[], None);
         // Features that only touch can make a plate that is refused
         // as it is built, before any edit: that is no case here.
         let Ok(whole) = volume(&doc) else {
             unbuilt += 1;
             continue;
         };
-        // Each edit: what it is called, the statement, and what it
-        // should leave, or nothing if that is not known for this plate.
-        let mut edits: Vec<(&str, String, Option<f64>)> = Vec::new();
-        let rebuilt = |text: String| volume(&text).ok();
+        // Each edit: what it is called, the statement, and what its
+        // result is held to.
+        let mut edits: Vec<(&str, String, Hold)> = Vec::new();
+        let rebuilt = |text: String| match volume(&text) {
+            Ok(v) => Hold::To(v),
+            // The other build was refused: nothing to hold to but that
+            // the edit leaves a body.
+            Err(_) => Hold::Between(0.0, f64::INFINITY),
+        };
         let alone = |i: usize| {
             (0..plate.features.len()).all(|j| j == i || !plate.features[i].near(&plate.features[j]))
         };
-        // A deletion takes away the pocket or the boss as the body has
-        // it. Two pockets that overlap are one pocket there, with one
-        // floor, and two bosses one boss: deleting it takes both, where
-        // the document without one of them keeps the other. So those
-        // are held to nothing.
-        let its_own = |i: usize| {
-            (0..plate.features.len()).all(|j| {
-                j == i
-                    || plate.features[j].kind != plate.features[i].kind
-                    || !plate.features[i].near(&plate.features[j])
-            })
+        // A deletion takes away the pocket, the boss or the hole as the
+        // body has it. Pockets that overlap or touch are one pocket
+        // there, with one floor, and bosses one boss, and holes drawn
+        // twice in one place one hole: deleting it takes them all. So a
+        // deletion is held to the document without every feature that
+        // is one with the one named, through any number of them.
+        let group = |i: usize| -> Vec<usize> {
+            let mut all = vec![i];
+            let mut next = 0;
+            while next < all.len() {
+                let k = all[next];
+                next += 1;
+                for j in 0..plate.features.len() {
+                    if !all.contains(&j) && plate.features[k].one_with(&plate.features[j]) {
+                        all.push(j);
+                    }
+                }
+            }
+            all
         };
+        let area = plate.w * plate.d;
         for (i, f) in plate.features.iter().enumerate() {
-            let without = rebuilt(plate.text(0.0, 0.0, Some(i), None));
-            let without_its_own = its_own(i).then_some(without).flatten();
+            let without = || rebuilt(plate.text(0.0, 0.0, &group(i), None));
             match f.kind {
                 Kind::Hole => {
                     edits.push((
                         "a hole deleted",
                         format!("delete gone {{\n  face = side(f{i}, c)\n}}\n\n"),
-                        without_its_own,
+                        without(),
                     ));
                     for by in [0.5, -0.5] {
+                        // The ring between the wall and where it goes,
+                        // the plate's whole depth: what a push of the
+                        // wall can add or take at most.
+                        let ring = PI * ((f.a - by) * (f.a - by) - f.a * f.a).abs() * h;
                         edits.push((
                             "a hole's wall pushed",
                             format!(
                                 "push wall {{\n  face = side(f{i}, c)\n  distance = {by}\n}}\n\n"
                             ),
                             // Held to the hole drawn narrower or wider
-                            // only where it stands clear: a hole that
-                            // opens in a pocket's floor has a wall only
-                            // below it, and moving that wall is not the
-                            // same part as drawing the hole another size.
-                            alone(i)
-                                .then(|| rebuilt(plate.text(0.0, 0.0, None, Some((i, by)))))
-                                .flatten(),
+                            // where it stands clear. A hole that opens
+                            // in a pocket's floor has a wall only below
+                            // it, and moving that wall is not drawing
+                            // the hole another size: there it may add or
+                            // take no more than the ring, and something.
+                            if alone(i) {
+                                rebuilt(plate.text(0.0, 0.0, &[], Some((i, by))))
+                            } else if by > 0.0 {
+                                Hold::Between(whole, whole + ring)
+                            } else {
+                                Hold::Between(whole - ring, whole)
+                            },
                         ));
                     }
                     // By Pappus, for a round of radius 0.5: a quarter
                     // unit square less a quarter circle, their middles
                     // rho + 0.25 and rho + 0.5 - 2 / (3 pi) from the
-                    // axis. Known only where the rim is the hole's own.
+                    // axis. That where the rim is the hole's own; and no
+                    // more than that anywhere.
                     let rim = 2.0
                         * PI
                         * (0.25 * (f.a + 0.25) - (PI / 16.0) * (f.a + 0.5 - 2.0 / (3.0 * PI)));
                     edits.push((
                         "a hole's rim rounded",
                         format!("fillet soft {{\n  body = plate\n  edges = edge(side(f{i}, c), end(plate))\n  radius = 0.5\n}}\n\n"),
-                        alone(i).then_some(whole - rim),
+                        if alone(i) {
+                            Hold::To(whole - rim)
+                        } else {
+                            Hold::Between(whole - rim, whole)
+                        },
                     ));
                 }
                 Kind::Boss => {
                     edits.push((
                         "a boss deleted by its wall",
                         format!("delete gone {{\n  face = side(f{i}, c)\n}}\n\n"),
-                        without_its_own,
+                        without(),
                     ));
                     edits.push((
                         "a boss deleted by its top",
                         format!("delete gone {{\n  face = end(f{i})\n}}\n\n"),
-                        without_its_own,
+                        without(),
                     ));
                 }
                 Kind::Pocket => edits.push((
                     "a pocket deleted by its floor",
                     format!("delete gone {{\n  face = end(f{i})\n}}\n\n"),
-                    without_its_own,
+                    without(),
                 )),
                 Kind::Slot => {}
             }
@@ -257,40 +316,67 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
         edits.push((
             "a side pushed out",
             format!("push out {{\n  face = side(plate, l2)\n  distance = {p}\n}}\n\n"),
-            rebuilt(plate.text(p, 0.0, None, None)),
+            rebuilt(plate.text(p, 0.0, &[], None)),
         ));
         // A boss on the top with anything under or beside it stands on
         // more than the top, and the plate drawn thicker is then another
-        // plate: the top's rise is held to it only where bosses stand
-        // clear.
+        // plate: the top's rise is held to it where bosses stand clear,
+        // and elsewhere to adding something, and no more than a layer
+        // over the whole plate.
         let clear =
             (0..plate.features.len()).all(|i| plate.features[i].kind != Kind::Boss || alone(i));
         edits.push((
             "the top pushed up",
             "push up {\n  face = end(plate)\n  distance = 1\n}\n\n".to_owned(),
-            clear
-                .then(|| rebuilt(plate.text(0.0, 1.0, None, None)))
-                .flatten(),
+            if clear {
+                rebuilt(plate.text(0.0, 1.0, &[], None))
+            } else {
+                Hold::Between(whole, whole + area)
+            },
         ));
         edits.push((
             "a corner rounded",
             "fillet corner {\n  body = plate\n  edges = edge(side(plate, l1), side(plate, l2))\n  radius = 1\n}\n\n".to_owned(),
-            Some(whole - (1.0 - PI / 4.0) * h),
+            Hold::To(whole - (1.0 - PI / 4.0) * h),
         ));
-        for (what, edit, want) in edits {
+        for (what, edit, hold) in edits {
             let entry = tally.entry(what).or_default();
-            match (volume(&format!("{doc}{edit}")), want) {
-                (Ok(got), Some(want)) => {
-                    assert!(
-                        (got - want).abs() <= 1e-9 * want,
-                        "case {case}, {what}: {got}, not {want}\n{doc}{edit}"
-                    );
-                    entry.0 += 1;
+            match volume(&format!("{doc}{edit}")) {
+                Ok(got) => {
+                    match hold {
+                        Hold::To(want) => {
+                            assert!(
+                                (got - want).abs() <= 1e-9 * want,
+                                "case {case}, {what}: {got}, not {want}\n{doc}{edit}"
+                            );
+                            entry[0] += 1;
+                        }
+                        Hold::Between(low, high) => {
+                            let slack = 1e-9 * whole;
+                            assert!(
+                                low - slack <= got && got <= high + slack,
+                                "case {case}, {what}: {got}, not between {low} and {high}\n{doc}{edit}"
+                            );
+                            entry[1] += 1;
+                        }
+                    }
+                    // Kept, where asked, for another kernel to read: the
+                    // document with what it measures.
+                    let of_kind = kept_of.entry(what).or_insert(0usize);
+                    if let Some(dir) = &keep
+                        && *of_kind < 7
+                    {
+                        *of_kind += 1;
+                        kept += 1;
+                        let text = format!(
+                            "{doc}{edit}expect volume(plate) = {got} within 0.0001 %\nexpect area(plate) = 1 within 100000000 %\n"
+                        );
+                        std::fs::write(format!("{dir}/edit-{kept:02}.mogprt"), text)
+                            .unwrap_or_else(|e| panic!("cannot keep a document in {dir}: {e}"));
+                    }
                 }
-                // Built, with nothing to hold it to: not counted right.
-                (Ok(_), None) => {}
-                (Err(why), _) => {
-                    entry.1 += 1;
+                Err(why) => {
+                    entry[2] += 1;
                     // The end of the reason, which says what kind
                     // it is without the names it is about.
                     let from = why.len().saturating_sub(64);
@@ -304,14 +390,15 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
             }
         }
     }
-    let (mut right, mut refused) = (0, 0);
-    for (what, (r, f)) in &tally {
-        println!("  {what}: {r} right, {f} refused");
+    let (mut right, mut within, mut refused) = (0, 0, 0);
+    for (what, [r, b, f]) in &tally {
+        println!("  {what}: {r} right, {b} within bounds, {f} refused");
         right += r;
+        within += b;
         refused += f;
     }
     println!(
-        "direct edits on {} generated plates: {right} right, {refused} refused, none wrong; {unbuilt} more plates were refused as built",
+        "direct edits on {} generated plates: {right} right, {within} more within bounds, {refused} refused, none wrong; {unbuilt} more plates were refused as built",
         cases - unbuilt
     );
     for (why, n) in &reasons {

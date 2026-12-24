@@ -74,7 +74,11 @@ jobs:
           path: out/*.json
           if-no-files-found: error
       # macOS machines are the scarcest, so everything that needs one runs
-      # here, in turn: the application, then the Python package.
+      # here, in turn: the application, then the Python package. When none
+      # is free GitHub gives up on the job after fifteen minutes in the
+      # queue and marks it cancelled, with the note "The job was not
+      # acquired by Runner of type hosted": nothing ran, and the job wants
+      # running again (`gh run rerun <run> --failed`).
       - name: Build the macOS app and its disk image
         if: runner.os == 'macOS'
         run: |

@@ -30,6 +30,7 @@ each point in time stays readable.
 | [0018](0018-building-with-an-assistant.md) | Building with an assistant: the connector's picture, a chat with the person's own key | Accepted |
 | [0019](0019-files-a-document-may-read.md) | Files a document may read: one folder, plain names, links resolved first | Accepted |
 | [0020](0020-simulation-foundations.md) | Simulation foundations: meshes, fields, solvers and their tie to the model | Accepted (design) |
+| [0021](0021-healing-imported-geometry.md) | Healing imported geometry: the surfaces are the truth | Accepted |
 
 ## Open questions
 

@@ -15,12 +15,38 @@
 //!
 //! Every body is checked in full before it is returned, as every body
 //! Mogambo makes is.
+//!
+//! # Healing
+//!
+//! Files from other systems are often loose: a vertex a thousandth off
+//! the edges it ends, an edge not quite on its faces. A body here has one
+//! resolution and no looser parts (record 0006), so a loose file is
+//! repaired to the resolution as it is read, or refused. The surfaces are
+//! taken as the truth. A vertex that is off any face it bounds is moved,
+//! as little as will do, to where those faces meet; an edge that is off
+//! either of its faces is made again as the curve its two faces meet
+//! along. Nothing is moved further than the distance the file is healed
+//! within, which is the accuracy the file states for itself unless the
+//! caller gives another; what would have to move further is refused, by
+//! name, with the distance. What is already within the resolution is left
+//! exactly as written.
 
 use std::collections::BTreeMap;
 
 use mogambo_geometry::{Curve, Surface};
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar};
 use mogambo_topology::{Body, BodyBuilder, BodyKind, EdgeId, NameId, Sense, VertexId};
+
+/// What reading a file had to repair.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Healing {
+    /// Vertices moved to where their faces meet.
+    pub vertices: usize,
+    /// Edges made again where their two faces meet.
+    pub edges: usize,
+    /// The furthest anything was moved, in the document's unit.
+    pub furthest: f64,
+}
 
 /// Why a file could not be read.
 #[derive(Debug, Clone, PartialEq)]
@@ -255,6 +281,8 @@ struct Reader {
     scale: f64,
     /// Radians per file unit of plane angle.
     radians: f64,
+    /// How far a loose vertex or edge may be moved to repair it.
+    within: f64,
 }
 
 impl Reader {
@@ -588,15 +616,52 @@ fn units(data: &BTreeMap<u64, Instance>) -> (f64, f64) {
     (length, angle)
 }
 
+/// The accuracy a file states for its own geometry, in its own unit of
+/// length: the first `UNCERTAINTY_MEASURE_WITH_UNIT` in it.
+fn stated_accuracy(data: &BTreeMap<u64, Instance>) -> Option<f64> {
+    data.values().flatten().find_map(|(name, args)| {
+        if name != "UNCERTAINTY_MEASURE_WITH_UNIT" {
+            return None;
+        }
+        match args.first()? {
+            Param::Typed(_, inner) => match inner.first()? {
+                Param::Num(x) => Some(*x),
+                _ => None,
+            },
+            Param::Num(x) => Some(*x),
+            _ => None,
+        }
+    })
+}
+
 /// Reads every solid in `text` into a body. `feature` names what the file
-/// does not, and `mm` is one document unit in millimetres.
+/// does not. A loose file is healed within the accuracy it states for
+/// itself: see [`from_step_within`].
 pub fn from_step(text: &str, feature: &str, tol: &Tolerance) -> Result<Vec<Body>, ImportError> {
+    from_step_within(text, feature, tol, None).map(|read| read.0)
+}
+
+/// As [`from_step`], healing what is loose by up to `within`, a distance
+/// in the document's unit, in place of the accuracy the file states; and
+/// saying what was healed. See the module's documentation.
+pub fn from_step_within(
+    text: &str,
+    feature: &str,
+    tol: &Tolerance,
+    within: Option<f64>,
+) -> Result<(Vec<Body>, Healing), ImportError> {
     let data = instances(text)?;
     let (length_mm, radians) = units(&data);
+    let scale = length_mm / tol.unit().millimetres();
+    let within = within
+        .or_else(|| stated_accuracy(&data).map(|a| a * scale))
+        .filter(|w| w.is_finite())
+        .unwrap_or(0.0);
     let reader = Reader {
         tol: *tol,
-        scale: length_mm / tol.unit().millimetres(),
+        scale,
         radians,
+        within,
         data,
     };
     let solids: Vec<u64> = reader
@@ -614,7 +679,8 @@ pub fn from_step(text: &str, feature: &str, tol: &Tolerance) -> Result<Vec<Body>
         return fail("the file holds no solid (MANIFOLD_SOLID_BREP)");
     }
     let many = solids.len() > 1;
-    solids
+    let mut healing = Healing::default();
+    let bodies = solids
         .iter()
         .enumerate()
         .map(|(k, &n)| {
@@ -623,9 +689,115 @@ pub fn from_step(text: &str, feature: &str, tol: &Tolerance) -> Result<Vec<Body>
             } else {
                 feature.to_owned()
             };
-            solid(&reader, n, &id)
+            solid(&reader, n, &id, &mut healing)
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((bodies, healing))
+}
+
+/// The faces' surfaces that meet at each edge and at each vertex of a
+/// solid's shells, by the edge's and the vertex's number in the file.
+type Meeting = BTreeMap<u64, Vec<Surface>>;
+
+fn meetings(r: &Reader, shells: &[Param]) -> Result<(Meeting, Meeting), ImportError> {
+    let (mut at_edge, mut at_vertex) = (Meeting::new(), Meeting::new());
+    let note = |map: &mut Meeting, n: u64, surface: &Surface| {
+        let there = map.entry(n).or_default();
+        if !there.contains(surface) {
+            there.push(surface.clone());
+        }
+    };
+    for shell in shells {
+        let closed = match r.get(shell)? {
+            ("ORIENTED_CLOSED_SHELL", a) => {
+                Reader::at_least(a, 4, "ORIENTED_CLOSED_SHELL")?[2].clone()
+            }
+            _ => shell.clone(),
+        };
+        let s = r.expect(&closed, &["CLOSED_SHELL"])?;
+        for face in refs(&s[1]) {
+            let f = r.expect(face, &["ADVANCED_FACE"])?;
+            let surface = r.surface(&f[2])?;
+            for bound in refs(&f[1]) {
+                let bd = r.expect(bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])?;
+                let (lk, la) = r.get(&bd[1])?;
+                if lk != "EDGE_LOOP" {
+                    continue;
+                }
+                for oe in refs(&la[1]) {
+                    let o = r.expect(oe, &["ORIENTED_EDGE"])?;
+                    let Param::Ref(e) = &o[3] else {
+                        continue;
+                    };
+                    note(&mut at_edge, *e, &surface);
+                    let a = r.expect(&o[3], &["EDGE_CURVE"])?;
+                    for v in [&a[1], &a[2]] {
+                        if let Param::Ref(n) = v {
+                            note(&mut at_vertex, *n, &surface);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok((at_edge, at_vertex))
+}
+
+/// The point nearest `from` that lies on every one of `faces`, to a
+/// hundredth of the resolution: stepped towards each face along its
+/// normal, all at once, and where the faces leave a direction free, not
+/// moved along it.
+fn where_faces_meet(from: Point3, faces: &[Surface], res: f64) -> Option<Point3> {
+    let mut p = from;
+    for _ in 0..60 {
+        let rows: Vec<(Vec3, f64)> = faces
+            .iter()
+            .map(|s| {
+                let (u, v) = s.closest_parameters(p);
+                let n = s.normal(u, v);
+                (n, (p - s.point(u, v)).dot(n))
+            })
+            .collect();
+        if rows.iter().all(|r| r.1.abs() <= 0.01 * res) {
+            return Some(p);
+        }
+        // Least squares on the faces' distances, with a little weight on
+        // not moving at all, which settles the directions left free.
+        let mut m = [[0.0_f64; 3]; 3];
+        let mut rhs = [0.0_f64; 3];
+        for (n, d) in &rows {
+            let n = n.to_array();
+            for i in 0..3 {
+                for j in 0..3 {
+                    m[i][j] += n[i] * n[j];
+                }
+                rhs[i] -= n[i] * d;
+            }
+        }
+        let weight = 1e-12 * (1.0 + m[0][0] + m[1][1] + m[2][2]);
+        for (i, row) in m.iter_mut().enumerate() {
+            row[i] += weight;
+        }
+        let row = |i: usize| Vec3::new(m[i][0], m[i][1], m[i][2]);
+        let b = Vec3::new(rhs[0], rhs[1], rhs[2]);
+        let det = row(0).dot(row(1).cross(row(2)));
+        if det == 0.0 || !det.is_finite() {
+            return None;
+        }
+        let step = Vec3::new(
+            b.dot(row(1).cross(row(2))),
+            row(0).dot(b.cross(row(2))),
+            row(0).dot(row(1).cross(b)),
+        ) * (1.0 / det);
+        p = p + step;
+    }
+    None
+}
+
+/// How far `p` is from the surface `s`.
+fn off(p: Point3, s: &Surface) -> f64 {
+    let (u, v) = s.closest_parameters(p);
+    p.distance(s.point(u, v))
 }
 
 /// A name from the file if Mogambo wrote it and it is unused, otherwise a
@@ -652,12 +824,13 @@ fn name_for(
         .map_err(|e| ImportError(format!("the name {text}: {e}")))
 }
 
-fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
+fn solid(r: &Reader, n: u64, feature: &str, healing: &mut Healing) -> Result<Body, ImportError> {
     let (kind, args) = (&r.data[&n][0].0, &r.data[&n][0].1);
     let mut shells = vec![args[1].clone()];
     if kind == "BREP_WITH_VOIDS" {
         shells.extend(refs(&args[2]).into_iter().cloned());
     }
+    let meeting = meetings(r, &shells)?;
     let mut b = BodyBuilder::new(BodyKind::Solid, r.tol);
     let mut used = std::collections::BTreeSet::new();
     let mut vertices: BTreeMap<u64, VertexId> = BTreeMap::new();
@@ -728,6 +901,7 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
                                 &mut used,
                                 feature,
                                 &mut counter,
+                                (&meeting, &mut *healing),
                             )?;
                             edges.insert(*e, made);
                             made
@@ -805,8 +979,11 @@ fn edge_curve(
     used: &mut std::collections::BTreeSet<String>,
     feature: &str,
     counter: &mut usize,
+    ((at_edge, at_vertex), healing): (&(Meeting, Meeting), &mut Healing),
 ) -> Result<(EdgeId, bool), ImportError> {
     let a = r.expect(edge, &["EDGE_CURVE"])?;
+    let res = r.tol.resolution();
+    let mut moved = Healing::default();
     let mut vertex = |b: &mut BodyBuilder,
                       p: &Param,
                       counter: &mut usize|
@@ -815,7 +992,29 @@ fn edge_curve(
             return fail("a vertex reference");
         };
         let v = r.expect(p, &["VERTEX_POINT"])?;
-        let point = r.point(&v[1])?;
+        let mut point = r.point(&v[1])?;
+        // A vertex off any face it bounds goes to where they meet.
+        let faces = at_vertex.get(n).map_or(&[][..], Vec::as_slice);
+        let out = faces.iter().map(|s| off(point, s)).fold(0.0, f64::max);
+        if out > res && r.within > res {
+            let healed = where_faces_meet(point, faces, res).ok_or_else(|| {
+                ImportError(format!(
+                    "vertex #{n} is {out} from a face it bounds, and the faces it bounds do not meet near it"
+                ))
+            })?;
+            let far = healed.distance(point);
+            if far > r.within {
+                return fail(format!(
+                    "vertex #{n} is {far} from where its faces meet; the file is healed only within {}",
+                    r.within
+                ));
+            }
+            if !vertices.contains_key(n) {
+                moved.vertices += 1;
+                moved.furthest = moved.furthest.max(far);
+            }
+            point = healed;
+        }
         if let Some(&id) = vertices.get(n) {
             return Ok((id, point));
         }
@@ -827,10 +1026,77 @@ fn edge_curve(
     };
     let (v1, p1) = vertex(b, &a[1], counter)?;
     let (v2, p2) = vertex(b, &a[2], counter)?;
-    let curve = r.curve(&a[3])?;
+    let mut curve = r.curve(&a[3])?;
     // The file's edge runs v1 to v2; with same_sense false it runs against
     // the curve, and is kept here as v2 to v1 along the curve.
-    let reversed = !flag(&a[4]);
+    let mut reversed = !flag(&a[4]);
+    // An edge off either of its faces is made again where they meet: the
+    // curve of their meeting that lies nearest the one the file gives.
+    let Param::Ref(number) = edge else {
+        return fail("an edge reference");
+    };
+    let faces = at_edge.get(number).map_or(&[][..], Vec::as_slice);
+    let along: Vec<f64> = {
+        let (t1, t2) = (curve.closest_parameter(p1), curve.closest_parameter(p2));
+        let span = match curve.period() {
+            Some(period) if v1 == v2 => period,
+            Some(period) => {
+                let forward = (t2 - t1).rem_euclid(period);
+                if reversed { forward - period } else { forward }
+            }
+            None => t2 - t1,
+        };
+        (0..=4).map(|k| t1 + span * f64::from(k) / 4.0).collect()
+    };
+    let out = along
+        .iter()
+        .flat_map(|&t| faces.iter().map(move |s| (t, s)))
+        .map(|(t, s)| off(curve.point(t), s))
+        .fold(0.0, f64::max);
+    if out > res && r.within > res {
+        let [first, second] = faces else {
+            return fail(format!(
+                "edge #{number} is {out} from a face it bounds, and does not lie between two faces"
+            ));
+        };
+        let far_from = |c: &Curve| {
+            along
+                .iter()
+                .map(|&t| {
+                    let p = curve.point(t);
+                    p.distance(c.point(c.closest_parameter(p)))
+                })
+                .fold(0.0, f64::max)
+        };
+        let nearest = mogambo_modeling::surfaces_meet(&r.tol, first, second)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| (far_from(&c), c))
+            .min_by(|x, y| x.0.total_cmp(&y.0));
+        let Some((far, healed)) = nearest else {
+            return fail(format!(
+                "edge #{number} is {out} from a face it bounds, and where its two faces meet cannot be made again"
+            ));
+        };
+        if far > r.within {
+            return fail(format!(
+                "edge #{number} is {far} from where its two faces meet; the file is healed only within {}",
+                r.within
+            ));
+        }
+        // The curve made again may run the other way.
+        let middle = curve.derivatives(along[2]);
+        let there = healed.derivatives(healed.closest_parameter(middle.point));
+        if middle.first.dot(there.first) < 0.0 {
+            reversed = !reversed;
+        }
+        curve = healed;
+        moved.edges += 1;
+        moved.furthest = moved.furthest.max(far);
+    }
+    healing.vertices += moved.vertices;
+    healing.edges += moved.edges;
+    healing.furthest = healing.furthest.max(moved.furthest);
     let (start, end, ps, pe) = if reversed {
         (v2, v1, p2, p1)
     } else {

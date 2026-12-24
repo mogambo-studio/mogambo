@@ -111,6 +111,16 @@ pub enum OnFace {
     Outside,
 }
 
+/// The curves two surfaces meet along, where they have a form the
+/// booleans know: lines, circles, ellipses and traced curves. `None` if
+/// the two are one surface, or meet in a way not handled yet.
+pub fn surfaces_meet(tol: &Tolerance, a: &Surface, b: &Surface) -> Option<Vec<Curve>> {
+    match geom::surface_surface(tol, a, b) {
+        geom::SurfaceSurface::Curves(curves) => Some(curves),
+        _ => None,
+    }
+}
+
 /// Where `p` lies relative to face `face` of `body`, exactly: `p` is
 /// dropped onto the face's surface, and the point it lands on is placed
 /// against the face's own edges, drawn in the surface's parameters as the

@@ -87,3 +87,27 @@ mogambo-sketch/system.rs | constraints are checked to refer to lines | 1 | `Sket
 mogambo-topology/brep.rs | fewer than 2^32 entities | 1 | four thousand million entities do not fit in memory
 mogambo-topology/name.rs | ASCII | 1 | only ASCII bytes are accepted into the slice
 mogambo-topology/name.rs | fewer than 2^32 names | 1 | four thousand million names do not fit in memory
+
+# The application and the command line.
+mogambo-app/linux.rs | NULs removed | 1 | the line itself takes every NUL out of the text first
+mogambo-app/linux.rs | loaded before use | 1 | the libraries are loaded at start, and the program stops with a message if they are not, before any call
+mogambo-app/linux.rs | no NUL in a library name | 1 | the names are written out in this file
+mogambo-app/linux.rs | no NUL in a symbol name | 1 | the names are written out in this file
+mogambo-app/linux.rs | the shell is running | 1 | called only from the system's callbacks, which exist only once the shell has been made
+mogambo-app/macos/mod.rs | the shell is running | 1 | called only from the system's callbacks, which exist only once the shell has been made
+mogambo-app/macos/objc.rs | no NUL in a class name | 2 | the names are written out in the source
+mogambo-app/macos/objc.rs | no NUL in a protocol name | 1 | the names are written out in the source
+mogambo-app/macos/objc.rs | no NUL in a selector | 1 | the names are written out in the source
+mogambo-app/macos/objc.rs | no NUL in a type encoding | 1 | the encodings are written out in the source
+mogambo-app/sketching.rs | corners are coordinates | 2 | `corner` gives a pair of coordinates or an error, which the `?` returns
+mogambo-app/trimming.rs | a circle | 3 | two lines are dealt with in the arm before, and a curve that is not a line is an arc or a circle, which `circle` answers for
+mogambo-app/trimming.rs | a step | 2 | the run starts with its seed and only grows
+mogambo-app/trimming.rs | circles are offset on their own | 2 | a circle is written out and the loop carried on before the steps are gone through
+mogambo-app/trimming.rs | circles have no ends | 1 | called on the offset of a step, which is a line or an arc
+mogambo-app/trimming.rs | cuts | 2 | inside the circle's case, which returns three lines up when there are fewer than two cuts
+mogambo-app/trimming.rs | handled above | 1 | a curve cut nowhere is deleted whole before the match
+mogambo-app/trimming.rs | not a circle | 2 | `touching` picks only curves that have ends
+mogambo-app/windows.rs | a known menu command | 1 | called with names written out in this file, which are the table's
+mogambo-app/windows.rs | the shell is running | 1 | called only from the window's messages, which come only once the shell has been made
+mogambo-cli/main.rs | an import reports its bodies | 1 | the engine answers an import with its bodies or an error
+mogambo-cli/mcp.rs | the tool list is valid JSON | 1 | the list is a constant in the source, read by a test

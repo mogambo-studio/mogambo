@@ -4,8 +4,8 @@ Usage: python check_panics.py [--write]
 
 A solid modeller must refuse what it cannot do, with a reason, and never
 panic on a model a person or a file can give it. This looks through the
-source of every crate a document, a script or a file reaches, outside
-its tests, for every place that would panic: `.unwrap()`, `.expect(...)`, `unreachable!`, `panic!`,
+source of every crate a document, a script, a file, an argument or a
+message from the page reaches, outside its tests, for every place that would panic: `.unwrap()`, `.expect(...)`, `unreachable!`, `panic!`,
 `todo!` and `unimplemented!`.
 
 `.unwrap()`, `panic!`, `todo!`, `unimplemented!` and a bare `unreachable!()`
@@ -26,9 +26,12 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Not the application's shell or the command line, which talk to the
-# system and are not reached by a model, nor the tests' own kit.
+# All but the tests' own kit. The command line reads files and arguments
+# and the application reads documents and messages from its page, so
+# both are reached by what a person gives them.
 CRATES = [
+    "mogambo-app",
+    "mogambo-cli",
     "mogambo-document",
     "mogambo-engine",
     "mogambo-exchange",

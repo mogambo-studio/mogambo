@@ -214,6 +214,26 @@ impl App {
                         }
                         Err(e) => Value::object([("error", Value::from(e))]),
                     },
+                    "featureAdd" => {
+                        let text = |k: &str| req.get(k).and_then(Value::as_str);
+                        let request = crate::features::Request {
+                            kind: text("kind").unwrap_or(""),
+                            sketch: text("sketch"),
+                            face: text("face").zip(text("body")),
+                            value: req.get("value").and_then(Value::as_f64).unwrap_or(0.0),
+                        };
+                        match crate::features::add(&self.source, &request) {
+                            Ok((source, name)) => {
+                                self.source = source;
+                                actions.push(Action::Retitle);
+                                Value::object([
+                                    ("source", Value::from(self.source.as_str())),
+                                    ("feature", Value::from(name)),
+                                ])
+                            }
+                            Err(e) => Value::object([("error", Value::from(e))]),
+                        }
+                    }
                     "log" => {
                         if let Some(m) = req.get("message").and_then(Value::as_str) {
                             eprintln!("page: {m}");

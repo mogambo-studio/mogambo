@@ -587,6 +587,7 @@ const sketcher = {
     const ids = this.chosenCurves();
     if (!ids) return;
     this.pendingDimension = { kind: "offset", refs: ids };
+    features.pending = null;
     dimensionInput.hidden = false;
     dimensionInput.title = "Offset distance: outward, or inward if negative (Enter)";
     dimensionInput.value = "2";
@@ -600,6 +601,7 @@ const sketcher = {
       const d = this.dimension();
       if (!d) return;
       this.pendingDimension = { kind: d.kind, refs: d.refs };
+      features.pending = null;
       dimensionInput.hidden = false;
       dimensionInput.title = "Dimension value (Enter)";
       dimensionInput.value = String(Math.round(d.value * 100) / 100);
@@ -723,6 +725,74 @@ for (const b of sketchTools.querySelectorAll("[data-constraint]")) {
 }
 deleteButton.addEventListener("click", () => sketcher.remove());
 offsetButton.addEventListener("click", () => sketcher.startOffset());
+/**
+ * The feature buttons: each asks for a size where it needs one, then adds
+ * its statement to the document.
+ */
+const features = {
+  /** @type {{ face: string, body: string } | null} */
+  face: null,
+  /** @type {string | null} */
+  pending: null,
+  /** @type {Record<string, [string, string] | null>} */
+  sizes: {
+    extrude: ["10", "Distance (Enter)"],
+    cut: null,
+    revolve: null,
+    hole: ["5", "Hole diameter (Enter)"],
+    shell: ["2", "Wall thickness (Enter)"],
+    fillet: ["2", "Fillet radius (Enter)"],
+  },
+
+  /** @param {string} kind */
+  start(kind) {
+    const size = this.sizes[kind];
+    if (!size) {
+      this.apply(kind, 0);
+      return;
+    }
+    sketcher.hideDimension();
+    this.pending = kind;
+    dimensionInput.hidden = false;
+    [dimensionInput.value, dimensionInput.title] = size;
+    dimensionInput.focus();
+    dimensionInput.select();
+  },
+
+  cancel() {
+    this.pending = null;
+    dimensionInput.hidden = true;
+  },
+
+  /** @param {string} kind @param {number} value */
+  async apply(kind, value) {
+    this.cancel();
+    const reply = await request("featureAdd", {
+      kind,
+      value,
+      sketch: sketcher.sketch,
+      face: this.face?.face ?? null,
+      body: this.face?.body ?? null,
+    });
+    if (reply.error) {
+      hover.textContent = reply.error;
+      return;
+    }
+    replaceSource(reply.source);
+    selectWanted = reply.feature;
+    this.face = null;
+    build();
+  },
+};
+for (const b of sketchTools.querySelectorAll("[data-feature]")) {
+  b.addEventListener("click", () => features.start(/** @type {HTMLElement} */ (b).dataset.feature ?? ""));
+}
+viewport.onFaceClick = ({ face, body }) => {
+  features.face = face && body ? { face, body } : null;
+  viewport.highlight(face ? (f) => f === face : null);
+  hover.textContent = face ? `Chosen: ${face} · Fillet rounds its edges` : "";
+};
+
 // The value field makes its own edits, so its typing stays out of the undo
 // history: Undo after a dimension then takes back the dimension, not the
 // keys typed into a field that has gone.
@@ -749,9 +819,19 @@ dimensionInput.addEventListener("beforeinput", (e) => {
 dimensionInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
-    sketcher.applyDimension();
+    if (features.pending) {
+      const value = Number(dimensionInput.value);
+      if (Number.isFinite(value)) {
+        features.apply(features.pending, value);
+      } else {
+        hover.textContent = "A size is a number";
+      }
+    } else {
+      sketcher.applyDimension();
+    }
   } else if (e.key === "Escape") {
     e.preventDefault();
+    features.cancel();
     sketcher.hideDimension();
   }
 });

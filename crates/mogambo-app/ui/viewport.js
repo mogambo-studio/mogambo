@@ -214,6 +214,9 @@ export class Viewport {
     /** Hears a click on the sketch's plane, with what was under it.
      * @type {((p: [number, number], hit: SketchHit, shift: boolean) => void) | null} */
     this.onSketchClick = null;
+    /** A click on the model, with no sketch shown: the face under it.
+     * @type {((info: { face: string | null, body: string | null }) => void) | null} */
+    this.onFaceClick = null;
     /** Hears the pointer moving over the sketch's plane.
      * @type {((p: [number, number], hit: SketchHit) => void) | null} */
     this.onSketchHover = null;
@@ -863,6 +866,10 @@ export class Viewport {
         if (p) {
           this.onSketchClick(p, this.sketchHit(px, py), e.shiftKey);
         }
+      } else if (press && !press.moved && !this.sketch && this.onFaceClick) {
+        const rect = c.getBoundingClientRect();
+        const n = this.faceNames[this.pick(e.clientX - rect.left, e.clientY - rect.top)];
+        this.onFaceClick({ face: n ? n.face : null, body: n ? n.body : null });
       }
       dragging = null;
       drag = null;

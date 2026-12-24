@@ -225,6 +225,66 @@ impl Curve {
         }
     }
 
+    /// How sharply the curve bends at `t`: one over the radius of the
+    /// circle that fits it best there, and nothing where it is straight.
+    pub fn curvature(&self, t: f64) -> f64 {
+        let d = self.derivatives(t);
+        let speed = d.first.norm();
+        if speed == 0.0 {
+            return 0.0;
+        }
+        d.first.cross(d.second).norm() / (speed * speed * speed)
+    }
+
+    /// The length of the curve between two parameters, in either order.
+    /// Lines and circles are measured exactly; any other curve is summed,
+    /// each smooth piece of it settled to about a part in 10^13.
+    pub fn length(&self, t0: f64, t1: f64) -> f64 {
+        let (lo, hi) = (t0.min(t1), t0.max(t1));
+        match self {
+            Self::Line(_) => hi - lo,
+            Self::Circle(c) => c.radius * (hi - lo),
+            _ => {
+                let mut cuts = vec![lo];
+                cuts.extend(self.breaks(lo, hi));
+                cuts.push(hi);
+                cuts.windows(2)
+                    .map(|w| {
+                        let whole = self.rule(w[0], w[1]);
+                        self.settled(w[0], w[1], whole, 0)
+                    })
+                    .sum()
+            }
+        }
+    }
+
+    /// One five-point Gauss rule for the length between `a` and `b`.
+    fn rule(&self, a: f64, b: f64) -> f64 {
+        const NODES: [(f64, f64); 5] = [
+            (0.0, 0.568_888_888_888_888_9),
+            (-0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+            (0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+            (-0.906_179_845_938_664, 0.236_926_885_056_189_1),
+            (0.906_179_845_938_664, 0.236_926_885_056_189_1),
+        ];
+        let (mid, half) = ((a + b) / 2.0, (b - a) / 2.0);
+        NODES
+            .iter()
+            .map(|&(x, w)| w * half * self.derivatives(mid + x * half).first.norm())
+            .sum()
+    }
+
+    /// The length between `a` and `b`, halved until halving again changes
+    /// it by less than a part in 10^13, forty times at most.
+    fn settled(&self, a: f64, b: f64, whole: f64, depth: u32) -> f64 {
+        let mid = (a + b) / 2.0;
+        let (left, right) = (self.rule(a, mid), self.rule(mid, b));
+        if depth >= 40 || (left + right - whole).abs() <= 1e-13 * (left + right) {
+            return left + right;
+        }
+        self.settled(a, mid, left, depth + 1) + self.settled(mid, b, right, depth + 1)
+    }
+
     /// The parameter of the point on the curve closest to `p`.
     ///
     /// For closed curves the result is in `[0, 2π)`. Where several points
@@ -484,5 +544,50 @@ mod tests {
             Curve::line(&t, Point3::new(6e5, 0.0, 0.0), Vec3::X),
             Err(GeometryError::OutsideModelSpace(_))
         ));
+    }
+
+    #[test]
+    fn curves_bend_and_measure_as_worked_by_hand() {
+        let tol = Tolerance::default();
+        let pi = scalar::PI;
+        let line = Curve::line(&tol, Point3::new(1.0, 2.0, 3.0), Vec3::new(0.0, 3.0, 4.0)).unwrap();
+        assert_eq!(line.curvature(2.0), 0.0);
+        assert_eq!(line.length(-1.0, 4.5), 5.5);
+        let circle = Curve::circle(&tol, Frame3::WORLD, 4.0).unwrap();
+        assert!((circle.curvature(1.0) - 0.25).abs() < 1e-15);
+        assert!((circle.length(0.5, 2.0) - 6.0).abs() < 1e-15);
+        // An ellipse of radii 5 and 3: at the end of its larger radius it
+        // bends at a / b^2 and at the end of its smaller at b / a^2, and
+        // its length is the Gauss-Kummer series.
+        let ellipse = Curve::ellipse(&tol, Frame3::WORLD, 5.0, 3.0).unwrap();
+        assert!((ellipse.curvature(0.0) - 5.0 / 9.0).abs() < 1e-14);
+        assert!((ellipse.curvature(pi / 2.0) - 3.0 / 25.0).abs() < 1e-14);
+        let h: f64 = (2.0 / 8.0) * (2.0 / 8.0);
+        let (mut series, mut term) = (1.0, 1.0);
+        for n in 1..60 {
+            let ratio = (2.0 * n as f64 - 3.0) / (2.0 * n as f64);
+            term *= ratio * ratio * h;
+            series += term;
+        }
+        let around = pi * 8.0 * series;
+        assert!((ellipse.length(0.0, 2.0 * pi) - around).abs() < 1e-12 * around);
+        assert!((ellipse.length(pi, 0.0) - around / 2.0).abs() < 1e-12 * around);
+        // A quarter circle of radius 6 as a rational B-spline.
+        let quarter = Curve::Nurbs(std::sync::Arc::new(
+            crate::NurbsCurve::new(
+                &tol,
+                2,
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                vec![
+                    Point3::new(6.0, 0.0, 0.0),
+                    Point3::new(6.0, 6.0, 0.0),
+                    Point3::new(0.0, 6.0, 0.0),
+                ],
+                vec![1.0, crate::arc_weight(pi / 2.0), 1.0],
+            )
+            .unwrap(),
+        ));
+        assert!((quarter.curvature(0.3) - 1.0 / 6.0).abs() < 1e-13);
+        assert!((quarter.length(0.0, 1.0) - 3.0 * pi).abs() < 1e-12);
     }
 }

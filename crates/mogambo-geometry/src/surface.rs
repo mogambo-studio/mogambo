@@ -282,6 +282,42 @@ impl Surface {
         }
     }
 
+    /// The two principal curvatures at `(u, v)`, the smaller first: how
+    /// sharply the surface bends in the directions it bends least and
+    /// most, each one over a radius, negative where it bends away from
+    /// its natural normal as a sphere does and positive where it bends
+    /// towards it. `None` where the parameterisation is singular, at a
+    /// pole or an apex, where they are not found this way.
+    pub fn curvatures(&self, u: f64, v: f64) -> Option<[f64; 2]> {
+        let d = self.derivatives(u, v);
+        // The first and second fundamental forms.
+        let (e, f, g) = (d.du.dot(d.du), d.du.dot(d.dv), d.dv.dot(d.dv));
+        let area = e * g - f * f;
+        // Singular where one direction has shrunk to nothing beside the
+        // other, as at a pole, or the two have come to lie along one
+        // another.
+        let singular = e.min(g) <= 1e-20 * e.max(g) || area <= 1e-20 * e * g;
+        if singular || !area.is_finite() {
+            return None;
+        }
+        let n = self.normal(u, v);
+        let (l, m, nn) = (d.duu.dot(n), d.duv.dot(n), d.dvv.dot(n));
+        // The bending along two directions square to one another in the
+        // surface, the first along u, and the twist between them. From
+        // these the two curvatures are a mean and a spread that is a sum
+        // of squares, so that where the surface bends alike every way,
+        // as a sphere does, nothing is lost to a difference of nearly
+        // equal numbers.
+        let across = area / e;
+        let along_u = l / e;
+        let along_other = (f * f / (e * e) * l - 2.0 * f / e * m + nn) / across;
+        let twist = (m - f / e * l) / scalar::sqrt(e * across);
+        let mean = (along_u + along_other) / 2.0;
+        let half = (along_u - along_other) / 2.0;
+        let spread = scalar::sqrt(half * half + twist * twist);
+        Some([mean - spread, mean + spread])
+    }
+
     /// The point at `(u, v)` and its partial derivatives.
     pub fn derivatives(&self, u: f64, v: f64) -> SurfaceDerivatives {
         if let Self::Nurbs(n) = self {
@@ -657,5 +693,61 @@ mod tests {
             Surface::sphere(&t, f, 2e6),
             Err(GeometryError::LengthOutOfRange { .. })
         ));
+    }
+
+    #[test]
+    fn curvatures_are_one_over_the_radii() {
+        let tol = Tolerance::default();
+        let near = |got: Option<[f64; 2]>, want: [f64; 2]| {
+            let got = got.expect("not singular");
+            assert!(
+                (got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12,
+                "{got:?} vs {want:?}"
+            );
+        };
+        // A plane does not bend; a cylinder bends one way, away from its
+        // outward normal, at one over its radius.
+        near(
+            Surface::plane(&tol, Frame3::WORLD)
+                .unwrap()
+                .curvatures(3.0, -2.0),
+            [0.0, 0.0],
+        );
+        let cylinder = Surface::cylinder(&tol, Frame3::WORLD, 3.0).unwrap();
+        near(cylinder.curvatures(1.1, 7.0), [-1.0 / 3.0, 0.0]);
+        // A sphere bends alike every way, and at its pole the
+        // parameters are singular.
+        let sphere = Surface::sphere(&tol, Frame3::WORLD, 5.0).unwrap();
+        near(sphere.curvatures(0.4, 0.9), [-0.2, -0.2]);
+        assert!(sphere.curvatures(0.4, scalar::PI / 2.0).is_none());
+        // A ring of radius 10 with a tube of radius 2: round the tube at
+        // a half everywhere; round the axis at one over 12 on its outer
+        // rim, where it bends away, and one over 8 on its inner, where
+        // it bends towards.
+        let torus = Surface::torus(&tol, Frame3::WORLD, 10.0, 2.0).unwrap();
+        near(torus.curvatures(0.3, 0.0), [-0.5, -1.0 / 12.0]);
+        near(torus.curvatures(0.3, scalar::PI), [-0.5, 1.0 / 8.0]);
+        // A quarter of a cylinder of radius 4 as a NURBS surface.
+        let w = crate::arc_weight(scalar::PI / 2.0);
+        let quarter = crate::NurbsSurface::new(
+            &tol,
+            2,
+            1,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            vec![0.0, 0.0, 1.0, 1.0],
+            3,
+            2,
+            vec![
+                Point3::new(4.0, 0.0, 0.0),
+                Point3::new(4.0, 0.0, 6.0),
+                Point3::new(4.0, 4.0, 0.0),
+                Point3::new(4.0, 4.0, 6.0),
+                Point3::new(0.0, 4.0, 0.0),
+                Point3::new(0.0, 4.0, 6.0),
+            ],
+            vec![1.0, 1.0, w, w, 1.0, 1.0],
+        )
+        .unwrap();
+        near(Surface::nurbs(quarter).curvatures(0.3, 0.6), [-0.25, 0.0]);
     }
 }

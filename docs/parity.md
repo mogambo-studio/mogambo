@@ -42,7 +42,7 @@ fillet corners, shells of changed bodies, direct editing.
 | Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, ruled lofts between two profiles of lines and arcs, and smooth lofts through any number of profiles, with one or two guide curves controlling position and scale |
 | Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies; `combine` joins one body to another, cuts it from it or intersects them, keeping the other or not; `move` slides a body along a direction or turns it about an axis; `copy` makes a second body whose faces are named as the copy's of the original's; `split` cuts a body in two at a plane; splitting by a surface or a sketch, and deleting a body, not yet |
 | Configurations and design tables | 5 | planned |
-| Direct editing: move, offset and delete faces, for native and imported solids | 2 | partial: a flat face pushed out or in by a distance, on a body however it was made, its neighbours carried on: straight where they stand square to it, flat or round, and in their own planes where they lean. Round faces, pushes that would do away with an edge, deleting faces, and imported solids, whose faces have no names to write yet, next |
+| Direct editing: move, offset and delete faces, for native and imported solids | 2 | partial: a flat face pushed out or in by a distance, on a body however it was made, its neighbours carried on: straight where they stand square to it, flat or round, and in their own planes where they lean. Round faces, pushes that would do away with an edge, and deleting faces, next. Imported solids can be pushed like any other, their faces written by number |
 | Surfacing: fill, boundary, knit, trim, extend | 5 | planned |
 | Sheet metal: base flange, edge flange, bends, flat pattern | 5 | planned |
 | Weldments and structural members | 5 | planned |
@@ -81,7 +81,7 @@ fillet corners, shells of changed bodies, direct editing.
 | STEP export, exact geometry and face names | 1 | done |
 | STL export | 1 | done |
 | 3MF export | 1 | done |
-| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, with voids, and whole spheres given no edges, in any unit, names kept on round trips; no healing yet |
+| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, with voids, and whole spheres given no edges, in any unit, names kept on round trips; no healing yet; documents import a STEP file from their own folder and no other, and name its faces by their order in the file; names that survive a file being written out again, by where and what a face is, next |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |
 | Native part and assembly files of other CAD systems | 5 | planned |

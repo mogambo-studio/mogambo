@@ -11,6 +11,7 @@ use mogambo_engine::{
 use mogambo_json::Value;
 use mogambo_math::{LengthUnit, scalar};
 
+use crate::files::Files;
 use crate::syntax::{
     Document, Expect, Expr, Feature, ItemKind, Plane, Pos, Sketch, SketchStmt, parse,
 };
@@ -137,6 +138,17 @@ pub fn build_exporting(source: &str, after: &[Command]) -> BuildReport {
 /// identifiers of the bodies built, such as an export of every body. They
 /// run only if the build succeeds.
 pub fn build_then(source: &str, after: &dyn Fn(&[String]) -> Vec<Command>) -> BuildReport {
+    build_in(source, &Files::none(), after)
+}
+
+/// Builds a document that may import files, which are read through
+/// `files` and so only from the folder it allows; then runs `after` as
+/// [`build_then`] does.
+pub fn build_in(
+    source: &str,
+    files: &Files,
+    after: &dyn Fn(&[String]) -> Vec<Command>,
+) -> BuildReport {
     let mut report = BuildReport {
         error: None,
         expectations: Vec::new(),
@@ -156,7 +168,7 @@ pub fn build_then(source: &str, after: &dyn Fn(&[String]) -> Vec<Command>) -> Bu
             return report;
         }
     };
-    let mut b = match Builder::new(&doc) {
+    let mut b = match Builder::new(&doc, files.clone()) {
         Ok(b) => b,
         Err(e) => {
             report.error = Some(e);
@@ -237,6 +249,8 @@ struct Builder {
     /// Reference planes, by name.
     planes: BTreeMap<String, PlaneSpec>,
     params: BTreeMap<String, Q>,
+    /// Where imported files are read from.
+    files: Files,
 }
 
 fn err(pos: Pos, code: &str, message: impl Into<String>) -> BuildError {
@@ -314,7 +328,7 @@ fn invalid(pos: Pos, message: impl Into<String>) -> BuildError {
 type R<T> = Result<T, BuildError>;
 
 impl Builder {
-    fn new(doc: &Document) -> R<Self> {
+    fn new(doc: &Document, files: Files) -> R<Self> {
         let at = Pos { line: 1, column: 1 };
         if doc.version != 0 {
             return Err(err(
@@ -342,6 +356,7 @@ impl Builder {
             e
         })?;
         Ok(Self {
+            files,
             engine: Engine::with_unit(unit),
             swept: BTreeMap::new(),
             unit_mm: unit.millimetres(),
@@ -358,6 +373,17 @@ impl Builder {
         let mut expects = Vec::new();
         for item in &doc.items {
             match &item.kind {
+                ItemKind::Import { name, file } => {
+                    let text = self
+                        .files
+                        .read(file)
+                        .map_err(|why| err(item.pos, "file", why))?;
+                    let command = Command::ImportStep {
+                        id: name.clone(),
+                        text,
+                    };
+                    self.exec(&command, item.pos)?;
+                }
                 ItemKind::Plane { name, base, offset } => {
                     if matches!(name.as_str(), "xy" | "yz" | "zx") || self.planes.contains_key(name)
                     {
@@ -1542,7 +1568,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>) or rest(<split>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>), rest(<split>) or face(<import>, <number>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1583,6 +1609,14 @@ impl Builder {
         match (name.as_str(), args.len()) {
             ("end", 1) => Ok(format!("{feature}:cap.end")),
             ("start", 1) => Ok(format!("{feature}:cap.start")),
+            // A face of an imported solid, by its place in the file.
+            ("face", 2) => {
+                let n = self.as_dim(&args[1], p, NONE)?;
+                if n.fract() != 0.0 || n < 1.0 {
+                    return Err(invalid(p, "an imported solid's faces are counted from 1"));
+                }
+                Ok(format!("{feature}:face{n}"))
+            }
             // Where a split cut the body that stayed; `start` is where it
             // cut the body it made.
             ("rest", 1) => Ok(format!("{feature}.rest:cap.start")),

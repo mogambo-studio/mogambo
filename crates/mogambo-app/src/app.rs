@@ -102,6 +102,16 @@ impl App {
         })
     }
 
+    /// Where the document may import files from: the folder it is kept in,
+    /// and nowhere until it has been saved.
+    fn folder(&self) -> mogambo_document::Files {
+        match self.path.as_deref().and_then(std::path::Path::parent) {
+            Some(p) if !p.as_os_str().is_empty() => mogambo_document::Files::in_folder(p),
+            Some(_) => mogambo_document::Files::in_folder("."),
+            None => mogambo_document::Files::none(),
+        }
+    }
+
     /// Chooses a sketch or feature once the model is built, as if the
     /// person had: for snapshots of the sketcher.
     pub fn selecting(mut self, select: Option<String>) -> Self {
@@ -346,13 +356,14 @@ impl App {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn assistant_reply(&mut self, reply: Result<(u16, &str), &str>) -> (Value, Vec<Action>) {
         use crate::assistant::{Built, Next};
+        let folder = self.folder();
         let Self { chat, source, .. } = self;
         let mut changed = false;
         let next = chat.hear(reply, &mut |text| {
             *source = text.to_owned();
             changed = true;
             // Built with a picture of every body, for the assistant to see.
-            let mut report = mogambo_document::build_then(text, &|bodies| {
+            let mut report = mogambo_document::build_in(text, &folder, &|bodies| {
                 if bodies.is_empty() {
                     return Vec::new();
                 }
@@ -423,7 +434,7 @@ impl App {
     /// viewport.
     fn build(&mut self) -> Value {
         let start = Instant::now();
-        let report = mogambo_document::build_then(&self.source, &|bodies| {
+        let report = mogambo_document::build_in(&self.source, &self.folder(), &|bodies| {
             if bodies.is_empty() {
                 Vec::new()
             } else {
@@ -531,7 +542,7 @@ impl App {
             .unwrap_or("")
             .to_ascii_lowercase();
         let file = format!("export.{ext}");
-        let report = mogambo_document::build_then(&self.source, &|bodies| {
+        let report = mogambo_document::build_in(&self.source, &self.folder(), &|bodies| {
             let bodies = bodies.to_vec();
             let file = file.clone();
             match ext.as_str() {

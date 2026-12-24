@@ -92,6 +92,14 @@ pub enum ItemKind {
         /// Its value.
         value: Expr,
     },
+    /// `import <name> from "<file>"`: the solids of a file in the
+    /// document's folder, as bodies.
+    Import {
+        /// The identifier of the import, and of the body it makes.
+        name: String,
+        /// The file's name, a path inside the document's folder.
+        file: String,
+    },
     /// `plane <name> = <plane>` or `plane <name> = offset(<plane>, <length>)`:
     /// a reference plane, for sketches to lie on.
     Plane {
@@ -316,6 +324,8 @@ pub enum Expr {
 enum Tok {
     Ident(String),
     Number(String),
+    /// Text between double quotes: a file's name.
+    Text(String),
     Punct(char),
     Comment(String),
     Newline,
@@ -375,6 +385,32 @@ impl<'a> Lexer<'a> {
                 '\n' => {
                     self.bump();
                     Tok::Newline
+                }
+                '"' => {
+                    let (line, col) = (self.line, self.col);
+                    self.bump();
+                    let mut text = String::new();
+                    loop {
+                        match self.peek() {
+                            Some('"') => {
+                                self.bump();
+                                break;
+                            }
+                            Some(c) if c != '\n' => {
+                                text.push(c);
+                                self.bump();
+                            }
+                            _ => {
+                                return Err(SyntaxError {
+                                    pos: Pos { line, column: col },
+                                    message: String::from(
+                                        "this text has no closing `\"` on its line",
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                    Tok::Text(text)
                 }
                 '#' => {
                     self.bump();
@@ -490,6 +526,7 @@ impl Parser {
         match t {
             Tok::Ident(s) => format!("`{s}`"),
             Tok::Number(s) => format!("the number `{s}`"),
+            Tok::Text(s) => format!("the text \"{s}\""),
             Tok::Punct(c) => format!("`{c}`"),
             Tok::Comment(_) => String::from("a comment"),
             Tok::Newline => String::from("the end of the line"),
@@ -619,6 +656,23 @@ impl Parser {
                     let value = self.expr()?;
                     (ItemKind::Param { name, value }, self.end_line()?)
                 }
+                "import" => {
+                    let name = self.ident("a name for what is imported")?;
+                    self.keyword("from")?;
+                    let file = match self.peek().clone() {
+                        Tok::Text(t) => {
+                            self.next();
+                            t
+                        }
+                        other => {
+                            return self.error(format!(
+                                "expected a file's name in quotes, found {}",
+                                Self::describe(&other)
+                            ));
+                        }
+                    };
+                    (ItemKind::Import { name, file }, self.end_line()?)
+                }
                 "plane" => {
                     let name = self.ident("the plane's name")?;
                     self.punct('=')?;
@@ -699,7 +753,7 @@ impl Parser {
                 normal: Box::new(normal),
                 x: Box::new(x),
             }
-        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side" | "merged" | "of" | "rest"))
+        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side" | "merged" | "of" | "rest" | "face"))
         {
             Plane::Face(self.expr()?)
         } else {

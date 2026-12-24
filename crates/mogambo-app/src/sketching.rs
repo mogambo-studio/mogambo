@@ -169,7 +169,9 @@ pub fn new_sketch(source: &str, plane: &str) -> Result<(String, String), String>
         .filter_map(|i| match &i.kind {
             ItemKind::Sketch(s) => Some(s.id.clone()),
             ItemKind::Feature(f) => Some(f.id.clone()),
-            ItemKind::Param { name, .. } | ItemKind::Plane { name, .. } => Some(name.clone()),
+            ItemKind::Param { name, .. }
+            | ItemKind::Plane { name, .. }
+            | ItemKind::Import { name, .. } => Some(name.clone()),
             _ => None,
         })
         .collect();

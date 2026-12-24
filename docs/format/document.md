@@ -89,6 +89,31 @@ anything is built. A number written without a unit takes its meaning from
 its context: added to a length it is a length in the document's unit; where
 a length is expected it is one; where an angle is expected it is degrees.
 
+## Imported solids
+
+```
+import <name> from "<file>"
+```
+
+brings in the solids of a STEP file as bodies: one solid as the body
+`<name>`. Lengths are converted to the document's unit, whatever unit the
+file was written in. Features then work on it as on any body.
+
+The file's name is a path inside the folder the document is kept in,
+written with `/`. Nothing else is ever read: a name that is absolute,
+starts with `~`, climbs out with `..`, holds a `\` or a `:`, or reaches
+outside the folder through a link, is refused, and so is any file that
+does not end in `.step` or `.stp`. A document that has not been saved, or
+is read from standard input, has no folder and imports nothing. A
+connector reads from the directory it was started with. So a document
+from someone else, or one an assistant writes, cannot make Mogambo read
+anything but the parts placed beside it.
+
+A face of an imported solid is `face(<name>, <number>)`, counted from 1 in
+the order the file lists them, unless the file gives the face a name of
+its own. The number holds for that file; a file written out again by
+another system may list its faces in another order.
+
 ## Sketches
 
 ```

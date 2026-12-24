@@ -2205,3 +2205,128 @@ fn joins_of_cones_balls_and_rings_do_not_depend_on_their_seams() {
         assert!(r.is_ok(), "cone turned to {x}: {:?}", r.expectations);
     }
 }
+
+/// A folder of its own under the system's temporary one, emptied first.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("mogambo-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A 10 mm cube as another system might write it, in metres.
+const CUBE: &str = include_str!("../../mogambo-exchange/tests/data/cube-metres.step");
+
+#[test]
+fn a_document_imports_a_solid_and_names_its_faces() {
+    use mogambo_document::{Files, build_in};
+    let dir = scratch("import");
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::write(dir.join("parts/cube.step"), CUBE).unwrap();
+    let files = Files::in_folder(&dir);
+    // The cube is 10 mm a side, whatever unit its file was written in: by
+    // hand, 1000, with six faces of 100. Any of its faces pushed out by 5
+    // adds 500.
+    let text = format!(
+        "{HEAD}import cube from \"parts/cube.step\"\n\nexpect volume(cube) = 1000\nexpect area(cube) = 600\nexpect faces(cube) = 6\n"
+    );
+    let r = build_in(&text, &files, &|_| Vec::new());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(
+        mogambo_document::format(&text)
+            .unwrap()
+            .replace("kernel 1\n\n", "kernel 1\n"),
+        text
+    );
+    for n in 1..=6 {
+        let pushed = format!(
+            "{HEAD}import cube from \"parts/cube.step\"\n\npush out {{\n  face = face(cube, {n})\n  distance = 5\n}}\n\nexpect volume(cube) = 1500\n"
+        );
+        let r = build_in(&pushed, &files, &|_| Vec::new());
+        assert!(r.error.is_none(), "face {n}: {:?}", r.error);
+        assert!(r.is_ok(), "face {n}: {:?}", r.expectations);
+    }
+    // There is no seventh face, and a document built with no folder reads
+    // no file.
+    let e = build_in(
+        &format!("{HEAD}import cube from \"parts/cube.step\"\n\npush out {{\n  face = face(cube, 7)\n  distance = 5\n}}\n"),
+        &files,
+        &|_| Vec::new(),
+    )
+    .error
+    .unwrap();
+    assert!(e.message.contains("no face"), "{}", e.message);
+    let e = build(&text).error.unwrap();
+    assert!(e.message.contains("no folder"), "{}", e.message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_document_reads_no_file_outside_its_folder() {
+    use mogambo_document::{Files, build_in};
+    // A folder for the document, and beside it a file it must not reach,
+    // which is a perfectly good STEP file: only where it lies is wrong.
+    let root = scratch("confined");
+    let folder = root.join("project");
+    std::fs::create_dir_all(folder.join("parts")).unwrap();
+    std::fs::write(folder.join("parts/cube.step"), CUBE).unwrap();
+    std::fs::write(root.join("secret.step"), CUBE).unwrap();
+    std::fs::write(folder.join("notes.txt"), "not a part").unwrap();
+    let files = Files::in_folder(&folder);
+    let outside = root.join("secret.step");
+    let import = |name: &str| {
+        build_in(
+            &format!("{HEAD}import part from \"{name}\"\n"),
+            &files,
+            &|_| Vec::new(),
+        )
+    };
+    assert!(import("parts/cube.step").error.is_none());
+    assert!(import("./parts/cube.step").error.is_none());
+    let absolute = outside.to_string_lossy().replace('\\', "/");
+    for (name, why) in [
+        (absolute.as_str(), "not"),
+        ("../secret.step", "not inside"),
+        ("parts/../../secret.step", "not inside"),
+        ("parts/../../../../../../etc/passwd", "not"),
+        ("..\\secret.step", "not a plain path"),
+        ("C:/Windows/win.step", "not a plain path"),
+        ("file:///etc/passwd.step", "not a plain path"),
+        ("~/.ssh/id_rsa", "not"),
+        ("~/secret.step", "not inside"),
+        ("notes.txt", "not a kind of file"),
+        ("parts", "not a kind of file"),
+        ("parts/cube.step/", "not a kind of file"),
+        ("missing.step", "no file"),
+        ("", "needs a name"),
+    ] {
+        let e = import(name)
+            .error
+            .unwrap_or_else(|| panic!("{name:?} was read"));
+        assert_eq!(e.code, "file", "{name:?}: {}", e.message);
+        assert!(e.message.contains(why), "{name:?}: {}", e.message);
+    }
+    // A link inside the folder that leads out of it is not followed out,
+    // though its name is plain and ends as a STEP file's does; one that
+    // stays inside is read.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&outside, folder.join("looks-innocent.step")).unwrap();
+        symlink(&root, folder.join("up")).unwrap();
+        symlink(folder.join("parts/cube.step"), folder.join("alias.step")).unwrap();
+        for name in ["looks-innocent.step", "up/secret.step"] {
+            let e = import(name)
+                .error
+                .unwrap_or_else(|| panic!("{name:?} was read"));
+            assert!(
+                e.message.contains("leads outside"),
+                "{name:?}: {}",
+                e.message
+            );
+        }
+        assert!(import("alias.step").error.is_none());
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

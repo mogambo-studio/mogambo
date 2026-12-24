@@ -292,10 +292,14 @@ impl Server {
                             .collect()
                     })
                     .unwrap_or_default();
-                let bodies: Vec<String> = mogambo_document::build(source)
-                    .document
-                    .map(|d| d.bodies.keys().cloned().collect())
-                    .unwrap_or_default();
+                // A document may import files from the directory this
+                // server was given, and from nowhere else.
+                let folder = mogambo_document::Files::in_folder(&self.files);
+                let bodies: Vec<String> =
+                    mogambo_document::build_in(source, &folder, &|_| Vec::new())
+                        .document
+                        .map(|d| d.bodies.keys().cloned().collect())
+                        .unwrap_or_default();
                 let mut after = Vec::new();
                 for file in names {
                     let bodies = bodies.clone();
@@ -320,7 +324,7 @@ impl Server {
                     });
                 }
                 // A picture of every body too, for the reply alone.
-                let mut report = mogambo_document::build_then(source, &|bodies| {
+                let mut report = mogambo_document::build_in(source, &folder, &|bodies| {
                     let mut all = after.clone();
                     if !bodies.is_empty() {
                         all.push(mogambo_engine::Command::ExportPicture {

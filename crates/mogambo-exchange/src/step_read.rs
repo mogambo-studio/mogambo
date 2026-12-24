@@ -665,6 +665,7 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
     let mut edges: BTreeMap<u64, (EdgeId, bool)> = BTreeMap::new();
     let mut shell_faces = Vec::new();
     let mut counter = 0usize;
+    let mut face_number = 0usize;
 
     for shell in &shells {
         // An oriented shell is a closed shell used as it is, or turned
@@ -683,7 +684,16 @@ fn solid(r: &Reader, n: u64, feature: &str) -> Result<Body, ImportError> {
             let surface = r.surface(&f[2])?;
             let sid = b.add_surface(surface);
             counter += 1;
-            let name = name_for(&mut b, &f[0], &mut used, feature, &format!("face{counter}"))?;
+            // Faces are counted on their own, from 1 in the file's order,
+            // so that a document can name one as the face of that number.
+            face_number += 1;
+            let name = name_for(
+                &mut b,
+                &f[0],
+                &mut used,
+                feature,
+                &format!("face{face_number}"),
+            )?;
             let sense = if flag(&f[3]) != turned {
                 Sense::Same
             } else {

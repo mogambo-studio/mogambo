@@ -28,6 +28,7 @@ each point in time stays readable.
 | [0016](0016-the-application-shell-and-viewport.md) | The application shell and viewport | Accepted |
 | [0017](0017-freeform-surfaces.md) | Freeform surfaces, offsets, sweeps and lofts | Accepted |
 | [0018](0018-building-with-an-assistant.md) | Building with an assistant: the connector's picture, a chat with the person's own key | Accepted |
+| [0019](0019-files-a-document-may-read.md) | Files a document may read: one folder, plain names, links resolved first | Accepted |
 
 ## Open questions
 

@@ -44,6 +44,7 @@ fn group(item: &Item) -> &'static str {
     match item.kind {
         ItemKind::Param { .. } => "param",
         ItemKind::Plane { .. } => "plane",
+        ItemKind::Import { .. } => "import",
         ItemKind::Sketch(_) => "sketch",
         ItemKind::Feature(_) => "feature",
         ItemKind::Expect(_) => "expect",
@@ -72,6 +73,10 @@ fn write_item(out: &mut String, item: &Item) {
     match &item.kind {
         ItemKind::Param { name, value } => {
             let _ = write!(out, "param {name} = {}", expr(value));
+            end(out, &item.note);
+        }
+        ItemKind::Import { name, file } => {
+            let _ = write!(out, "import {name} from \"{file}\"");
             end(out, &item.note);
         }
         ItemKind::Plane { name, base, offset } => {

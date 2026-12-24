@@ -7,10 +7,14 @@
 //! in the one canonical layout. The grammar is in `docs/format/document.md`.
 
 mod build;
+pub mod files;
 mod syntax;
 mod write;
 
-pub use build::{BuildError, BuildReport, ExpectationResult, build, build_exporting, build_then};
+pub use build::{
+    BuildError, BuildReport, ExpectationResult, build, build_exporting, build_in, build_then,
+};
+pub use files::Files;
 pub use syntax::{
     Arg, Document, Expect, Expr, Feature, Item, ItemKind, Line, Plane, Pos, Sketch, SketchStmt,
     SyntaxError, Tolerance, parse,

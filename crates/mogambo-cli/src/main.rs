@@ -175,10 +175,21 @@ fn build_document(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let input = input.ok_or("`build` needs a document file, or `-` for standard input")?;
+    // A document may import files from its own folder, and from nowhere
+    // else; read from standard input, it has no folder.
+    let folder = if input == "-" {
+        mogambo_document::Files::none()
+    } else {
+        let parent = std::path::Path::new(&input).parent();
+        mogambo_document::Files::in_folder(match parent {
+            Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+            _ => std::path::PathBuf::from("."),
+        })
+    };
     let source = read_source(input)?;
     // Exports name every body; which bodies exist is known only after the
     // build, so build once to find them, then again with the exports.
-    let bodies: Vec<String> = mogambo_document::build(&source)
+    let bodies: Vec<String> = mogambo_document::build_in(&source, &folder, &|_| Vec::new())
         .document
         .map(|d| d.bodies.keys().cloned().collect())
         .unwrap_or_default();
@@ -206,7 +217,7 @@ fn build_document(args: &[String]) -> Result<ExitCode, String> {
             _ => return Err(format!("`{file}`: export to .step, .stl, .3mf or .png")),
         });
     }
-    let report = mogambo_document::build_exporting(&source, &after);
+    let report = mogambo_document::build_in(&source, &folder, &|_| after.clone());
     let dir = std::path::Path::new(files_dir.map_or(".", String::as_str));
     for (name, bytes) in &report.files {
         // The engine accepts only bare file names, so this stays in `dir`.

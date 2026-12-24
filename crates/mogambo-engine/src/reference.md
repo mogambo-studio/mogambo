@@ -179,7 +179,10 @@ copies follow the sketch when it changes.
 away what the face belongs to, whatever features made it, and the faces
 it stood in are as they would be without it: a round hole or boss, by any
 of its round faces; a pocket, by its flat floor, or a boss, by its flat
-top; or a round along an edge, by its own face.
+top; a round along an edge, by its own face; or what flat faces along
+its length have left of a round hole or boss, by a piece of its wall, a
+boss also by a piece of its top. A name that several pieces answer to
+takes them all.
 
 `{"op": "face.push", "id": "taller", "face": "block:cap.end", "distance": 5}`
 moves a flat face out of its body by a distance, or in if it is negative,

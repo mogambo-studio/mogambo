@@ -2072,7 +2072,7 @@ impl Engine {
                         mogambo_modeling::HollowError::Unsupported(what) => (
                             ErrorCode::Unsupported,
                             format!(
-                                "{what}: what is deleted so far is a round hole or boss about one axis, a pocket by its floor or a boss by its top, or a round along an edge"
+                                "{what}: what is deleted so far is a round hole or boss about one axis, a pocket by its floor or a boss by its top, a round along an edge, or what flat faces have left of a round hole or boss"
                             ),
                         ),
                         mogambo_modeling::HollowError::TooThick => (

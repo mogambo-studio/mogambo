@@ -376,8 +376,9 @@ impl NameTable {
     /// refers to, and if so how.
     ///
     /// It is if the names are the same; if `entity` is a fragment of
-    /// something that matches; if `entity` is a merger with a part that
-    /// matches; or if both names have the same form and their parts match.
+    /// something that matches, or one of several that share a name that
+    /// matches; if `entity` is a merger with a part that matches; or if
+    /// both names have the same form and their parts match.
     pub fn matches(&self, entity: NameId, reference: NameId) -> Option<Match> {
         if entity == reference {
             return Some(Match::EXACT);
@@ -393,6 +394,10 @@ impl NameTable {
                 .iter()
                 .find_map(|&part| self.matches(part, reference))
                 .map(Match::with_merger),
+            // One of several that share a name is what the name refers
+            // to, as each of the others is: a face cut into pieces that
+            // nothing tells apart answers to its name as all of them.
+            Name::Ordinal { base, .. } => self.matches(*base, reference).map(Match::with_fragment),
             _ => None,
         }
     }

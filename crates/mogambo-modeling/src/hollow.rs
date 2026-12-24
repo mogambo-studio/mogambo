@@ -1467,7 +1467,20 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
 /// an edge. The solid added or cut is named after `feature`.
 pub fn remove_face(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
     match body.surface(body.face(face).surface()) {
-        Surface::Plane(_) => remove_flat(feature, body, face),
+        Surface::Plane(_) => match remove_flat(feature, body, face) {
+            // Not a whole top: it may be what a cut has left of a round
+            // boss's top, and the boss is then found by its wall.
+            Err(HollowError::Unsupported(flat)) => match wall_under(body, face) {
+                Some(wall) => match remove_cut_round(feature, body, wall) {
+                    Err(HollowError::Unsupported(cut)) => {
+                        Err(HollowError::Unsupported(format!("{flat}; and {cut}")))
+                    }
+                    other => other,
+                },
+                None => Err(HollowError::Unsupported(flat)),
+            },
+            other => other,
+        },
         Surface::Cylinder(_) | Surface::Cone(_) => {
             let work = Work {
                 body,
@@ -1478,7 +1491,19 @@ pub fn remove_face(feature: &str, body: &Body, face: FaceId) -> Result<Body, Hol
             };
             match chain(&work, face)? {
                 Some(_) => remove_round(feature, body, face),
-                None => remove_edge_round(feature, body, face),
+                // Part of a cylinder only: a round along an edge, or what
+                // other features have left of a hole or a boss.
+                None => match remove_edge_round(feature, body, face) {
+                    Err(HollowError::Unsupported(round)) => {
+                        match remove_cut_round(feature, body, face) {
+                            Err(HollowError::Unsupported(cut)) => {
+                                Err(HollowError::Unsupported(format!("{round}; and {cut}")))
+                            }
+                            other => other,
+                        }
+                    }
+                    other => other,
+                },
             }
         }
         _ => Err(HollowError::Unsupported(format!(
@@ -1486,6 +1511,221 @@ pub fn remove_face(feature: &str, body: &Body, face: FaceId) -> Result<Body, Hol
             body.names().text(body.face(face).name())
         ))),
     }
+}
+
+/// The wall of the round boss that flat face `face` is the top of, or a
+/// piece of the top of: a cylinder square to the face, facing away from
+/// its axis, that the face meets at an outside corner along an arc. None
+/// if the face meets no such wall, or the walls of more than one.
+fn wall_under(body: &Body, face: FaceId) -> Option<FaceId> {
+    let res = body.tolerance().resolution();
+    let work = Work {
+        body,
+        thickness: 1000.0 * res,
+        proud: 1000.0 * res,
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let mut found: Option<(FaceId, Point3, f64)> = None;
+    for &l in body.face(face).loops() {
+        for &c in body.loop_(l).coedges() {
+            if !matches!(
+                body.curve(body.edge(body.coedge(c).edge()).curve()),
+                Curve::Circle(_)
+            ) {
+                continue;
+            }
+            let wall = work.across(c, face).ok()?;
+            let Surface::Cylinder(cylinder) = body.surface(body.face(wall).surface()) else {
+                continue;
+            };
+            let at = body.vertex(body.coedge_start(c)).point();
+            let (origin, axis) = (cylinder.frame().origin(), cylinder.frame().z());
+            let radial = (at - origin) - axis * (at - origin).dot(axis);
+            let boss = work.outward(wall, at).dot(radial) > 0.0;
+            let square = work.outward(face, at).cross(axis).norm() <= 1e-9;
+            if !boss || !square || work.inside_corner(c, face).ok()? {
+                continue;
+            }
+            match found {
+                None => found = Some((wall, origin, cylinder.radius())),
+                Some((_, o, r)) => {
+                    if (o - origin).cross(axis).norm() > res || (r - cylinder.radius()).abs() > res
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    found.map(|(wall, _, _)| wall)
+}
+
+/// Takes away what is left of a round hole or boss that other features
+/// have cut into: `face` is a piece of its cylinder, between two levels
+/// along the axis, that ends sideways at straight edges where flat faces
+/// cut it, as a slot across a hole leaves the hole's wall in two pieces.
+///
+/// The piece goes as it would if the faces that cut it ran on: what is
+/// filled, for a hole, or cut away, for a boss, is the cylinder between
+/// the piece's two levels, kept behind each of the flat faces that cut
+/// it. So a slot across a hole is whole again once both pieces of the
+/// hole's wall are gone, and nothing of the slot is filled.
+fn remove_cut_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let res = tol.resolution();
+    let work = Work {
+        body,
+        thickness: 1000.0 * res,
+        proud: 1000.0 * res,
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let not_one = || {
+        HollowError::Unsupported(format!(
+            "{name} is not a piece of a round hole or boss cut by flat faces along its length: a piece of a cylinder between two levels, ending sideways at straight edges on flat faces"
+        ))
+    };
+    let Surface::Cylinder(cylinder) = body.surface(body.face(face).surface()) else {
+        return Err(not_one());
+    };
+    let (origin, axis, radius) = (
+        cylinder.frame().origin(),
+        cylinder.frame().z(),
+        cylinder.radius(),
+    );
+    // The piece may be several faces: where the cylinder's seam falls in
+    // it, it is two, joined along the seam. Its edges are arcs about the
+    // axis, at two levels, and straight edges along the axis, each to
+    // another face of the piece or to a flat face that cuts it.
+    let same = |g: FaceId| match body.surface(body.face(g).surface()) {
+        Surface::Cylinder(c) => {
+            c.frame().z().cross(axis).norm() <= 1e-9
+                && (c.frame().origin() - origin).cross(axis).norm() <= res
+                && (c.radius() - radius).abs() <= res
+        }
+        _ => false,
+    };
+    let mut piece = vec![face];
+    let mut levels: Vec<f64> = Vec::new();
+    let mut cuts: Vec<(Point3, Vec3)> = Vec::new();
+    let mut at = None;
+    let mut next = 0;
+    while next < piece.len() {
+        let g = piece[next];
+        next += 1;
+        for &l in body.face(g).loops() {
+            for &c in body.loop_(l).coedges() {
+                let edge = body.edge(body.coedge(c).edge());
+                let start = body.vertex(body.coedge_start(c)).point();
+                at.get_or_insert(start);
+                match body.curve(edge.curve()) {
+                    Curve::Circle(k) if k.frame().z().cross(axis).norm() <= 1e-9 => {
+                        let h = (k.frame().origin() - origin).dot(axis);
+                        if !levels.iter().any(|&q| (q - h).abs() <= res) {
+                            levels.push(h);
+                        }
+                    }
+                    Curve::Line(_) => {
+                        let other = work.across(c, g)?;
+                        if same(other) {
+                            if !piece.contains(&other) {
+                                piece.push(other);
+                            }
+                            continue;
+                        }
+                        if !matches!(body.surface(body.face(other).surface()), Surface::Plane(_)) {
+                            return Err(not_one());
+                        }
+                        let n = work.outward(other, start);
+                        // A flat face along the axis, not one across it.
+                        if n.dot(axis).abs() > 1e-9 {
+                            return Err(not_one());
+                        }
+                        if !cuts.iter().any(|&(p, m)| {
+                            (m - n).norm() <= 1e-9 && (start - p).dot(n).abs() <= res
+                        }) {
+                            cuts.push((start, n));
+                        }
+                    }
+                    _ => return Err(not_one()),
+                }
+            }
+        }
+    }
+    let Some(at) = at else {
+        return Err(not_one());
+    };
+    if cuts.is_empty() || levels.len() < 2 {
+        return Err(not_one());
+    }
+    // A hole's wall faces its axis and a boss's faces away.
+    let radial = (at - origin) - axis * (at - origin).dot(axis);
+    let hole = work.outward(face, at).dot(radial) < 0.0;
+    // A boss may have been cut into part of the way down, as by a slot
+    // across its top, and has arcs at the slot's floor besides its foot
+    // and its top; it goes whole, from its lowest level to its highest.
+    // A hole cut into part of the way is not filled yet: what lies under
+    // the cut, between the faces that made it, is hole too, and keeping
+    // behind those faces would leave it.
+    if hole && levels.len() != 2 {
+        return Err(not_one());
+    }
+    let low = levels.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let tool_error = |what: &'static str| {
+        let name = name.clone();
+        move |e: crate::ExtrudeError| HollowError::Tool(format!("{what} of {name}: {e}"))
+    };
+    let across = cylinder.frame().x();
+    let frame = Frame3::new(origin + axis * low, axis, across).ok_or_else(not_one)?;
+    let mut round = Sketch::new(tol);
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    round.add_point("o", 0.0, 0.0).map_err(fail)?;
+    round.add_circle("c", "o", radius).map_err(fail)?;
+    let mut plug =
+        extrude(feature, feature, &round, frame, high - low).map_err(tool_error("the plug"))?;
+    // A hole's plug is kept behind each flat face that cuts the piece:
+    // what lies in front of it is taken off, by a block standing on the
+    // face's plane. A boss is cut away whole: what the faces that cut it
+    // took is gone already.
+    let reach = 4.0 * (radius + (high - low));
+    let kept: &[(Point3, Vec3)] = if hole { &cuts } else { &[] };
+    for (k, &(p, n)) in kept.iter().enumerate() {
+        let on = Frame3::new(p, n, axis).ok_or_else(not_one)?;
+        let mut square = Sketch::new(tol);
+        for (q, x, y) in [
+            ("p1", -reach, -reach),
+            ("p2", reach, -reach),
+            ("p3", reach, reach),
+            ("p4", -reach, reach),
+        ] {
+            square.add_point(q, x, y).map_err(fail)?;
+        }
+        for (l, a, b) in [
+            ("l1", "p1", "p2"),
+            ("l2", "p2", "p3"),
+            ("l3", "p3", "p4"),
+            ("l4", "p4", "p1"),
+        ] {
+            square.add_line(l, a, b).map_err(fail)?;
+        }
+        let id = format!("{feature}.front{k}");
+        let front =
+            extrude(&id, &id, &square, on, reach).map_err(tool_error("the block in front"))?;
+        plug = boolean(&plug, &front, BooleanOp::Subtract)
+            .map_err(HollowError::Boolean)?
+            .ok_or_else(not_one)?;
+    }
+    let op = if hole {
+        BooleanOp::Union
+    } else {
+        BooleanOp::Subtract
+    };
+    boolean(body, &plug, op)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
 }
 
 /// Takes away the pocket whose floor, or the boss whose top, flat face
@@ -1598,7 +1838,16 @@ fn remove_edge_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, H
         let flat = |g: FaceId| matches!(body.surface(body.face(g).surface()), Surface::Plane(_));
         match body.curve(body.edge(body.coedge(c).edge()).curve()) {
             Curve::Line(l) if l.direction().cross(axis).norm() <= 1e-9 && flat(other) => {
-                tangents.push(radial_of(start).normalized().ok_or_else(not_one)?);
+                let out = radial_of(start).normalized().ok_or_else(not_one)?;
+                // A round runs into the flat beside it smoothly: the flat
+                // is square to the round's radius where they meet. A
+                // cylinder that a flat face cuts across, as a boss with a
+                // flat cut off it, meets it at a corner and is not a
+                // round along an edge, though it has the same edges.
+                if work.outward(other, start).cross(out).norm() > 1e-9 {
+                    return Err(not_one());
+                }
+                tangents.push(out);
             }
             Curve::Circle(_)
                 if flat(other) && work.outward(other, start).cross(axis).norm() <= 1e-9 =>

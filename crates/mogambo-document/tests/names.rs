@@ -360,19 +360,11 @@ fn names_of_faces_that_were_cut_joined_to_or_moved() {
     for r in &refused {
         println!("  refused: {r}");
     }
-    // A push moves every piece of a face that was cut in pieces. A
-    // deletion takes every piece too, but what a cut leaves of a boss or
-    // a hole is no longer one of the plain shapes a deletion can close
-    // over, and those two are refused saying what the piece is not. The
-    // count answered may not fall.
-    assert!(
-        refused.iter().all(|r| {
-            r.contains("is not the floor of a pocket or the top of a boss")
-                || r.contains("is not a round along one edge")
-        }),
-        "{refused:?}"
-    );
-    assert!(right >= 280, "{right} right, where 280 were before");
+    // A push moves every piece of a face that was cut in pieces, and a
+    // deletion takes every piece, what a cut has left of a hole or a
+    // boss among them. The count answered may not fall.
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(right >= 360, "{right} right, where 360 were before");
 }
 
 /// A hole of radius `rho` through a plate `h` thick at (`x`, `y`), cut by
@@ -903,4 +895,116 @@ fn what_cannot_be_repeated_is_refused_with_a_reason() {
             Ok(v) => panic!("{what}: built, {v}"),
         }
     }
+}
+
+/// Round holes and bosses that other features have cut into, deleted by
+/// what is left of their walls or tops. Each goes as it would if the
+/// faces that cut it ran on, so by hand what is left is the plate, less
+/// whatever else was cut from it.
+#[test]
+fn holes_and_bosses_that_were_cut_into_are_deleted() {
+    let mut rng = Rng::new(0x0043_5554);
+    let (mut right, mut refused) = (0, Vec::new());
+    for case in 0..10 {
+        let w = 40.0 + rng.index(20) as f64;
+        let d = 40.0 + rng.index(20) as f64;
+        let h = 5.0 + rng.index(5) as f64;
+        let base = plate(w, d, h, rng.next_u64(), None, None);
+        let plain = w * d * h;
+        let boss = "sketch up on end(plate) {\n  point o at (12, 12)\n  circle c centre o radius 4\n}\n\nextrude boss {\n  sketch = up\n  distance = 3\n  operation = join\n  body = plate\n}\n\n";
+        // A box cut from the boss alone, from the plate's top up.
+        let bite = |x0: f64, x1: f64| {
+            format!(
+                "sketch cut on plane(origin: (0, 0, {h}), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point p at ({x0}, 6)\n  point q at ({x1}, 6)\n  point r at ({x1}, 18)\n  point s at ({x0}, 18)\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slot {{\n  sketch = cut\n  distance = 3\n  operation = cut\n  body = plate\n}}\n\n"
+            )
+        };
+        // A slot 2 wide across the hole in the middle, half the plate
+        // deep from its top.
+        let part_way = format!(
+            "sketch cut on end(plate) {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slot {{\n  sketch = cut\n  distance = -{}\n  operation = cut\n  body = plate\n}}\n\n",
+            w / 2.0 - 1.0,
+            d / 2.0 - 5.0,
+            w / 2.0 + 1.0,
+            d / 2.0 - 5.0,
+            w / 2.0 + 1.0,
+            d / 2.0 + 5.0,
+            w / 2.0 - 1.0,
+            d / 2.0 + 5.0,
+            h / 2.0
+        );
+        let gone = |face: &str| format!("delete gone {{\n  face = {face}\n}}\n\n");
+        let cases: [(&str, String, Option<f64>); 7] = [
+            (
+                "a half-round notch in the plate's side",
+                format!(
+                    "{base}{}{}",
+                    bore_at(w, d / 2.0, 3.0, h),
+                    gone("side(bore, c)")
+                ),
+                Some(plain),
+            ),
+            (
+                "a quarter-round off the plate's corner",
+                format!("{base}{}{}", bore_at(w, d, 3.0, h), gone("side(bore, c)")),
+                Some(plain),
+            ),
+            (
+                "a boss cut in two by a slot its whole height, by its wall",
+                format!("{base}{boss}{}{}", bite(11.0, 13.0), gone("side(boss, c)")),
+                Some(plain),
+            ),
+            (
+                "a boss with a flat cut off it, by its wall",
+                format!("{base}{boss}{}{}", bite(14.0, 20.0), gone("side(boss, c)")),
+                Some(plain),
+            ),
+            (
+                "a boss with a flat cut off it, by its top",
+                format!("{base}{boss}{}{}", bite(14.0, 20.0), gone("end(boss)")),
+                Some(plain),
+            ),
+            (
+                "a boss cut in two by a slot its whole height, by its top",
+                format!("{base}{boss}{}{}", bite(11.0, 13.0), gone("end(boss)")),
+                Some(plain),
+            ),
+            (
+                // What lies under the slot, between its sides, is hole
+                // too, and is not filled by keeping behind them.
+                "a hole with a slot across it part of the way down",
+                format!(
+                    "{base}{}{part_way}{}",
+                    bore_at(w / 2.0, d / 2.0, 3.0, h),
+                    gone("side(bore, c)")
+                ),
+                None,
+            ),
+        ];
+        for (what, text, want) in cases {
+            match (volume_of(&text), want) {
+                (Ok(got), Some(want)) => {
+                    assert!(
+                        (got - want).abs() <= 1e-9 * want,
+                        "{case}, {what}: {got}, not {want}\n{text}"
+                    );
+                    right += 1;
+                }
+                (Ok(got), None) => panic!("{case}, {what}: built, {got}\n{text}"),
+                (Err(why), _) => refused.push(format!("{what}: {why}")),
+            }
+        }
+    }
+    println!(
+        "holes and bosses cut into: {right} right, {} refused, of 70",
+        refused.len()
+    );
+    // The ten refused are the hole cut into part of the way down.
+    assert_eq!((right, refused.len()), (60, 10), "{refused:?}");
+    assert!(
+        refused.iter().all(|r| {
+            r.starts_with("a hole with a slot across it part of the way down")
+                && r.contains("is not a piece of a round hole or boss cut by flat faces")
+        }),
+        "{refused:?}"
+    );
 }

@@ -466,7 +466,14 @@ faces square to that axis. A pocket is named by its flat floor and a boss
 by its flat top: a face with one outline, whose walls all rise from it or
 all fall from it to one level. A round along an edge is named by its own
 face, and the corner is put back sharp; it must run between two flat
-faces and end on flat faces square to it. Others are refused with the
+faces, smoothly into each, and end on flat faces square to it. A round
+hole or boss that other features have cut into is deleted too, by what
+is left of its wall, or a boss by what is left of its top: a notch half
+round in a side, a hole with a slot through it, a boss with a flat cut
+off it or cut in two. It goes as it would if the faces that cut it ran
+on, so a slot across a hole is whole again and nothing of it is filled;
+and every piece that answers to the name goes. A hole cut into only
+part of the way down is not deleted yet. Others are refused with the
 reason.
 
 A push moves a face of the body as it stands, whatever features made it:

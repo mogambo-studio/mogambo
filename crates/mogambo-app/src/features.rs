@@ -43,6 +43,27 @@ fn last_body(items: &[Item]) -> Option<String> {
 fn face_expr(name: &str) -> Result<String, String> {
     let unknown =
         || format!("{name} is not a face a document can name yet; choose a cap or a side");
+    // A face features merged into one: `merge(a; b)`, written merged(a, b).
+    if let Some(inner) = name
+        .strip_prefix("merge(")
+        .and_then(|r| r.strip_suffix(')'))
+    {
+        let mut parts = Vec::new();
+        let (mut depth, mut start) = (0usize, 0usize);
+        for (i, ch) in inner.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                ';' if depth == 0 => {
+                    parts.push(face_expr(inner[start..i].trim())?);
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        parts.push(face_expr(inner[start..].trim())?);
+        return Ok(format!("merged({})", parts.join(", ")));
+    }
     let (feature, rest) = name.split_once(':').ok_or_else(unknown)?;
     // Faces a fillet or pattern made belong to pieces such as `f.corner1`.
     if feature.contains('.') {
@@ -258,6 +279,10 @@ mod tests {
         let r = mogambo_document::build(&src);
         assert!(r.is_ok(), "{:?} {:?}", r.error, r.expectations);
         assert_eq!(face_expr("f:side(s:l1)").unwrap(), "side(f, l1)");
+        assert_eq!(
+            face_expr("merge(base:side(o:front); up:cap.start)").unwrap(),
+            "merged(side(base, front), start(up))"
+        );
         assert!(face_expr("f.corner1:side(ball:round)").is_err());
     }
 }

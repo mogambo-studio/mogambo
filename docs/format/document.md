@@ -247,12 +247,15 @@ all(<edges>, <edges>, ...)  any of these
 A face is named by the feature that made it: `end(<feature>)` and
 `start(<feature>)` are an extrusion's or revolution's caps, `side(<feature>,
 <curve>)` the face it swept from a sketch curve. A face later split by other
-features still answers to its name, and every piece is chosen. A selection
+features still answers to its name, and every piece is chosen. Faces that
+features joined into one, lying flush, are `merged(<face>, <face>, ...)`,
+by the faces they were. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the
-rim of a hole; where rounded edges meet at a corner, each is cut on its own
-rather than blended into the corner.
+rim of a hole. Where three filleted edges meet square to one another at a
+convex corner, as on a box, the corner is the exact sphere a rolling ball
+leaves; at other corners each edge is cut on its own.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

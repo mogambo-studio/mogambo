@@ -1273,10 +1273,15 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>) or side(<feature>, <sketch curve>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>) or merged(<face>, <face>, ...)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
+        // A face that features merged into one, by the faces it was.
+        if name == "merged" && args.len() >= 2 {
+            let parts: Vec<String> = args.iter().map(|a| self.face_ref(a, p)).collect::<R<_>>()?;
+            return Ok(format!("merge({})", parts.join("; ")));
+        }
         let feature = match args.first() {
             Some(Expr::Name(n)) => n.clone(),
             _ => return Err(invalid(p, shape)),

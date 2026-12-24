@@ -906,3 +906,57 @@ expect volume(plate) = {} within 0.000001
         .unwrap();
     assert!(e.message.contains("defined already"), "{}", e.message);
 }
+
+#[test]
+fn merged_faces_are_named_by_their_parts() {
+    // A plate and a wall joined flush along the plate's back: the two back
+    // faces merge into one, which a fillet names by both.
+    let text = format!(
+        "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 30)
+  point d at (0, 30)
+  line front from a to b
+  line right from b to c
+  line back from c to d
+  line left from d to a
+}}
+
+extrude plate {{
+  sketch = base
+  distance = 10
+}}
+
+sketch strip on end(plate) {{
+  point a at (0, 20)
+  point b at (60, 20)
+  point c at (60, 30)
+  point d at (0, 30)
+  line front from a to b
+  line right from b to c
+  line back from c to d
+  line left from d to a
+}}
+
+extrude wall {{
+  sketch = strip
+  distance = 20
+  operation = join
+  body = plate
+}}
+
+fillet round {{
+  body = plate
+  edges = edge(merged(side(plate, back), side(wall, back)), end(wall))
+  radius = 2
+}}
+
+expect volume(plate) = {} within 0.000001
+",
+        18000.0 + 12000.0 - (4.0 - core::f64::consts::PI) * 60.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

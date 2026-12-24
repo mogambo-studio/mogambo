@@ -9,7 +9,9 @@
 //! reports, so the reports cover them too.
 //!
 //! To regenerate the expected files after an intended change, run the tests
-//! with `MOGAMBO_BLESS=1` and review the diff.
+//! with `MOGAMBO_BLESS=1` and review the diff. The figures in them are
+//! checked against sums done by hand in `tools/check_goldens.py`: work a
+//! new part's out there first.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

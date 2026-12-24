@@ -68,7 +68,9 @@ extrude cable_hole {
   body = box
 }
 
-# Measured, to show any change: a shell of 29 472 mm3 less the rounds, the
-# mounting holes and the cable hole.
-expect volume(box) = 28_440.3883 mm3 within 0.0001 %
+# By hand: the box with its upright edges rounded, above the round's
+# height; below it, the floor's rim rounded too, with a ball at each corner;
+# less the hollow, the four M3 clearance holes (3.4 mm) through the floor
+# and the cable hole through the wall.
+expect volume(box) = (height - round) * (length * width - (4 - 3.141592653589793) * round * round) + (length - 2 * round) * (width - 2 * round) * round + (length + width - 4 * round) * 3.141592653589793 * round * round / 2 + 3.141592653589793 * 2 * round * round * round / 3 - (length - 2 * wall) * (width - 2 * wall) * (height - wall) - 3.141592653589793 * 3.4 mm * 3.4 mm * wall - 3.141592653589793 * cable * cable / 4 * wall
 expect faces(box) = 28

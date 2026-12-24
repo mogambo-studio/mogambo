@@ -50,5 +50,6 @@ extrude bolt_holes_cut {
   body = bushing
 }
 
-expect volume(bushing) = 19_882.354 mm3 within 0.001 %
+# By hand: the flange's ring and the body's, less the four bolt holes.
+expect volume(bushing) = 3.141592653589793 / 4 * ((flange_diameter * flange_diameter - bore * bore) * flange + (body_diameter * body_diameter - bore * bore) * (length - flange) - 4 * bolt * bolt * flange)
 expect faces(bushing) = 10

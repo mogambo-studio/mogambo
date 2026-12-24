@@ -297,6 +297,8 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Install the pinned toolchain
         run: rustup toolchain install
+      - name: Check the golden reports against sums done by hand
+        run: python3 tools/check_goldens.py
       - name: Export the reference parts
         run: |
           mkdir -p out

@@ -151,6 +151,10 @@ extrude gland_cut {
   body = base
 }
 
-expect volume(base) = 39_401.5102 mm3 within 0.0001 %
-expect area(base) = 18_326.0748 mm2 within 0.0001 %
+# By hand: the base and the upright above it, less the gland hole and four
+# countersunk holes, each a bore below a cone that widens at 45 degrees.
+expect volume(base) = width * depth * thickness + (height - thickness) * width * thickness - 3.141592653589793 * gland * gland / 4 * thickness - 4 * (3.141592653589793 * clearance * clearance / 4 * (thickness - (head - clearance) / 2) + 3.141592653589793 * (head - clearance) / 2 / 3 * (clearance * clearance + clearance * head + head * head) / 4)
+# The L's two ends and its sides; each hole takes its openings and adds
+# its wall, a countersink's being a bore and a cone.
+expect area(base) = 2 * (depth * thickness + height * thickness - thickness * thickness) + 2 * (depth + height) * width - 2 * 3.141592653589793 * gland * gland / 4 + 3.141592653589793 * gland * thickness + 4 * (3.141592653589793 * clearance * (thickness - (head - clearance) / 2) + 3.141592653589793 * (clearance + head) / 2 * (head - clearance) / 2 * 1.4142135623730951 - 3.141592653589793 * clearance * clearance / 4 - 3.141592653589793 * head * head / 4)
 expect faces(base) = 17

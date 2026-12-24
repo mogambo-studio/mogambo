@@ -80,5 +80,6 @@ extrude upright_drill {
   body = base
 }
 
-expect mass: volume(base) = 29_160.86 mm3 within 0.01 %
+# By hand: the base, the upright above it, less two holes through each.
+expect mass: volume(base) = width * depth * thickness + (height - thickness) * width * thickness - 2 * 3.141592653589793 * bore * bore / 4 * thickness - 2 * 3.141592653589793 * 6.5 mm * 6.5 mm / 4 * thickness
 expect faces(base) = 12

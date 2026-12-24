@@ -192,7 +192,10 @@ cargo test --workspace
 
 Golden tests compare the output of the real binary with committed files. After
 an intended change, regenerate them with `MOGAMBO_BLESS=1 cargo test` and
-review the diff.
+review the diff. A golden file records what was measured, not what was
+meant, so each part's volume and area are also worked out by hand in
+`tools/check_goldens.py`: add a new part's sum there before its file, and an
+example document's as its own `expect` formula.
 
 ## Licence
 

@@ -128,6 +128,31 @@ pick a pixel), so a WebGPU path can be added behind it when it is
 available everywhere and a measured need, such as compute for very large
 assemblies, appears.
 
+### How it should feel: a standing requirement
+
+The interface is to be modern, quick and pleasant to use, and to move
+where movement helps. This holds for everything added to it, and is what
+the full pass on the interface, which comes after the functionality, is
+held to.
+
+- **Motion with a purpose.** The camera travels to a face or a view that
+  is chosen instead of jumping; what a rebuild changed fades in; panels
+  slide; what is under the pointer and what is selected are lit; and a
+  feature being edited is shown as it will be, live.
+- **Short.** About 150 to 250 milliseconds, eased, never holding up what
+  the person does next, and not at all for someone who has asked their
+  system for less motion.
+- **Fast to use.** A palette of every command, reached from the keyboard;
+  a key for everything; menus on what is selected; as few clicks as the
+  job can take.
+- **One look.** A single system of spacing, type, colour and icons, in
+  light and dark.
+
+Small things that are cheap go in as they come up: the amber caution for
+a part healed on import is one. The camera travelling to a view and a
+smooth selection highlight are the next of them. The order of the other
+work does not change for it.
+
 ### What would change this
 
 The web view is a component we do not control. If the viewport meets a

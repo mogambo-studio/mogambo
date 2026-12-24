@@ -216,5 +216,8 @@ the hollow is cut from the body. A slab is its face's outline swept back,
 carried on under a neighbouring wall where two meet wider than a right
 angle, and by the wall's thickness past a square step, so that walls meet
 in mitres as offset faces would. This asks nothing new of the kernel for
-flat faces. Round faces need slabs that are tubes and caps, and are next;
-an offset of freeform faces is a later, larger piece.
+flat faces. A whole round hole or boss gets a tube for its slab, outside a
+hole's wall and inside a boss's, and a flat face's slab has circles where
+the face does. Part cylinders such as fillets, cones and balls need slabs
+of their own kinds, and are next; an offset of freeform faces is a later,
+larger piece.

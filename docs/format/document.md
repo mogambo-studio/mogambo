@@ -307,8 +307,9 @@ ball leaves; at other corners each edge is cut on its own.
 A shell of a `feature` hollows the body by that feature's own profile, so
 what later features added stays solid; a shell of a `body` works from the
 body's faces as they are, bosses, pockets and all, and its walls meet in
-mitres. The second is so far for bodies whose faces are all flat and whose
-inside corners are square steps; others are refused with the reason.
+mitres. The second is so far for bodies whose faces are flat, or whole
+round holes and bosses square to them, and whose inside corners are square
+steps; others are refused with the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

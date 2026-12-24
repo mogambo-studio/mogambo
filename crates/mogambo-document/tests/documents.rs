@@ -1510,13 +1510,14 @@ fn shells_of_prisms_with_slanted_walls_and_what_is_refused() {
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(r.is_ok(), "{:?}", r.expectations);
     }
-    // A round body is refused, with the reason.
+    // A box with one upright edge rounded is refused, with the reason: its
+    // round is part of a cylinder, not a whole one.
     let text = format!(
-        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nshell hollow {{\n  body = rod\n  thickness = 2\n}}\n"
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude box {{\n  sketch = base\n  distance = 20\n}}\n\nfillet round {{\n  body = box\n  edges = edge(side(box, ab), side(box, bc))\n  radius = 5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n}}\n"
     );
     let e = build(&text).error.unwrap();
     assert!(
-        e.message.contains("all their faces are flat"),
+        e.message.contains("bodies are hollowed so far when"),
         "{}",
         e.message
     );
@@ -1587,4 +1588,57 @@ expect volume(box) = {} within 0.000001 %
     let r = build(&text);
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
+}
+
+#[test]
+fn shells_of_bodies_with_round_holes_and_bosses() {
+    // A 40 by 30 by 20 box, hollowed to walls of 2 after a round feature
+    // of radius 5 is made at its middle. By hand, from the box's hollow of
+    // 36 by 26 by 16: a hole through it leaves a tube of radius 7 standing
+    // in the hollow; a hole 6 deep leaves a plug of radius 7 hanging 6 into
+    // it; a boss 8 high adds a core of radius 3, 8 high. And a rod of
+    // radius 10, 12 long, is hollow to radius 8 over 8 of its length.
+    let pi = std::f64::consts::PI;
+    let box_hollow = 36.0 * 26.0 * 16.0;
+    let boxed = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude box {\n  sketch = base\n  distance = 20\n}\n\nsketch mark on plane(origin: (0, 0, 20), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point o at (20, 15)\n  circle c centre o radius 5\n}\n\n";
+    let round = |distance: &str, operation: &str| {
+        format!(
+            "extrude round {{\n  sketch = mark\n  distance = {distance}\n  operation = {operation}\n  body = box\n}}\n\n"
+        )
+    };
+    for (what, feature, outer, hollow) in [
+        (
+            "through",
+            round("-20", "cut"),
+            24000.0 - pi * 25.0 * 20.0,
+            box_hollow - pi * 49.0 * 16.0,
+        ),
+        (
+            "blind",
+            round("-6", "cut"),
+            24000.0 - pi * 25.0 * 6.0,
+            box_hollow - pi * 49.0 * 6.0,
+        ),
+        (
+            "boss",
+            round("8", "join"),
+            24000.0 + pi * 25.0 * 8.0,
+            box_hollow + pi * 9.0 * 8.0,
+        ),
+    ] {
+        let text = format!(
+            "{HEAD}{boxed}{feature}shell hollow {{\n  body = box\n  thickness = 2\n}}\n\nexpect volume(box) = {} within 0.0000001 %\n",
+            outer - hollow
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nshell hollow {{\n  body = rod\n  thickness = 2\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\n",
+        pi * 100.0 * 12.0 - pi * 64.0 * 8.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "rod: {:?}", r.error);
+    assert!(r.is_ok(), "rod: {:?}", r.expectations);
 }

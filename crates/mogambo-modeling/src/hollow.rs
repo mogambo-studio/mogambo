@@ -179,6 +179,23 @@ impl Side {
     }
 }
 
+/// Two faces at the middle of the edge between them: the point, the
+/// first face's outward normal there, the ways into it and into its
+/// neighbour across the edge, the neighbour's outward normal, and the
+/// neighbour.
+struct Meeting {
+    point: Point3,
+    n: Vec3,
+    into: Vec3,
+    into_other: Vec3,
+    m: Vec3,
+    neighbour: FaceId,
+}
+
+/// What lies beyond an end of a piece of a run, if not another piece: how
+/// far a slab goes on past it, and whether it is an inside corner.
+type Beyond = Option<(f64, bool)>;
+
 /// What hollowing needs to know of a body.
 struct Work<'a> {
     body: &'a Body,
@@ -219,10 +236,10 @@ impl Work<'_> {
             .ok_or_else(|| HollowError::Unsupported(format!("an edge of {} is open", self.name(f))))
     }
 
-    /// At the middle of coedge `c` of face `f`: the point, the way into the
-    /// face across the edge, and how far a slab behind `f` goes on past
-    /// the edge, which depends on how the neighbour meets it.
-    fn past(&self, c: CoedgeId, f: FaceId) -> Result<(Point3, Vec3, f64), HollowError> {
+    /// At the middle of coedge `c` of face `f`: the point, the face's
+    /// outward normal there, the ways into the face and into its neighbour
+    /// across the edge, the neighbour's outward normal, and the neighbour.
+    fn meeting(&self, c: CoedgeId, f: FaceId) -> Result<Meeting, HollowError> {
         let coedge = self.body.coedge(c);
         let edge = self.body.edge(coedge.edge());
         let [t0, t1] = edge.interval();
@@ -241,6 +258,42 @@ impl Work<'_> {
         let neighbour = self.across(c, f)?;
         let m = self.outward(neighbour, d.point);
         let into_other = m.cross(-along);
+        Ok(Meeting {
+            point: d.point,
+            n,
+            into,
+            into_other,
+            m,
+            neighbour,
+        })
+    }
+
+    /// Whether the edge of coedge `c` is an inside corner of the body: one
+    /// where the body fills more than half the space about the edge, as
+    /// where a boss stands on a face or a blind hole meets its floor.
+    fn inside_corner(&self, c: CoedgeId, f: FaceId) -> Result<bool, HollowError> {
+        let Meeting {
+            n,
+            into,
+            into_other,
+            ..
+        } = self.meeting(c, f)?;
+        let smooth = into.dot(into_other) < -1.0 + 1e-9;
+        Ok(!smooth && into_other.dot(n) >= 0.0)
+    }
+
+    /// At the middle of coedge `c` of face `f`: the point, the way into the
+    /// face across the edge, and how far a slab behind `f` goes on past
+    /// the edge, which depends on how the neighbour meets it.
+    fn past(&self, c: CoedgeId, f: FaceId) -> Result<(Point3, Vec3, f64), HollowError> {
+        let Meeting {
+            point,
+            n,
+            into,
+            into_other,
+            m,
+            neighbour,
+        } = self.meeting(c, f)?;
         let cos = into.dot(into_other);
         if let Some((outwards, height)) = self.push {
             // What is added carries a wall on exactly, and dips a little
@@ -262,7 +315,7 @@ impl Work<'_> {
             if lean.abs() > self.body.tolerance().resolution() {
                 self.leaned.set(true);
             }
-            return Ok((d.point, into, lean + room));
+            return Ok((point, into, lean + room));
         }
         let grow = if cos < -1.0 + 1e-9 {
             // The faces run on smoothly, as a round does into the flats
@@ -305,7 +358,7 @@ impl Work<'_> {
                 self.name(neighbour)
             )));
         };
-        Ok((d.point, into, grow))
+        Ok((point, into, grow))
     }
 }
 
@@ -983,6 +1036,8 @@ struct Run {
     across: Vec3,
     pieces: Vec<Piece>,
     past: [f64; 2],
+    /// Whether each end is an inside corner of the body.
+    inside: [bool; 2],
     /// Whether the way out of the body lies to the left of the run, going
     /// along it with radius across and height up.
     left: bool,
@@ -1028,7 +1083,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     // Pieces, found from face to face; for each end circle of each, what
     // lies beyond: another piece, or how far the slab goes on.
     let mut pieces: Vec<Piece> = Vec::new();
-    let mut beyond: Vec<[Option<f64>; 2]> = Vec::new();
+    let mut beyond: Vec<[Beyond; 2]> = Vec::new();
     let mut queue = vec![f];
     let mut out = None;
     let mut across = None;
@@ -1037,7 +1092,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
             continue;
         }
         let mut faces = vec![start];
-        let mut circles: Vec<([f64; 2], Option<f64>)> = Vec::new();
+        let mut circles: Vec<([f64; 2], Beyond)> = Vec::new();
         let mut next = 0;
         while next < faces.len() {
             let g = faces[next];
@@ -1062,6 +1117,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
                                 None
                             } else {
                                 let (p, _, grow) = work.past(c, g)?;
+                                let inside = work.inside_corner(c, g)?;
                                 if out.is_none() {
                                     let radial = (p - origin) - axis * (p - origin).dot(axis);
                                     let unit = radial.normalized().ok_or_else(|| unsupported(g))?;
@@ -1069,7 +1125,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
                                     out = Some((pieces.len(), [n.dot(unit), n.dot(axis)]));
                                     across = Some(unit);
                                 }
-                                Some(grow)
+                                Some((grow, inside))
                             };
                             if !circles.iter().any(|(q, _)| {
                                 (q[0] - at[0]).abs() <= tol.resolution()
@@ -1102,12 +1158,15 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     };
     let mut order = vec![first];
     let mut flipped = vec![beyond[first][0].is_none()];
-    let mut past = [beyond[first][usize::from(flipped[0])].unwrap_or(0.0), 0.0];
+    let (grow, corner) = beyond[first][usize::from(flipped[0])].unwrap_or((0.0, false));
+    let mut past = [grow, 0.0];
+    let mut inside = [corner, false];
     loop {
         let last = *order.last().expect("not empty");
         let far = usize::from(!flipped[order.len() - 1]);
-        if let Some(grow) = beyond[last][far] {
+        if let Some((grow, corner)) = beyond[last][far] {
             past[1] = grow;
+            inside[1] = corner;
             break;
         }
         let end = pieces[last].ends[far];
@@ -1151,6 +1210,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
         across,
         pieces: sorted,
         past,
+        inside,
         left,
     }))
 }
@@ -1292,12 +1352,11 @@ fn chain_slab(work: &Work<'_>, id: &str, feature: &str, run: &Run) -> Result<Bod
 pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
     let tol = *body.tolerance();
     let proud = 1000.0 * tol.resolution();
-    // The wall's thickness is not used here but to tell the ends apart:
-    // past an inside corner a run goes on by exactly the thickness, and
-    // past an outside one by something else.
+    // No wall is made here: the thickness only stands in where one is
+    // asked for.
     let work = Work {
         body,
-        thickness: 2.0 * proud,
+        thickness: proud,
         proud,
         push: None,
         leaned: core::cell::Cell::new(false),
@@ -1308,7 +1367,7 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
             "{name} is not a whole round hole or boss about one axis"
         ))
     })?;
-    let inside_corner = run.past.map(|grow| grow == work.thickness);
+    let inside_corner = run.inside;
     // The run as points, radius then height, and whether the body lies
     // outside it, as round a hole, or inside, as in a boss.
     let mut points: Vec<[f64; 2]> = run

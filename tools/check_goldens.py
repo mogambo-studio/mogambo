@@ -144,6 +144,22 @@ HAND = {
         ],
         1e-12,
     ),
+    "deleted": (
+        # A 40 by 30 by 10 plate with a hole of radius 3 through it, a boss
+        # of radius 4 standing 5 high, and a blind hole of radius 2, 4
+        # deep; then the through hole and the boss are deleted, and the
+        # plate has only the blind hole. A hole through takes its two
+        # openings from the area and adds its wall; a boss or a blind hole
+        # adds its wall alone, its end standing in for what it covers.
+        [
+            (
+                12000 - pi * 9 * 10 + pi * 16 * 5 - pi * 4 * 4,
+                3800 + hole(3, 10) + 2 * pi * 4 * 5 + 2 * pi * 2 * 4,
+            ),
+            (12000 - pi * 4 * 4, 3800 + 2 * pi * 2 * 4),
+        ],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

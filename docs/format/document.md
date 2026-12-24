@@ -265,7 +265,9 @@ chamfer <name> {
 }
 
 pattern <name> {
-  feature = <feature>                          # one that joins, cuts or intersects
+  feature = <feature>                          # one that joins, cuts or intersects,
+                                               # or body = <body>: the whole body,
+                                               # its copies joined to it
   count = <number>                             # places in all, the original included
   along = x | y | z | vector(<dx>, <dy>, <dz>) # in a row...
   spacing = <length>
@@ -302,7 +304,9 @@ features joined into one, lying flush, are `merged(<face>, <face>, ...)`,
 by the faces they were. Where a split cut, the body it made has the face
 `start(<split>)` and the body that stayed has `rest(<split>)`. The inside
 of a wall that a shell of a body left is `of(<shell>, <face>)`, by the
-face it lies behind. A copied body's face is `of(<copy>, <face>)`, by
+face it lies behind. A face of one place of a pattern of a body is
+`of(<pattern>, <place>, <face>)`, the places counted from 1, the
+original's. A copied body's face is `of(<copy>, <face>)`, by
 the original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,

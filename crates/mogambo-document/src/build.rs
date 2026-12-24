@@ -1017,7 +1017,7 @@ impl Builder {
                 "body",
             ],
             "pattern" => &[
-                "feature", "count", "along", "spacing", "around", "angle", "at", "from",
+                "feature", "body", "count", "along", "spacing", "around", "angle", "at", "from",
             ],
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "body", "thickness", "open"],
@@ -1524,7 +1524,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>) or rest(<split>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>) or rest(<split>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1539,6 +1539,24 @@ impl Builder {
                 return Err(invalid(p, shape));
             };
             return Ok(format!("{copy}[1]{{{}}}", self.face_ref(&args[1], p)?));
+        }
+        // A face of one place of a pattern of a body: the place counted
+        // from 1, the original's.
+        if name == "of" && args.len() == 3 {
+            let Expr::Name(pattern) = &args[0] else {
+                return Err(invalid(p, shape));
+            };
+            let place = self.as_dim(&args[1], p, NONE)?;
+            if place.fract() != 0.0 || !(1.0..=1000.0).contains(&place) {
+                return Err(invalid(p, "a pattern's places are counted from 1"));
+            }
+            let face = self.face_ref(&args[2], p)?;
+            // The first place is the original, whose faces keep their names.
+            return Ok(if place == 1.0 {
+                face
+            } else {
+                format!("{pattern}[{place}]{{{face}}}")
+            });
         }
         let feature = match args.first() {
             Some(Expr::Name(n)) => n.clone(),
@@ -1568,11 +1586,35 @@ impl Builder {
 
     /// A pattern's command from its arguments.
     fn pattern(&self, f: &Feature, pos: Pos, args: &BTreeMap<&str, (&Expr, Pos)>) -> R<Command> {
-        let feature = match args.get("feature") {
-            Some((Expr::Name(n), _)) => n.clone(),
-            Some((_, p)) => return Err(invalid(*p, "`feature` must be a name")),
-            None => return Err(invalid(pos, "`pattern` needs `feature = ...`")),
+        // A feature is repeated, or a whole body.
+        let whole = match (args.get("feature"), args.get("body")) {
+            (Some(_), Some((_, p))) => {
+                return Err(invalid(
+                    *p,
+                    "a pattern repeats a `feature` or a `body`, not both",
+                ));
+            }
+            (None, Some((Expr::Name(n), _))) => Some(n.clone()),
+            (None, Some((_, p))) => return Err(invalid(*p, "`body` must be a name")),
+            _ => None,
         };
+        let feature = match (&whole, args.get("feature")) {
+            (Some(body), _) => body.clone(),
+            (None, Some((Expr::Name(n), _))) => n.clone(),
+            (None, Some((_, p))) => return Err(invalid(*p, "`feature` must be a name")),
+            (None, None) => {
+                return Err(invalid(
+                    pos,
+                    "`pattern` needs `feature = ...` or `body = ...`",
+                ));
+            }
+        };
+        if let (Some(_), Some((_, p))) = (&whole, args.get("at")) {
+            return Err(invalid(
+                *p,
+                "a body is patterned `along` or `around`, not `at` a sketch",
+            ));
+        }
         // At the points of a sketch, from the one where the original is.
         if let Some((at, ap)) = args.get("at") {
             let Expr::Name(sketch) = at else {
@@ -1676,11 +1718,20 @@ impl Builder {
                 ));
             }
         };
-        Ok(Command::FeaturePattern {
-            id: f.id.clone(),
-            feature,
-            count: count as u32,
-            layout,
+        Ok(if whole.is_some() {
+            Command::BodyPattern {
+                id: f.id.clone(),
+                body: feature,
+                count: count as u32,
+                layout,
+            }
+        } else {
+            Command::FeaturePattern {
+                id: f.id.clone(),
+                feature,
+                count: count as u32,
+                layout,
+            }
         })
     }
 

@@ -175,6 +175,33 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::BodyPattern {
+                id,
+                body,
+                count,
+                layout,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::PatternBody {
+                        motions: pattern_motions(*count, layout)?,
+                    },
+                    operation: Operation::Join,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[body];
+                Ok(Outcome::BodyCreated {
+                    body: body.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::FeaturePatternAt {
                 id,
                 feature,
@@ -1554,6 +1581,7 @@ impl Engine {
                 })
             }
             Shape::Pattern { .. }
+            | Shape::PatternBody { .. }
             | Shape::PatternAt { .. }
             | Shape::Combine { .. }
             | Shape::Copy { .. }
@@ -1828,6 +1856,26 @@ impl Engine {
                 .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
             let tool = self.mirrored_tool(id, sketch, &original.shape, *origin, *normal)?;
             return self.combine(id, *operation, body.as_deref(), tool);
+        }
+        if let Shape::PatternBody { motions } = shape {
+            let target = body.as_deref().expect("a pattern of a body acts on it");
+            let original = self.body(target)?.clone();
+            let failed = |why: String| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+            };
+            let mut all = original.clone();
+            for (k, motion) in motions.iter().enumerate() {
+                // Place k is the original's; the copies count from 2.
+                let copy = original
+                    .instance(id, &[k as u32 + 2])
+                    .map_err(|e| failed(e.to_string()))?
+                    .moved(motion);
+                all = boolean(&all, &copy, BooleanOp::Union)
+                    .map_err(|e| boolean_error(id, e))?
+                    .ok_or_else(|| failed(String::from("the copies vanished")))?;
+            }
+            self.state.bodies.insert(target.to_owned(), all);
+            return Ok(());
         }
         if let Shape::PatternAt {
             source,

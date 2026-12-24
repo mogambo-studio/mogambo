@@ -1867,3 +1867,29 @@ expect volume(plate) = {}
         .unwrap();
     assert!(e.message.contains("from"), "{}", e.message);
 }
+
+#[test]
+fn patterns_of_bodies() {
+    // A 10 cube repeated four times in a row. 12 apart the copies stand
+    // clear: one body of four lumps, 4000 in all and 24 faces. 8 apart
+    // each overlaps the next by 2: by hand, a bar 34 long, 3400, whose
+    // top, bottom and long sides each run on as one flat, 6 faces.
+    let cube = "sketch base on xy {\n  point a at (0, 0)\n  point b at (10, 0)\n  point c at (10, 10)\n  point d at (0, 10)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude cube {\n  sketch = base\n  distance = 10\n}\n\n";
+    for (spacing, volume) in [(12.0, 4000.0), (8.0, 3400.0)] {
+        let text = format!(
+            "{HEAD}{cube}pattern row {{\n  body = cube\n  count = 4\n  along = x\n  spacing = {spacing}\n}}\n\nexpect volume(cube) = {volume}\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{spacing}: {:?}", r.error);
+        assert!(r.is_ok(), "{spacing}: {:?}", r.expectations);
+    }
+    // A copy's face can be written: a sketch on the top of the third cube
+    // has its origin at a corner of it, so a circle of radius 1.5 there
+    // cuts a quarter of itself, 1 deep.
+    let text = format!(
+        "{HEAD}{cube}pattern row {{\n  body = cube\n  count = 4\n  along = x\n  spacing = 12\n}}\n\nsketch mark on of(row, 3, end(cube)) {{\n  point o at (0, 0)\n  circle c centre o radius 1.5\n}}\n\nextrude dent {{\n  sketch = mark\n  distance = -1\n  operation = cut\n  body = cube\n}}\n\nexpect volume(cube) = 4000 - 3.141592653589793 * 1.5 * 1.5 / 4\n"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

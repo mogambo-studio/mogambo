@@ -55,6 +55,8 @@ pub(crate) enum Shape {
         direction: [f64; 2],
         angle: f64,
     },
+    /// The feature's body, repeated by each motion and joined to itself.
+    PatternBody { motions: Vec<Transform3> },
     /// Another feature's tool, made again at each point of a sketch that
     /// no curve uses, measured from the point `from`.
     PatternAt {
@@ -178,6 +180,7 @@ impl Engine {
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
             | Command::FeaturePatternAt { .. }
+            | Command::BodyPattern { .. }
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
             | Command::FeatureSweep { .. }

@@ -150,6 +150,20 @@ pub enum Command {
         layout: PatternLayout,
     },
 
+    /// Repeats a whole body in a row or around an axis. The copies are
+    /// joined to the body, as lumps of it where they stand apart, and
+    /// their faces are named as instances: `rack[2]{peg:cap.end}`.
+    BodyPattern {
+        /// Identifier for the pattern.
+        id: String,
+        /// The body repeated.
+        body: String,
+        /// How many places in all, the original included: 2 to 1000.
+        count: u32,
+        /// Where the copies go.
+        layout: PatternLayout,
+    },
+
     /// Repeats a feature at the points of a sketch: the original stands
     /// at one of them, and a copy goes to each of the others that no curve
     /// uses. The copies follow the sketch when it changes.

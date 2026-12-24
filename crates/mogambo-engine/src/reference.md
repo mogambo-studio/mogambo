@@ -135,6 +135,12 @@ bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
 given. It is for looking at what was built, not for measuring.
 
+`{"op": "body.pattern", "id": "rack", "body": "peg", "count": 4, "linear": {"direction": [1, 0, 0], "spacing": 12}}`
+repeats a whole body, in a row or `circular` as a feature's pattern is.
+The copies are joined to the body, as lumps of it where they stand apart,
+and their faces are named as instances, `rack[2]{peg:cap.end}` for the
+second place.
+
 `{"op": "feature.pattern_at", "id": "p", "feature": "peg", "sketch": "spots", "from": "first"}`
 repeats a feature at the points of a sketch: the original stands at the
 point `from`, and a copy goes to each other point no curve uses. The

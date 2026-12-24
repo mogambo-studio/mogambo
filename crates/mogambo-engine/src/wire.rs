@@ -298,9 +298,10 @@ impl Command {
                 sketch: f.req("sketch", string)?,
                 from: f.req("from", string)?,
             },
-            "feature.pattern" => {
+            "feature.pattern" | "body.pattern" => {
                 let id = f.req("id", string)?;
-                let feature = f.req("feature", string)?;
+                let whole = op == "body.pattern";
+                let feature = f.req(if whole { "body" } else { "feature" }, string)?;
                 let count = f.req("count", number)?;
                 if count.fract() != 0.0 || !(2.0..=1000.0).contains(&count) {
                     return Err(format!(
@@ -314,11 +315,20 @@ impl Command {
                     (None, Some(c)) => c,
                     _ => return Err(String::from("a pattern is either `linear` or `circular`")),
                 };
-                Self::FeaturePattern {
-                    id,
-                    feature,
-                    count: count as u32,
-                    layout,
+                if whole {
+                    Self::BodyPattern {
+                        id,
+                        body: feature,
+                        count: count as u32,
+                        layout,
+                    }
+                } else {
+                    Self::FeaturePattern {
+                        id,
+                        feature,
+                        count: count as u32,
+                        layout,
+                    }
                 }
             }
             "feature.sweep" => Self::FeatureSweep {

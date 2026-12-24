@@ -1,0 +1,211 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "base",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "base",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "a",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "b",
+          "at": [
+            40,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "c",
+          "at": [
+            40,
+            30
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "d",
+          "at": [
+            0,
+            30
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "front",
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "kind": "line",
+          "id": "right",
+          "from": "b",
+          "to": "c"
+        },
+        {
+          "kind": "line",
+          "id": "back",
+          "from": "c",
+          "to": "d"
+        },
+        {
+          "kind": "line",
+          "id": "left",
+          "from": "d",
+          "to": "a"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "plate",
+      "sketch": "base",
+      "distance": 10
+    },
+    {
+      "op": "sketch.create",
+      "id": "drill",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "drill",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            10,
+            10
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 3
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "bore",
+      "sketch": "drill",
+      "distance": -10,
+      "operation": "cut",
+      "body": "plate"
+    },
+    {
+      "op": "sketch.create",
+      "id": "pad",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          10
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "pad",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            28,
+            18
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 4
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "boss",
+      "sketch": "pad",
+      "distance": 5,
+      "operation": "join",
+      "body": "plate"
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "face.push",
+      "id": "wider",
+      "face": "bore:side(drill:c)",
+      "distance": -1
+    },
+    {
+      "op": "face.push",
+      "id": "fatter",
+      "face": "boss:side(pad:c)",
+      "distance": 1
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "plate"
+      ],
+      "file": "pushed.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "plate"
+      ],
+      "file": "pushed.stl"
+    }
+  ]
+}

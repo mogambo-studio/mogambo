@@ -1,0 +1,107 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "section",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "section",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "a",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "b",
+          "at": [
+            40,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "c",
+          "at": [
+            30,
+            20
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "d",
+          "at": [
+            10,
+            20
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "foot",
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "kind": "line",
+          "id": "right",
+          "from": "b",
+          "to": "c"
+        },
+        {
+          "kind": "line",
+          "id": "top",
+          "from": "c",
+          "to": "d"
+        },
+        {
+          "kind": "line",
+          "id": "left",
+          "from": "d",
+          "to": "a"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "bar",
+      "sketch": "section",
+      "distance": 10
+    },
+    {
+      "op": "measure.mass",
+      "body": "bar"
+    },
+    {
+      "op": "face.push",
+      "id": "ridge",
+      "face": "bar:side(section:top)",
+      "distance": 20
+    },
+    {
+      "op": "measure.mass",
+      "body": "bar"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "bar"
+      ],
+      "file": "ridge.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "bar"
+      ],
+      "file": "ridge.stl"
+    }
+  ]
+}

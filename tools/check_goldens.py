@@ -166,6 +166,34 @@ HAND = {
         [(pi * 100 * 22, 2 * pi * 100 + 2 * pi * 10 * 22)],
         1e-12,
     ),
+    "pushed": (
+        # A 40 by 30 by 10 plate with a hole of radius 3 through it and a
+        # boss of radius 4 standing 5 high; then the hole's wall is pushed
+        # in to the body by 1, which widens it to 4, and the boss's wall
+        # out by 1, to 5.
+        [
+            (
+                12000 - pi * 9 * 10 + pi * 16 * 5,
+                3800 + hole(3, 10) + 2 * pi * 4 * 5,
+            ),
+            (
+                12000 - pi * 16 * 10 + pi * 25 * 5,
+                3800 + hole(4, 10) + 2 * pi * 5 * 5,
+            ),
+        ],
+        1e-12,
+    ),
+    "ridge": (
+        # A bar 10 long whose section is a trapezium, 40 at the foot and
+        # 20 wide 20 up, its sides each sqrt(10^2 + 20^2) long; then its
+        # top pushed out by 20, to where the sides meet: a triangle 40
+        # wide and 40 high, its sides sqrt(20^2 + 40^2).
+        [
+            (600 * 10, 2 * 600 + 40 * 10 + 20 * 10 + 2 * 10 * sqrt(500)),
+            (800 * 10, 2 * 800 + 40 * 10 + 2 * 10 * sqrt(2000)),
+        ],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

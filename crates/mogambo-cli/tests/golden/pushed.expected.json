@@ -1,0 +1,282 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "base"
+    },
+    {
+      "sketch": "base",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "b",
+          "free": 2
+        },
+        {
+          "id": "back",
+          "free": 4
+        },
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "d",
+          "free": 2
+        },
+        {
+          "id": "front",
+          "free": 4
+        },
+        {
+          "id": "left",
+          "free": 4
+        },
+        {
+          "id": "right",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 6,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "sketch": "drill"
+    },
+    {
+      "sketch": "drill",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 7,
+      "edges": 15,
+      "vertices": 10
+    },
+    {
+      "sketch": "pad"
+    },
+    {
+      "sketch": "pad",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 9,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "volume": 11968.584073464106,
+      "area": 4057.6105975943615,
+      "centroid": [
+        20.404229327114383,
+        15.181115737473329,
+        5.157491945628978
+      ],
+      "inertia": [
+        [
+          1007177.6018892281,
+          8981.556526516099,
+          -14317.690406574635
+        ],
+        [
+          8981.556526516099,
+          1698231.780761776,
+          -5313.471654283931
+        ],
+        [
+          -14317.690406574635,
+          -5313.471654283931,
+          2481393.97084515
+        ]
+      ]
+    },
+    {
+      "body": "plate",
+      "faces": 9,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "body": "plate",
+      "faces": 9,
+      "edges": 18,
+      "vertices": 12
+    },
+    {
+      "volume": 11890.044257124362,
+      "area": 4107.8760800517975,
+      "centroid": [
+        20.686973128332912,
+        15.310459009919684,
+        5.24770665685081
+      ],
+      "inertia": [
+        [
+          1008254.7514856742,
+          18243.8362044394,
+          -21538.642027065856
+        ],
+        [
+          18243.8362044394,
+          1687688.8153298916,
+          -7921.352077467367
+        ],
+        [
+          -21538.642027065856,
+          -7921.352077467367,
+          2459965.367010427
+        ]
+      ]
+    },
+    {
+      "file": "pushed.step",
+      "bytes": 10491,
+      "checksum": "b8faabd31c250a93"
+    },
+    {
+      "file": "pushed.stl",
+      "triangles": 396,
+      "bytes": 19884,
+      "checksum": "254531971454fa90"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "base": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "a": [
+            0.0,
+            0.0
+          ],
+          "b": [
+            40.0,
+            0.0
+          ],
+          "c": [
+            40.0,
+            30.0
+          ],
+          "d": [
+            0.0,
+            30.0
+          ]
+        },
+        "constraints": 0
+      },
+      "drill": {
+        "origin": [
+          0.0,
+          0.0,
+          10.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            10.0,
+            10.0
+          ]
+        },
+        "radii": {
+          "c": 3.0
+        },
+        "constraints": 0
+      },
+      "pad": {
+        "origin": [
+          0.0,
+          0.0,
+          10.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            28.0,
+            18.0
+          ]
+        },
+        "radii": {
+          "c": 4.0
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "plate": {
+        "faces": 9,
+        "edges": 18,
+        "vertices": 12
+      }
+    }
+  }
+}

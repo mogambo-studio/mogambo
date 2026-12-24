@@ -1616,9 +1616,17 @@ impl Engine {
                 } => mirrored
                     .add_ellipse(name, center, *major, *minor, 180.0 - angle)
                     .map_err(fail)?,
-                mogambo_sketch::Entity::Spline { through, closed } => {
+                mogambo_sketch::Entity::Spline {
+                    through,
+                    closed,
+                    ends,
+                } => {
                     let through: Vec<&str> = through.iter().map(String::as_str).collect();
-                    mirrored.add_spline(name, &through, *closed).map_err(fail)?
+                    // A direction turned over with the points.
+                    let ends = ends.map(|a| a.map(|a| 180.0 - a));
+                    mirrored
+                        .add_spline_with_ends(name, &through, *closed, ends)
+                        .map_err(fail)?
                 }
             }
         }
@@ -2701,9 +2709,11 @@ fn add_entity(s: &mut Sketch, e: &EntitySpec) -> Result<(), CommandError> {
             id,
             through,
             closed,
+            start,
+            end,
         } => {
             let through: Vec<&str> = through.iter().map(String::as_str).collect();
-            s.add_spline(id, &through, *closed)
+            s.add_spline_with_ends(id, &through, *closed, [*start, *end])
         }
         EntitySpec::Arc {
             id,

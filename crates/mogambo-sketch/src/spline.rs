@@ -59,8 +59,23 @@ fn cyclic(a: &[f64], b: &[f64], c: &[f64], r: &[f64]) -> Vec<f64> {
 /// `None` if there are fewer than two points, or fewer than three for a
 /// closed curve, or if a point lies within `resolution` of the next.
 pub fn spline_through(points: &[[f64; 2]], closed: bool, resolution: f64) -> Option<Vec<Bezier>> {
+    spline_with_ends(points, closed, [None, None], resolution)
+}
+
+/// As [`spline_through`], with the direction an open curve leaves its
+/// first point in, or arrives at its last in, or both, given as unit
+/// vectors. An end given none does not bend. The curve passes a given
+/// end at one length a length walked, as it is walked everywhere by the
+/// straight distance between its points. A closed curve has no ends, and
+/// with any given there is `None`.
+pub fn spline_with_ends(
+    points: &[[f64; 2]],
+    closed: bool,
+    ends: [Option<[f64; 2]>; 2],
+    resolution: f64,
+) -> Option<Vec<Bezier>> {
     let n = points.len();
-    if n < 2 || (closed && n < 3) {
+    if n < 2 || (closed && (n < 3 || ends != [None, None])) {
         return None;
     }
     let pieces = if closed { n } else { n - 1 };
@@ -89,16 +104,31 @@ pub fn spline_through(points: &[[f64; 2]], closed: bool, resolution: f64) -> Opt
             for (i, m) in cyclic(&a, &b, &h, &r).into_iter().enumerate() {
                 second[i][axis] = m;
             }
-        } else if n > 2 {
-            // The ends do not bend; the points between are solved for.
-            let a: Vec<f64> = (1..n - 1).map(|i| h[i - 1]).collect();
-            let b: Vec<f64> = (1..n - 1).map(|i| 2.0 * (h[i - 1] + h[i])).collect();
-            let c: Vec<f64> = (1..n - 1).map(|i| h[i]).collect();
-            let r: Vec<f64> = (1..n - 1)
-                .map(|i| 6.0 * (slope(i) - slope(i - 1)))
-                .collect();
-            for (k, m) in tridiagonal(&a, &b, &c, &r).into_iter().enumerate() {
-                second[k + 1][axis] = m;
+        } else {
+            // A row to each point. Between the ends, the bend may not
+            // jump; an end either does not bend, or leaves or arrives in
+            // the direction given.
+            let last = n - 1;
+            let (mut a, mut b, mut c, mut r) =
+                (vec![0.0; n], vec![1.0; n], vec![0.0; n], vec![0.0; n]);
+            for i in 1..last {
+                a[i] = h[i - 1];
+                b[i] = 2.0 * (h[i - 1] + h[i]);
+                c[i] = h[i];
+                r[i] = 6.0 * (slope(i) - slope(i - 1));
+            }
+            if let Some(leaving) = ends[0] {
+                b[0] = 2.0 * h[0];
+                c[0] = h[0];
+                r[0] = 6.0 * (slope(0) - leaving[axis]);
+            }
+            if let Some(arriving) = ends[1] {
+                a[last] = h[last - 1];
+                b[last] = 2.0 * h[last - 1];
+                r[last] = 6.0 * (arriving[axis] - slope(last - 1));
+            }
+            for (i, m) in tridiagonal(&a, &b, &c, &r).into_iter().enumerate() {
+                second[i][axis] = m;
             }
         }
     }
@@ -211,6 +241,53 @@ mod tests {
                 assert!((bend_out - bend_on).abs() < 1e-12);
             }
         }
+    }
+
+    #[test]
+    fn ends_leave_and_arrive_as_given() {
+        // Two points 12 apart, leaving straight up and arriving heading
+        // straight on. The one piece is then the cubic with those ends
+        // and speeds of one length a length: its shaping points are a
+        // third of 12 along each direction, (0, 4) and (8, 0).
+        let pts = [[0.0, 0.0], [12.0, 0.0]];
+        let ends = [Some([0.0, 1.0]), Some([1.0, 0.0])];
+        let pieces = spline_with_ends(&pts, false, ends, 1e-9).unwrap();
+        assert_eq!(pieces.len(), 1);
+        assert!(near(pieces[0][1], [0.0, 4.0]), "{:?}", pieces[0]);
+        assert!(near(pieces[0][2], [8.0, 0.0]), "{:?}", pieces[0]);
+        // Through more points: each end as given, at that speed, and
+        // nothing jumping between.
+        let pts = [[0.0, 0.0], [3.0, 2.0], [7.0, -1.0], [10.0, 4.0]];
+        let ends = [Some([0.6, 0.8]), None];
+        let pieces = spline_with_ends(&pts, false, ends, 1e-9).unwrap();
+        let first = pieces[0];
+        let h = scalar::sqrt(13.0);
+        for axis in 0..2 {
+            let leaving = 3.0 * (first[1][axis] - first[0][axis]) / h;
+            assert!((leaving - [0.6, 0.8][axis]).abs() < 1e-12);
+            // The far end, given nothing, does not bend.
+            let z = pieces[2];
+            assert!((z[1][axis] - 2.0 * z[2][axis] + z[3][axis]).abs() < 1e-12);
+        }
+        for w in pieces.windows(2) {
+            let (b, c) = (w[0], w[1]);
+            let step = |q: &Bezier| {
+                let (dx, dy) = (q[3][0] - q[0][0], q[3][1] - q[0][1]);
+                scalar::sqrt(dx * dx + dy * dy)
+            };
+            let (hb, hc) = (step(&b), step(&c));
+            for axis in 0..2 {
+                let out = 3.0 * (b[3][axis] - b[2][axis]) / hb;
+                let on = 3.0 * (c[1][axis] - c[0][axis]) / hc;
+                assert!((out - on).abs() < 1e-12);
+                let bend_out = 6.0 * (b[1][axis] - 2.0 * b[2][axis] + b[3][axis]) / (hb * hb);
+                let bend_on = 6.0 * (c[0][axis] - 2.0 * c[1][axis] + c[2][axis]) / (hc * hc);
+                assert!((bend_out - bend_on).abs() < 1e-12);
+            }
+        }
+        // A closed curve has no ends.
+        let ring = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        assert!(spline_with_ends(&ring, true, [Some([1.0, 0.0]), None], 1e-9).is_none());
     }
 
     #[test]

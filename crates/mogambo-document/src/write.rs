@@ -147,10 +147,18 @@ fn sketch_line(out: &mut String, l: &Line) {
             id,
             through,
             closed,
+            start,
+            end,
         } => {
             let _ = write!(out, "spline {id} through {}", through.join(" "));
             if *closed {
                 out.push_str(" closed");
+            }
+            if let Some(start) = start {
+                let _ = write!(out, " start {}", expr(start));
+            }
+            if let Some(end) = end {
+                let _ = write!(out, " end {}", expr(end));
             }
         }
         SketchStmt::Circle {

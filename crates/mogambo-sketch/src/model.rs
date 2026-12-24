@@ -62,6 +62,10 @@ pub enum Entity {
         through: Vec<String>,
         /// True if it runs on from its last point to its first.
         closed: bool,
+        /// The direction an open one leaves its first point in and the
+        /// one it arrives at its last in, each an angle from the X axis,
+        /// anticlockwise, in degrees. An end given none does not bend.
+        ends: [Option<f64>; 2],
     },
 }
 
@@ -482,7 +486,28 @@ impl Sketch {
         through: &[&str],
         closed: bool,
     ) -> Result<(), SketchError> {
+        self.add_spline_with_ends(id, through, closed, [None, None])
+    }
+
+    /// As [`Sketch::add_spline`], with the direction an open spline
+    /// leaves its first point in, or arrives at its last in, or both:
+    /// angles from the X axis, anticlockwise, in degrees.
+    pub fn add_spline_with_ends(
+        &mut self,
+        id: &str,
+        through: &[&str],
+        closed: bool,
+        ends: [Option<f64>; 2],
+    ) -> Result<(), SketchError> {
         self.fresh(id)?;
+        if closed && ends != [None, None] {
+            return Err(SketchError::InvalidValue(
+                "a closed spline has no ends to give a direction".into(),
+            ));
+        }
+        for angle in ends.into_iter().flatten() {
+            self.finite("angle", angle)?;
+        }
         for p in through {
             self.expect(p, Kind::Point)?;
         }
@@ -505,6 +530,7 @@ impl Sketch {
             Entity::Spline {
                 through: through.iter().map(|p| (*p).to_owned()).collect(),
                 closed,
+                ends,
             },
         );
         Ok(())
@@ -639,14 +665,26 @@ impl Sketch {
     /// points to the next. `None` if `id` is no spline, or if two of its
     /// points in a row have come to lie on one another.
     pub fn spline(&self, id: &str) -> Option<Vec<crate::Bezier>> {
-        let Entity::Spline { through, closed } = self.entities.get(id)? else {
+        let Entity::Spline {
+            through,
+            closed,
+            ends,
+        } = self.entities.get(id)?
+        else {
             return None;
         };
+        let ends = ends.map(|angle| {
+            angle.map(|degrees| {
+                let (sin, cos) =
+                    mogambo_math::scalar::sin_cos(mogambo_math::scalar::deg_to_rad(degrees));
+                [cos, sin]
+            })
+        });
         let points: Vec<[f64; 2]> = through
             .iter()
             .map(|p| self.point(p))
             .collect::<Option<_>>()?;
-        crate::spline_through(&points, *closed, self.tolerance.resolution())
+        crate::spline_with_ends(&points, *closed, ends, self.tolerance.resolution())
     }
 
     /// The tolerance the sketch is solved to.

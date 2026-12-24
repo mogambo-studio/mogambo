@@ -201,6 +201,10 @@ pub enum SketchStmt {
         through: Vec<String>,
         /// True if it runs on from its last point to its first.
         closed: bool,
+        /// The direction it leaves its first point in.
+        start: Option<Expr>,
+        /// The direction it arrives at its last point in.
+        end: Option<Expr>,
     },
     /// `circle id centre c radius r` (or `diameter d`)
     Circle {
@@ -877,19 +881,38 @@ impl Parser {
                 let id = self.ident("the spline's name")?;
                 self.keyword("through")?;
                 let mut through = vec![self.ident("a point")?];
-                let mut closed = false;
+                let (mut closed, mut start, mut end) = (false, None, None);
+                // Points, then what is said of the whole curve.
+                let mut said = false;
                 while let Tok::Ident(s) = self.peek().clone() {
-                    self.next();
-                    if s == "closed" {
-                        closed = true;
-                        break;
+                    match s.as_str() {
+                        "closed" => {
+                            self.next();
+                            closed = true;
+                        }
+                        "start" => {
+                            self.next();
+                            start = Some(self.expr()?);
+                        }
+                        "end" => {
+                            self.next();
+                            end = Some(self.expr()?);
+                        }
+                        _ if said => break,
+                        _ => {
+                            self.next();
+                            through.push(s);
+                            continue;
+                        }
                     }
-                    through.push(s);
+                    said = true;
                 }
                 Ok(SketchStmt::Spline {
                     id,
                     through,
                     closed,
+                    start,
+                    end,
                 })
             }
             "arc" => {

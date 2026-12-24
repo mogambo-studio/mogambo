@@ -723,6 +723,12 @@ pub enum EntitySpec {
         through: Vec<String>,
         /// True if it runs on from its last point to its first.
         closed: bool,
+        /// The direction an open one leaves its first point in, as an
+        /// angle from the sketch's X axis, anticlockwise, in degrees.
+        /// Without one that end does not bend.
+        start: Option<f64>,
+        /// The direction it arrives at its last point in, likewise.
+        end: Option<f64>,
     },
     /// An arc running anticlockwise from `from` to `to` about `center`.
     Arc {

@@ -795,10 +795,14 @@ impl Builder {
                     id,
                     through,
                     closed,
+                    start,
+                    end,
                 } => entities.push(EntitySpec::Spline {
                     id: id.clone(),
                     through: through.clone(),
                     closed: *closed,
+                    start: start.as_ref().map(|a| self.angle(a, p)).transpose()?,
+                    end: end.as_ref().map(|a| self.angle(a, p)).transpose()?,
                 }),
                 SketchStmt::Arc {
                     id,

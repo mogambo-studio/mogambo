@@ -221,9 +221,16 @@ fn mirrored(sketch: &Sketch) -> Result<Sketch, String> {
             } => out
                 .add_ellipse(name, center, *major, *minor, 180.0 - angle)
                 .map_err(fail)?,
-            mogambo_sketch::Entity::Spline { through, closed } => {
+            mogambo_sketch::Entity::Spline {
+                through,
+                closed,
+                ends,
+            } => {
                 let through: Vec<&str> = through.iter().map(String::as_str).collect();
-                out.add_spline(name, &through, *closed).map_err(fail)?
+                // A direction turned over with the points.
+                let ends = ends.map(|a| a.map(|a| 180.0 - a));
+                out.add_spline_with_ends(name, &through, *closed, ends)
+                    .map_err(fail)?
             }
         }
     }

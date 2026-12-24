@@ -42,7 +42,9 @@ adds geometry and constraints, then solves. Entities:
 - `{"kind": "spline", "id": "s1", "through": ["p1", "p2", "p3"], "closed": false}`:
   the smooth curve through those points in order, a cubic from each to the
   next with no jump in direction or bend. Open (two points or more) it
-  stops bending at its ends and joins an outline as a line does; `closed`
+  stops bending at its ends and joins an outline as a line does, unless
+  `"start": 90` or `"end": -45` gives the direction it is travelling in
+  there, in degrees anticlockwise from the sketch's X axis; `closed`
   (three or more) it runs on through its first point and is an outline by
   itself. It follows its points, and no constraint refers to it yet. So
   far extruded or lofted, as one outline without holes, or revolved. A sketch's

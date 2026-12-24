@@ -3262,3 +3262,58 @@ fn splines_and_ellipses_revolve() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn a_spline_s_ends_are_given_directions() {
+    // Two points 12 apart, the curve leaving the first straight up and
+    // arriving at the second heading down at 45 degrees. With both ends
+    // given it is one cubic, whose shaping points are a third of 12 along
+    // each direction: (0, 4) and (12 - 12p, 12q), p = q = sqrt(2)/6. From
+    // those, with the 12 taken out,
+    //   y = t + (3q - 2) t^2 + (1 - 3q) t^3
+    //   dx/dt = 6(1 - p) t + (9p - 6) t^2
+    // and the area between the curve and the line joining its ends is
+    // 144 times the integral of their product, term by term. (With
+    // p = 0, q = 1/3 the same working gives 1/5, and with p = 1/3, q = 0
+    // it gives 1/12, as those two curves give worked on their own.)
+    let (p, q) = (2.0_f64.sqrt() / 6.0, 2.0_f64.sqrt() / 6.0);
+    let (a, b) = (6.0 * (1.0 - p), 9.0 * p - 6.0);
+    let (c2, c3) = (3.0 * q - 2.0, 1.0 - 3.0 * q);
+    let outline = 144.0 * (a / 3.0 + b / 4.0 + c2 * (a / 4.0 + b / 5.0) + c3 * (a / 5.0 + b / 6.0));
+    // Its length, summed from the same two polynomials.
+    let length = 12.0
+        * simpson(|t| {
+            let dx = a * t + b * t * t;
+            let dy = 1.0 + 2.0 * c2 * t + 3.0 * c3 * t * t;
+            (dx * dx + dy * dy).sqrt()
+        });
+    // Above the plane and below it: below, the sketch is turned over and
+    // the directions with it.
+    for distance in ["3", "-3"] {
+        let text = format!(
+            "{HEAD}sketch s on xy {{\n  point a at (0, 0)\n  point b at (12, 0)\n  spline arch through a b start 90 deg end -45 deg\n  line ba from b to a\n}}\n\nextrude lump {{\n  sketch = s\n  distance = {distance}\n}}\n\nexpect volume(lump) = {} within 0.0000001 %\nexpect area(lump) = {} within 0.000000001 %\nexpect faces(lump) = 4\n",
+            3.0 * outline,
+            2.0 * outline + 3.0 * (12.0 + length)
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{distance}: {:?}", r.error);
+        assert!(r.is_ok(), "{distance}: {:?}", r.expectations);
+        assert_eq!(
+            mogambo_document::format(&text)
+                .unwrap()
+                .replace("kernel 1\n\n", "kernel 1\n"),
+            text
+        );
+    }
+    // A closed spline has no ends.
+    let e = build(&format!(
+        "{HEAD}sketch s on xy {{\n  point a at (0, 0)\n  point b at (20, 0)\n  point c at (10, 20)\n  spline r through a b c closed start 90 deg\n}}\n\nextrude f {{\n  sketch = s\n  distance = 5\n}}\n"
+    ))
+    .error
+    .expect("built");
+    assert!(
+        e.message.contains("no ends to give a direction"),
+        "{}",
+        e.message
+    );
+}

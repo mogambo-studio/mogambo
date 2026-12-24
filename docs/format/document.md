@@ -173,6 +173,7 @@ ellipse <name> centre <point> radii (<length>, <length>)
 ellipse <name> centre <point> radii (<length>, <length>) angle <angle>
 spline <name> through <point> <point> ...             # two points or more
 spline <name> through <point> <point> ... closed      # three or more
+spline <name> through <point> ... start <angle> end <angle>
 ```
 
 An ellipse's radii are its larger and then its smaller, and its angle
@@ -190,7 +191,11 @@ it joins the outline like a line or an arc; a closed one runs on from its
 last point through its first, and is an outline by itself. Its points are
 ordinary points, so they are constrained, dimensioned and moved like any
 others and the curve follows; no constraint refers to the spline itself
-yet, and a point named `closed` cannot be one of its points. Only its end
+yet, and a point named `closed`, `start` or `end` cannot be one of its
+points. An open spline may be given the direction it leaves its first
+point in with `start`, the one it arrives at its last in with `end`, or
+both: angles from the sketch's X axis, anticlockwise, the way the curve
+is travelling there. An end given none does not bend. Only its end
 points may end another curve. A sketch with a spline in one outline, with
 no hole in it, is extruded, joined or cut, the spline's wall one exact
 face, and lofted from or to, to any curve. Any outline with a spline in

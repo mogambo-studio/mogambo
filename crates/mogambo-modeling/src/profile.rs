@@ -582,7 +582,9 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
                     ccw: true,
                 }],
             }),
-            Entity::Spline { through, closed } => {
+            Entity::Spline {
+                through, closed, ..
+            } => {
                 let pieces = sketch
                     .spline(id)
                     .ok_or_else(|| ProfileError::Spline(id.to_owned()))?;
@@ -638,7 +640,10 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
     }
     // A spline's points between its ends are no place for a curve to end.
     for (id, e) in sketch.entities() {
-        if let Entity::Spline { through, closed } = e {
+        if let Entity::Spline {
+            through, closed, ..
+        } = e
+        {
             let inner = if *closed {
                 &through[..]
             } else {

@@ -631,6 +631,8 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
             id: f.req("id", string)?,
             through: f.req("through", strings)?,
             closed: f.opt("closed", truth)?.unwrap_or(false),
+            start: f.opt("start", number)?,
+            end: f.opt("end", number)?,
         },
         "arc" => EntitySpec::Arc {
             id: f.req("id", string)?,

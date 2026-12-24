@@ -204,6 +204,11 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+push <name> {
+  face = <face>                                # a flat face, moved out of
+  distance = <length>                          # its body, or in if negative;
+}                                              # where it now is: end(<name>)
+
 split <name> {
   body = <body>                                # cut in two at a plane
   at = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
@@ -335,6 +340,11 @@ balls at their corners. A hole or boss may be several such pieces about
 one axis, as a countersunk hole is. Inside corners between flat faces, or
 between a flat face and a round one, must be square steps; others are
 refused with the reason.
+
+A push moves a face of the body as it stands, whatever features made it:
+the faces that stand square to it carry on, or are cut back. So far for a
+flat face whose neighbours stand square to it; a round wall can be cut back
+but not yet carried on, and others are refused with the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

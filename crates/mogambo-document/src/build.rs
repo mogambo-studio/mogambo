@@ -1025,6 +1025,7 @@ impl Builder {
             "move" => &["body", "along", "distance", "around", "angle"],
             "copy" => &["body"],
             "split" => &["body", "at"],
+            "push" => &["face", "distance"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -1063,6 +1064,23 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "push" {
+            let (face, fp) = args
+                .get("face")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`push` needs `face = ...`"))?;
+            let (d, dp) = args
+                .get("distance")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`push` needs `distance = ...`"))?;
+            let command = Command::FacePush {
+                id: f.id.clone(),
+                face: self.face_ref(face, fp)?,
+                distance: self.length(d, dp)?,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "split" {
             let (body, _) =
                 word("body")?.ok_or_else(|| invalid(pos, "`split` needs `body = ...`"))?;

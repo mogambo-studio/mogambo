@@ -152,6 +152,12 @@ repeats a feature at the points of a sketch: the original stands at the
 point `from`, and a copy goes to each other point no curve uses. The
 copies follow the sketch when it changes.
 
+`{"op": "face.push", "id": "taller", "face": "block:cap.end", "distance": 5}`
+moves a flat face out of its body by a distance, or in if it is negative,
+whatever features made the body. The faces that stand square to it carry
+on or are cut back; others are refused with the reason. The face where it
+now is, is `taller:cap.end`.
+
 `{"op": "body.shell", "id": "h", "body": "block", "thickness": 2, "open": ["block:cap.end"]}`
 hollows a body as it stands, whatever features made it, leaving walls
 `thickness` thick behind every face but those named in `open`, which are

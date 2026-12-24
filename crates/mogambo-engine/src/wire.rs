@@ -363,6 +363,11 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "face.push" => Self::FacePush {
+                id: f.req("id", string)?,
+                face: f.req("face", string)?,
+                distance: f.req("distance", number)?,
+            },
             "body.shell" => Self::BodyShell {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

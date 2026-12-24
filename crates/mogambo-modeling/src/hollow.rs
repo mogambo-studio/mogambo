@@ -184,6 +184,10 @@ struct Work<'a> {
     body: &'a Body,
     thickness: f64,
     proud: f64,
+    /// Set when a face is being pushed out (true) or in (false) rather
+    /// than a body hollowed: the outline then keeps to the face's own
+    /// edges, but for a little room where a cut would lie along a face.
+    push: Option<bool>,
 }
 
 impl Work<'_> {
@@ -234,6 +238,30 @@ impl Work<'_> {
         let m = self.outward(neighbour, d.point);
         let into_other = m.cross(-along);
         let cos = into.dot(into_other);
+        if let Some(outwards) = self.push {
+            if cos.abs() > 1e-9 {
+                return Err(HollowError::Unsupported(format!(
+                    "{} does not stand square to {}",
+                    self.name(neighbour),
+                    self.name(f)
+                )));
+            }
+            // What is added carries a wall on exactly, and dips a little
+            // into a step that rises from the face; what is cut away
+            // stands a little clear of the walls that fall from it.
+            let convex = into_other.dot(n) < 0.0;
+            // A round wall cannot yet be carried on: that would join two
+            // pieces of one cylinder end to end.
+            if outwards && convex && !matches!(self.body.curve(edge.curve()), Curve::Line(_)) {
+                return Err(HollowError::Unsupported(format!(
+                    "{} has a round wall, {}, which is not carried on outwards yet",
+                    self.name(f),
+                    self.name(neighbour)
+                )));
+            }
+            let grow = if outwards != convex { self.proud } else { 0.0 };
+            return Ok((d.point, into, grow));
+        }
         let grow = if cos < -1.0 + 1e-9 {
             // The faces run on smoothly, as a round does into the flats
             // beside it. The slab goes on a little way under the
@@ -297,6 +325,7 @@ pub fn hollow(
         body,
         thickness,
         proud: 1000.0 * tol.resolution(),
+        push: None,
     };
     let mut inside = body.clone();
     // Cylinders already given their tube, by a point on the axis, its
@@ -395,6 +424,23 @@ pub fn hollow(
 /// The slab behind flat face `f`: its outline, grown past its edges as
 /// [`Work::past`] says, swept back by the wall's thickness.
 fn flat_slab(work: &Work<'_>, id: &str, feature: &str, f: FaceId) -> Result<Body, HollowError> {
+    let name = work.name(f);
+    let (sketch, frame) = flat_outline(work, f, work.proud)?;
+    let mut slab = extrude(id, id, &sketch, frame, -(work.thickness + work.proud))
+        .map_err(|e| HollowError::Tool(format!("behind {name}: {e}")))?;
+    // The slab's far side becomes the wall's inside: it is named as this
+    // shell's face of the face it lies behind.
+    if let Some(far) = slab.face_named(&format!("{id}:cap.end")) {
+        slab.rename_face(far, &format!("{feature}[1]{{{name}}}"))
+            .map_err(|e| HollowError::Tool(e.to_string()))?;
+    }
+    Ok(slab)
+}
+
+/// The outline of flat face `f` as a sketch on its plane, lifted `lift`
+/// out of the body and looking in, each edge moved out of the face by what
+/// [`Work::past`] says.
+fn flat_outline(work: &Work<'_>, f: FaceId, lift: f64) -> Result<(Sketch, Frame3), HollowError> {
     let body = work.body;
     let tol = *body.tolerance();
     let face = body.face(f);
@@ -411,7 +457,7 @@ fn flat_slab(work: &Work<'_>, id: &str, feature: &str, f: FaceId) -> Result<Body
     // runs along the first edge, or any way across the face if that edge
     // is a whole circle.
     let (_, into, _) = work.past(first_coedge, f)?;
-    let frame = Frame3::new(first + n * work.proud, n, into.cross(n))
+    let frame = Frame3::new(first + n * lift, n, into.cross(n))
         .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
     let flat = |p: Point3| {
         let [x, y, _] = frame.to_local(p);
@@ -554,15 +600,56 @@ fn flat_slab(work: &Work<'_>, id: &str, feature: &str, f: FaceId) -> Result<Body
             }
         }
     }
-    let mut slab = extrude(id, id, &sketch, frame, -(work.thickness + work.proud))
-        .map_err(|e| HollowError::Tool(format!("behind {name}: {e}")))?;
-    // The slab's far side becomes the wall's inside: it is named as this
-    // shell's face of the face it lies behind.
-    if let Some(far) = slab.face_named(&format!("{id}:cap.end")) {
-        slab.rename_face(far, &format!("{feature}[1]{{{name}}}"))
-            .map_err(|e| HollowError::Tool(e.to_string()))?;
+    Ok((sketch, frame))
+}
+
+/// Moves flat face `face` of `body` out by `distance`, or in if it is
+/// negative: what its outline sweeps is joined to the body or cut from it,
+/// so the faces that stand square to it carry on or are cut back. The
+/// swept solid is named after `feature`; its far end, `feature:cap.end`, is
+/// the face where it now is.
+pub fn push_face(
+    feature: &str,
+    body: &Body,
+    face: FaceId,
+    distance: f64,
+) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    if !distance.is_finite() || distance.abs() <= tol.resolution() {
+        return Err(HollowError::BadThickness(distance));
     }
-    Ok(slab)
+    let outwards = distance > 0.0;
+    let work = Work {
+        body,
+        thickness: distance.abs(),
+        proud: 1000.0 * tol.resolution(),
+        push: Some(outwards),
+    };
+    if !matches!(body.surface(body.face(face).surface()), Surface::Plane(_)) {
+        return Err(HollowError::Unsupported(format!(
+            "{} is not flat",
+            work.name(face)
+        )));
+    }
+    // What is added starts at the face, so that its sides run on from the
+    // body's without overlapping them; what is cut starts a little outside.
+    let lift = if outwards { 0.0 } else { work.proud };
+    let (sketch, frame) = flat_outline(&work, face, lift)?;
+    let sweep = if outwards {
+        distance
+    } else {
+        distance - work.proud
+    };
+    let tool = extrude(feature, feature, &sketch, frame, sweep)
+        .map_err(|e| HollowError::Tool(e.to_string()))?;
+    let op = if outwards {
+        BooleanOp::Union
+    } else {
+        BooleanOp::Subtract
+    };
+    boolean(body, &tool, op)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
 }
 
 /// The slab behind the whole cylinder that face `f` is part of: a tube as

@@ -288,6 +288,19 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Moves a flat face out of its body by a distance, or in if it is
+    /// negative, whatever features made the body: the faces that stand
+    /// square to it carry on or are cut back.
+    FacePush {
+        /// Identifier for the new feature. The face where it now is, is
+        /// `<id>:cap.end`.
+        id: String,
+        /// The face moved, by name.
+        face: String,
+        /// How far out; negative for in.
+        distance: f64,
+    },
+
     /// Hollows a body as it stands, whatever features made it, leaving
     /// walls `thickness` thick behind every face but those opened.
     BodyShell {

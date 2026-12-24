@@ -509,6 +509,45 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::FacePush { id, face, distance } => {
+                self.fresh_id(id)?;
+                let holder = self
+                    .state
+                    .bodies
+                    .iter()
+                    .find(|(_, b)| {
+                        b.names().lookup(face).is_some_and(|r| {
+                            b.face_ids()
+                                .any(|f| b.names().matches(b.face(f).name(), r).is_some())
+                        })
+                    })
+                    .map(|(name, _)| name.clone())
+                    .ok_or_else(|| {
+                        CommandError::new(
+                            ErrorCode::UnknownEntity,
+                            format!("no face is called {face}"),
+                        )
+                    })?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Push {
+                        face: face.clone(),
+                        distance: finite(*distance, "distance")?,
+                    },
+                    operation: Operation::Join,
+                    body: Some(holder.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[&holder];
+                Ok(Outcome::BodyCreated {
+                    body: holder,
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::BodyShell {
                 id,
                 body,
@@ -1658,6 +1697,7 @@ impl Engine {
             | Shape::Copy { .. }
             | Shape::Split { .. }
             | Shape::Hollow { .. }
+            | Shape::Push { .. }
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
@@ -1681,6 +1721,59 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Push { face, distance } = shape {
+            let target = body.as_deref().expect("a push acts on a body");
+            let current = self.body(target)?;
+            let names = current.names();
+            let found: Vec<_> = names
+                .lookup(face)
+                .map(|r| {
+                    current
+                        .face_ids()
+                        .filter(|&f| names.matches(current.face(f).name(), r).is_some())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let [one] = found[..] else {
+                return Err(CommandError::new(
+                    if found.is_empty() {
+                        ErrorCode::UnknownEntity
+                    } else {
+                        ErrorCode::Unsupported
+                    },
+                    format!(
+                        "feature \"{id}\": {} of body \"{target}\" answer to {face}; one face is pushed at a time",
+                        if found.is_empty() {
+                            "no faces"
+                        } else {
+                            "several faces"
+                        }
+                    ),
+                ));
+            };
+            let pushed = mogambo_modeling::push_face(id, current, one, *distance).map_err(|e| {
+                let code = match e {
+                    mogambo_modeling::HollowError::Unsupported(_) => ErrorCode::Unsupported,
+                    mogambo_modeling::HollowError::BadThickness(_) => ErrorCode::InvalidValue,
+                    _ => ErrorCode::FeatureFailed,
+                };
+                let why = match e {
+                    mogambo_modeling::HollowError::BadThickness(d) => {
+                        format!("a face cannot be pushed by {d}")
+                    }
+                    mogambo_modeling::HollowError::Unsupported(what) => format!(
+                        "{what}: a flat face is pushed so far when the faces round it stand square to it"
+                    ),
+                    mogambo_modeling::HollowError::TooThick => {
+                        String::from("nothing of the body would be left")
+                    }
+                    other => other.to_string(),
+                };
+                CommandError::new(code, format!("feature \"{id}\": {why}"))
+            })?;
+            self.state.bodies.insert(target.to_owned(), pushed);
             return Ok(());
         }
         if let Shape::Hollow { thickness, open } = shape {

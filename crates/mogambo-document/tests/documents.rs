@@ -1998,3 +1998,86 @@ pattern pegs {{
         .unwrap();
     assert!(e.message.contains("not at an end"), "{}", e.message);
 }
+
+#[test]
+fn faces_pushed_out_and_in() {
+    // A 40 by 30 by 20 box, with a 10 square boss 5 high on its top.
+    let pi = std::f64::consts::PI;
+    let boxed = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude box {\n  sketch = base\n  distance = 20\n}\n\n";
+    let boss = "sketch pad on plane(origin: (0, 0, 20), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point a at (15, 10)\n  point b at (25, 10)\n  point c at (25, 20)\n  point d at (15, 20)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude boss {\n  sketch = pad\n  distance = 5\n  operation = join\n  body = box\n}\n\n";
+    let push = |face: &str, distance: f64| {
+        format!("push moved {{\n  face = {face}\n  distance = {distance}\n}}\n\n")
+    };
+    // By hand, each as the body's volume and the face's area times how far:
+    for (what, features, volume, faces) in [
+        // the box's top out by 5 and in by 5: a box 25 and 15 high;
+        (
+            "top out",
+            format!("{boxed}{}", push("end(box)", 5.0)),
+            40.0 * 30.0 * 25.0,
+            6.0,
+        ),
+        (
+            "top in",
+            format!("{boxed}{}", push("end(box)", -5.0)),
+            40.0 * 30.0 * 15.0,
+            6.0,
+        ),
+        // a side out by 3: a box 43 long;
+        (
+            "side out",
+            format!("{boxed}{}", push("side(box, bc)", 3.0)),
+            43.0 * 30.0 * 20.0,
+            6.0,
+        ),
+        // the boss's top out by 3: a boss 8 high;
+        (
+            "boss out",
+            format!("{boxed}{boss}{}", push("end(boss)", 3.0)),
+            24000.0 + 800.0,
+            11.0,
+        ),
+        // the box's top, which has the boss standing in it, out by 2 and
+        // in by 2: the top's 1100 times 2 more or less, the boss's foot
+        // staying where it was.
+        (
+            "round boss out",
+            format!("{boxed}{boss}{}", push("end(box)", 2.0)),
+            24500.0 + 2200.0,
+            11.0,
+        ),
+        (
+            "round boss in",
+            format!("{boxed}{boss}{}", push("end(box)", -2.0)),
+            24500.0 - 2200.0,
+            11.0,
+        ),
+    ] {
+        let text =
+            format!("{HEAD}{features}expect volume(box) = {volume}\nexpect faces(box) = {faces}\n");
+        let r = build(&text);
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    // A rod's end in by 4, and the face where it now is can be written;
+    // out, its round wall is not carried on yet, and it says so.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n{}sketch mark on end(moved) {{\n  point o at (0, 0)\n  circle c centre o radius 3\n}}\n\nexpect volume(rod) = {}\n",
+        push("end(rod)", -4.0),
+        pi * 100.0 * 8.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "rod: {:?}", r.error);
+    assert!(r.is_ok(), "rod: {:?}", r.expectations);
+    let e = build(&text.replace("distance = -4", "distance = 4"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("round wall"), "{}", e.message);
+    // A face whose neighbours lean is refused, with the reason.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (20, 30)\n  line ab from a to b\n  line bc from b to c\n  line ca from c to a\n}}\n\nextrude wedge {{\n  sketch = base\n  distance = 10\n}}\n\n{}",
+        push("side(wedge, ab)", 2.0)
+    );
+    let e = build(&text).error.unwrap();
+    assert!(e.message.contains("square"), "{}", e.message);
+}

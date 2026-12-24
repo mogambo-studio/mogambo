@@ -495,6 +495,13 @@ area must match to a part in a billion and face counts exactly. Every
 expectation is checked on every build, and the build reports each one with
 the value measured.
 
+A measure says how far out it may itself be. On a body of flat and round
+faces that is nothing. On a freeform face the sums are refined until they
+settle, within an allowance of work; where one does not, what it last
+changed by is counted as `uncertain`, reported with the expectation, and
+counts against it: an expectation is met only if the difference and what
+the measure may be out by are together within the tolerance.
+
 ## Canonical form
 
 `mogambo fmt` writes the one canonical layout:

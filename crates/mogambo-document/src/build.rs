@@ -49,6 +49,10 @@ pub struct ExpectationResult {
     pub actual: Option<f64>,
     /// The largest difference allowed.
     pub allowed: f64,
+    /// How far out the measure itself may be, which counts against the
+    /// expectation: nothing unless a sum over a freeform face did not
+    /// settle.
+    pub uncertain: f64,
     /// True if met.
     pub met: bool,
 }
@@ -110,6 +114,9 @@ impl BuildReport {
                         p.push(("expected", Value::from(x.expected)));
                         p.push(("actual", x.actual.map_or(Value::Null, Value::from)));
                         p.push(("allowed", Value::from(x.allowed)));
+                        if x.uncertain > 0.0 {
+                            p.push(("uncertain", Value::from(x.uncertain)));
+                        }
                         p.push(("met", Value::from(x.met)));
                         Value::object(p)
                     })
@@ -1958,6 +1965,7 @@ impl Builder {
         } else {
             allowed
         };
+        let mut uncertain = 0.0;
         let actual = match e.measure.as_str() {
             "interference" => match self.engine.execute(&Command::MeasureInterference {
                 a: e.body.clone(),
@@ -1975,13 +1983,27 @@ impl Builder {
             _ => match self.engine.execute(&Command::MeasureMass {
                 body: e.body.clone(),
             }) {
-                Ok(Outcome::Mass { volume, area, .. }) => {
-                    Some(if e.measure == "volume" { volume } else { area })
+                Ok(Outcome::Mass {
+                    volume,
+                    area,
+                    volume_error,
+                    area_error,
+                    ..
+                }) => {
+                    if e.measure == "volume" {
+                        uncertain = volume_error;
+                        Some(volume)
+                    } else {
+                        uncertain = area_error;
+                        Some(area)
+                    }
                 }
                 _ => None,
             },
         };
-        let met = actual.is_some_and(|a| (a - expected).abs() <= allowed);
+        // A measure that may itself be out by more than is allowed proves
+        // nothing: what it may be out by counts against the expectation.
+        let met = actual.is_some_and(|a| (a - expected).abs() + uncertain <= allowed);
         Ok(ExpectationResult {
             pos,
             id: e.id.clone(),
@@ -1990,6 +2012,7 @@ impl Builder {
             expected,
             actual,
             allowed,
+            uncertain,
             met,
         })
     }

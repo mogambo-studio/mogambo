@@ -794,11 +794,15 @@ impl Outcome {
             Self::Mass {
                 volume,
                 area,
+                volume_error,
+                area_error,
                 centroid,
                 inertia,
             } => obj(vec![
                 ("volume", (*volume).into()),
                 ("area", (*area).into()),
+                ("volume_error", (*volume_error).into()),
+                ("area_error", (*area_error).into()),
                 ("centroid", (*centroid).into()),
                 (
                     "inertia",

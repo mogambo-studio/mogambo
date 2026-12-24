@@ -926,6 +926,11 @@ pub enum Outcome {
         volume: f64,
         /// Surface area, in square document units.
         area: f64,
+        /// How far out the volume may be for sums over freeform faces
+        /// that did not settle: nothing if all did.
+        volume_error: f64,
+        /// The same for the area.
+        area_error: f64,
         /// Centre of volume, as `[x, y, z]`.
         centroid: [f64; 3],
         /// Inertia tensor about the centroid along the world axes, for unit

@@ -231,7 +231,12 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
 
 ## Measuring and exporting
 
-- `{"op": "measure.mass", "body": "b"}`: volume, area, centroid, inertia.
+- `{"op": "measure.mass", "body": "b"}`: volume, area, centroid, inertia,
+  and `volume_error` and `area_error`: how far out the volume and the area
+  may be. They are 0 on a body of flat and round faces, which is measured
+  to rounding, and on a freeform one whose sums all settled; where a sum
+  over a freeform face did not settle within the work allowed it, they are
+  the last changes seen on refining it, added up.
 - `{"op": "export.stl", "bodies": ["b"], "file": "b.stl", "chord": 0.01}`
   (`chord` optional): a closed binary STL in millimetres.
 - `{"op": "export.3mf", "bodies": ["b"], "file": "b.3mf", "chord": 0.01}`:

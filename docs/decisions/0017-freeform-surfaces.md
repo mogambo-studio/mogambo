@@ -264,32 +264,39 @@ a part in five million. A hand figure caught it.
 Both sums on a freeform face are now settled by halving. A stretch is
 summed by one eight-point rule and again by one on each half, and is
 halved on until the two differ, in every moment, by less than 1e-13 of
-that moment's natural size over the stretch: the area swept, times the
-reach from the reference point to the power the moment has. The natural
-size and not the moment's own, because a moment that is nothing by
-symmetry would otherwise be held to its own rounding and never settle;
-and along an edge the area is taken across the whole of the face's second
-parameter, because an edge that runs along it adds nothing and is held
-the same way. The change on halving an eight-point rule overstates what
-error is left in the halves many times over, so the bound is a generous
-one. The bound is relative, a thousand times the rounding of the numbers
-themselves, and far inside the resolution for any part that fits the
-modelling space.
+that moment's natural size on the face: the face's area, times its reach
+from the reference point to the power the moment has. The change on
+halving an eight-point rule overstates what error is left in the halves
+many times over, so the bound is a generous one. It is a thousand times
+the rounding of the numbers themselves, and far inside the resolution for
+any part that fits the modelling space. Elliptical walls now agree with
+their hand figures to a part in a million million, and a leaning cone's
+volume to the last digit.
 
-The work is bounded as well as the error. Where what is summed has a
-kink, as the size of a surface's normal has where the normal all but
-vanishes, each halving closes in on the kink at the cost of four rules,
-and the piece left about it shrinks by half each time. A stretch across
-a face may spend 96 rules, which closes in two dozen times, and a
-stretch along an edge 24; a stretch still unsettled when they are spent
-is summed as finely as they reached, and nothing says so yet. The two
-multiply, since each point along an edge holds a sum across the face,
-which is why they are small. A duct lofted along a guide has such a
-place in every span, in its area only, and is measured in a few seconds
-where a deeper search took minutes; how close its area then is, is not
-known, there being no hand figure for it. Elliptical walls now agree with their hand
-figures to a part in a million million, and a leaning cone's volume to
-the last digit.
+The size is the face's, and not the stretch's or the sum's own, for a
+reason found the hard way. A moment that is nothing by symmetry sums to
+its own rounding. So does every stretch along the edge that the sums
+across the face start from, where nothing has yet been swept. Held to
+their own size these never settle: a duct lofted along a guide was
+measured for ten minutes that way, and what looked like a kink in every
+span of it was that edge, summing to a part in a million million million
+and being halved to settle that. Against the face's size they settle at
+once.
+
+The work is bounded as well as the error, and what is not settled is
+said. A stretch across a face may spend 96 rules and one along an edge
+24; a kink takes four to a halving, a jump the same, and a stretch rough
+all along would take twice as many at each, without end. A stretch not
+settled when its rules are spent is summed as finely as they reached, and
+the last change seen on halving it is added to what the measure may be
+out by: `volume_error` and `area_error` beside the volume and the area. A
+sum across the face that did not settle puts every point along the edge
+in doubt by as much, and the worst of them over the whole edge is added
+too. On plain functions with known sums, a root and a jump given too
+little work, what is said covers what they are out by. An expectation in
+a document counts it against itself: it is met only if the difference and
+what the measure may be out by are together within its tolerance. No part
+in the tests or the golden reports has anything unsettled.
 
 What this does not reach is an edge that is itself not exact. Where two
 surfaces meet in a curve with no closed form, the edge is traced, to

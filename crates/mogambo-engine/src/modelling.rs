@@ -791,6 +791,8 @@ impl Engine {
                 Ok(Outcome::Mass {
                     volume: m.volume,
                     area: m.area,
+                    volume_error: m.volume_error,
+                    area_error: m.area_error,
                     centroid: m.centroid.to_array(),
                     inertia: m.inertia,
                 })

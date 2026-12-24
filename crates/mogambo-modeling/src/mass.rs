@@ -22,8 +22,10 @@
 
 use core::fmt;
 
+use core::cell::Cell;
 use mogambo_geometry::Surface;
 use mogambo_math::{Point3, Vec3, scalar};
+
 use mogambo_topology::{Body, BodyKind, CoedgeId, FaceId, Sense};
 
 /// The volume, area and moments of a solid of unit density.
@@ -39,6 +41,12 @@ pub struct MassProperties {
     /// density: `inertia[i][j]`, symmetric, with products of inertia
     /// carrying the conventional minus sign.
     pub inertia: [[f64; 3]; 3],
+    /// How far out the volume may be for sums over freeform faces that
+    /// did not settle: nothing if all did, as on any body of flat and
+    /// round faces alone.
+    pub volume_error: f64,
+    /// The same for the area.
+    pub area_error: f64,
 }
 
 /// Why mass properties could not be computed.
@@ -78,8 +86,13 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
         .next()
         .map_or(Point3::ORIGIN, |v| body.vertex(v).point());
     let mut total = Moments::default();
+    let mut unsettled = [0.0; 11];
     for face in body.face_ids() {
-        total.add(&face_moments(body, face, origin)?);
+        let (moments, left) = face_moments(body, face, origin)?;
+        total.add(&moments);
+        for (sum, e) in unsettled.iter_mut().zip(left) {
+            *sum += e;
+        }
     }
     let [volume, area, mx, my, mz, xx, yy, zz, xy, yz, zx] = total.0;
     let c = if volume == 0.0 {
@@ -107,6 +120,8 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
             [-sxy, sxx + szz, -syz],
             [-szx, -syz, sxx + syy],
         ],
+        volume_error: unsettled[0],
+        area_error: unsettled[1],
     })
 }
 
@@ -114,7 +129,7 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
 /// over a closed shell, it is the shell's signed volume. Zero if the face
 /// cannot be integrated.
 pub(crate) fn face_volume(body: &Body, face: FaceId) -> f64 {
-    face_moments(body, face, Point3::ORIGIN).map_or(0.0, |m| m.0[0])
+    face_moments(body, face, Point3::ORIGIN).map_or(0.0, |m| m.0.0[0])
 }
 
 /// Volume, area, first moments (x, y, z) and second moments (xx, yy, zz,
@@ -190,40 +205,29 @@ fn nodes(a: f64, b: f64, max: Option<f64>) -> impl Iterator<Item = (f64, f64)> {
 
 /// How closely a sum over a freeform face is settled: a stretch is halved
 /// until halving it again changes its sum, in each of the moments, by
-/// less than this part of that moment's natural size over the stretch:
-/// the area swept, times the reach from the reference point to the power
-/// the moment has. A moment that is nothing by symmetry is then held to
-/// the size it could have had, and not to its own rounding. The change on
+/// less than this part of that moment's natural size on the face: the
+/// face's area, times its reach from the reference point to the power
+/// the moment has. The face's size and not the stretch's or the sum's
+/// own, because a moment that is nothing by symmetry, or a stretch along
+/// the edge the sums across the face start from, sums to nothing but
+/// rounding, and held to its own size would never settle. The change on
 /// halving an eight-point Gauss rule overstates the error left in the
-/// halves many times over, so what is left is smaller still. The bound is
-/// relative, a thousand times the rounding of the numbers themselves,
-/// and far inside the document resolution for any part that fits the
-/// modelling space.
+/// halves many times over, so what is left is smaller still. The bound
+/// is a thousand times the rounding of the numbers themselves.
 const SETTLED: f64 = 1e-13;
 
-/// The most times a stretch is halved to settle it. Where what is summed
-/// has a kink, as the size of a surface's normal has where the normal
-/// all but vanishes, each halving closes in on the kink and costs two
-/// rules, and this many bring the piece left about it down to the
-/// rounding of its place.
-const HALVINGS: u32 = 48;
+/// The most times a stretch is halved to settle it.
+const HALVINGS: u32 = 40;
 
 /// The most rules spent settling one stretch across a face, and one
-/// along an edge of it. A kink takes four to a halving, so these close
-/// in on one two dozen times across a face and half a dozen along an
-/// edge. A stretch that is rough all along would take twice as many at
-/// each halving, without end, and is given up when these are spent,
-/// summed as finely as they reached. Each sum along an edge holds a sum
-/// across the face at every point, so the two multiply, and are kept
-/// small enough that a face rough everywhere is still measured in a
-/// moment.
+/// along an edge of it. A kink takes four to a halving; a stretch rough
+/// all along would take twice as many at each, without end. A stretch
+/// not settled when these are spent is summed as finely as they reached,
+/// and the last change seen on halving is added to what the measure says
+/// it may be out by. Each sum along an edge holds a sum across the face
+/// at every point, so the two multiply.
 const ACROSS: u32 = 96;
 const ALONG: u32 = 24;
-
-/// An integrand's moments at a point, with the area it sweeps there and
-/// its reach from the reference point; and a sum of them, with the area
-/// summed and the furthest reach.
-type Sized = (Moments, f64, f64);
 
 /// The natural size of each moment over an area at a reach.
 fn natural(area: f64, reach: f64) -> [f64; 11] {
@@ -244,71 +248,87 @@ fn natural(area: f64, reach: f64) -> [f64; 11] {
 }
 
 /// One eight-point rule over `[a, b]`.
-fn rule(f: &mut dyn FnMut(f64) -> Sized, a: f64, b: f64) -> Sized {
-    let mut sum = (Moments::default(), 0.0, 0.0_f64);
+fn rule(f: &mut dyn FnMut(f64) -> Moments, a: f64, b: f64) -> Moments {
+    let mut sum = Moments::default();
     for (t, w) in nodes(a, b, None) {
-        let (m, area, reach) = f(t);
-        sum.0.add_scaled(&m, w);
-        sum.1 += (area * w).abs();
-        sum.2 = sum.2.max(reach);
+        sum.add_scaled(&f(t), w);
     }
     sum
 }
 
-/// The integral of `f` over `[a, b]`, settled as [`SETTLED`] says.
-fn settled(f: &mut dyn FnMut(f64) -> Sized, a: f64, b: f64, rules: u32) -> Sized {
-    fn halve(
-        f: &mut dyn FnMut(f64) -> Sized,
-        (a, b): (f64, f64),
-        whole: Moments,
-        size: &[f64; 11],
-        depth: u32,
-        left_to_spend: &mut u32,
-    ) -> Moments {
-        if *left_to_spend < 2 {
-            return whole;
+/// The integral of `f` over `[a, b]`, settled as [`SETTLED`] says against
+/// `size`, spending at most `rules`. What did not settle is added to
+/// `unsettled`: the last change seen on halving, in each moment.
+fn settled(
+    f: &mut dyn FnMut(f64) -> Moments,
+    (a, b): (f64, f64),
+    rules: u32,
+    size: &[f64; 11],
+    unsettled: &Cell<[f64; 11]>,
+) -> Moments {
+    struct Halving<'a> {
+        size: &'a [f64; 11],
+        unsettled: &'a Cell<[f64; 11]>,
+        left_to_spend: u32,
+    }
+    impl Halving<'_> {
+        fn note(&self, change: &[f64; 11]) {
+            let mut sum = self.unsettled.get();
+            for (s, c) in sum.iter_mut().zip(change) {
+                *s += c;
+            }
+            self.unsettled.set(sum);
         }
-        *left_to_spend -= 2;
-        let middle = (a + b) / 2.0;
-        let (left, ..) = rule(f, a, middle);
-        let (right, ..) = rule(f, middle, b);
-        let mut both = left;
-        both.add(&right);
-        let close = (0..11).all(|k| (both.0[k] - whole.0[k]).abs() <= SETTLED * size[k]);
-        if close || depth >= HALVINGS {
-            return both;
+
+        /// `whole` is one rule's sum over the stretch; `before` is how
+        /// much the stretch's share changed when its parent was halved.
+        fn halve(
+            &mut self,
+            f: &mut dyn FnMut(f64) -> Moments,
+            (a, b): (f64, f64),
+            whole: Moments,
+            before: &[f64; 11],
+            depth: u32,
+        ) -> Moments {
+            if self.left_to_spend < 2 {
+                self.note(before);
+                return whole;
+            }
+            self.left_to_spend -= 2;
+            let middle = (a + b) / 2.0;
+            let left = rule(f, a, middle);
+            let right = rule(f, middle, b);
+            let mut both = left;
+            both.add(&right);
+            let mut change = [0.0; 11];
+            for (k, c) in change.iter_mut().enumerate() {
+                *c = (both.0[k] - whole.0[k]).abs();
+            }
+            if (0..11).all(|k| change[k] <= SETTLED * self.size[k]) {
+                return both;
+            }
+            if depth >= HALVINGS {
+                self.note(&change);
+                return both;
+            }
+            let mut sum = self.halve(f, (a, middle), left, &change, depth + 1);
+            sum.add(&self.halve(f, (middle, b), right, &change, depth + 1));
+            sum
         }
-        let mut sum = halve(f, (a, middle), left, size, depth + 1, left_to_spend);
-        sum.add(&halve(
-            f,
-            (middle, b),
-            right,
-            size,
-            depth + 1,
-            left_to_spend,
-        ));
-        sum
     }
     if a == b {
-        return (Moments::default(), 0.0, 0.0);
+        return Moments::default();
     }
-    let (whole, area, reach) = rule(f, a, b);
-    // Where no area is swept there is nothing to settle.
-    if area == 0.0 || reach == 0.0 {
-        return (whole, area, reach);
-    }
-    (
-        halve(
-            f,
-            (a, b),
-            whole,
-            &natural(area, reach),
-            0,
-            &mut rules.clone(),
-        ),
-        area,
-        reach,
-    )
+    let whole = rule(f, a, b);
+    let mut halving = Halving {
+        size,
+        unsettled,
+        left_to_spend: rules,
+    };
+    // Before the first halving nothing is known of the change: were not
+    // even that afforded, the whole sum would be in doubt.
+    let all = whole.0.map(f64::abs);
+    halving.halve(f, (a, b), whole, &all, 0)
 }
 
 /// Moves `raw` by whole periods to lie nearest `previous`.
@@ -327,6 +347,11 @@ struct FaceIntegrator<'a> {
     v_period: Option<f64>,
     /// The fixed lower limit of every inner integral over `u`.
     u0: f64,
+    /// On a freeform face, the natural size of each moment over it.
+    size: [f64; 11],
+    /// What sums across the face, and along its edges, did not settle by.
+    across: Cell<[f64; 11]>,
+    along: Cell<[f64; 11]>,
 }
 
 impl FaceIntegrator<'_> {
@@ -341,12 +366,6 @@ impl FaceIntegrator<'_> {
 
     /// `M(u, v)`: the integrands integrated over `u` from `u0`.
     fn inner(&self, u: f64, v: f64) -> Moments {
-        self.inner_sized(u, v).0
-    }
-
-    /// `M(u, v)`, with the area it sweeps and its furthest reach, which
-    /// are reckoned only on a freeform surface.
-    fn inner_sized(&self, u: f64, v: f64) -> Sized {
         let mut m = Moments::default();
         let max = self.u_period.map(|_| MAX_ANGLE);
         // A NURBS surface is smooth only within each knot span, and a
@@ -355,7 +374,6 @@ impl FaceIntegrator<'_> {
         // area of an ellipse's wall out by a part in a million.
         if let Surface::Nurbs(n) = self.surface {
             let (lo, hi) = (self.u0.min(u), self.u0.max(u));
-            let (mut area, mut reach) = (0.0, 0.0_f64);
             let mut cuts = vec![self.u0];
             let mut inside: Vec<f64> = n
                 .knots()
@@ -373,22 +391,24 @@ impl FaceIntegrator<'_> {
             for w2 in cuts.windows(2) {
                 let mut at = |s: f64| {
                     let d = self.surface.derivatives(s, v);
-                    let (p, n) = (d.point - self.origin, d.du.cross(d.dv));
-                    (Moments::at(p, n, self.sense), n.norm(), p.norm())
+                    Moments::at(d.point - self.origin, d.du.cross(d.dv), self.sense)
                 };
-                let (sum, swept, far) = settled(&mut at, w2[0], w2[1], ACROSS);
-                m.add(&sum);
-                area += swept;
-                reach = reach.max(far);
+                m.add(&settled(
+                    &mut at,
+                    (w2[0], w2[1]),
+                    ACROSS,
+                    &self.size,
+                    &self.across,
+                ));
             }
-            return (m, area, reach);
+            return m;
         }
         for (s, w) in nodes(self.u0, u, max) {
             let d = self.surface.derivatives(s, v);
             let n = d.du.cross(d.dv);
             m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);
         }
-        (m, 0.0, 0.0)
+        m
     }
 
     /// `dv/dt` where a curve with tangent `t` crosses the surface at `(u, v)`:
@@ -406,7 +426,12 @@ impl FaceIntegrator<'_> {
     }
 }
 
-fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, MassError> {
+/// The moments of one face, and what its sums did not settle by.
+fn face_moments(
+    body: &Body,
+    face: FaceId,
+    origin: Point3,
+) -> Result<(Moments, [f64; 11]), MassError> {
     let f = body.face(face);
     let surface = body.surface(f.surface());
     let open = || MassError::OpenParameterLoop(body.names().text(f.name()).to_owned());
@@ -416,7 +441,7 @@ fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, Ma
         .and_then(|&l| body.loop_(l).coedges().first())
         .map(|&c| body.vertex(body.coedge_start(c)).point());
     let Some(first_vertex) = first_vertex else {
-        return Ok(Moments::default());
+        return Ok((Moments::default(), [0.0; 11]));
     };
     let (u0, _) = surface.closest_parameters(first_vertex);
     let it = FaceIntegrator {
@@ -429,6 +454,12 @@ fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, Ma
         u_period: surface.u_period(),
         v_period: surface.v_period(),
         u0,
+        size: match surface {
+            Surface::Nurbs(n) => size_of(n, origin),
+            _ => [0.0; 11],
+        },
+        across: Cell::new([0.0; 11]),
+        along: Cell::new([0.0; 11]),
     };
     let res = body.tolerance().resolution();
     // A pole is a point where the surface's `u` is undefined, such as a
@@ -514,7 +545,34 @@ fn face_moments(body: &Body, face: FaceId, origin: Point3) -> Result<Moments, Ma
             }
         }
     }
-    Ok(total)
+    Ok((total, it.along.get()))
+}
+
+/// The natural size of each moment over a freeform surface: its area,
+/// near enough, from a rule each way over every knot span, and its
+/// furthest reach from `origin` among the points sampled.
+fn size_of(n: &mogambo_geometry::NurbsSurface, origin: Point3) -> [f64; 11] {
+    let spans = |knots: &[f64]| -> Vec<(f64, f64)> {
+        knots
+            .windows(2)
+            .filter(|w| w[1] > w[0])
+            .map(|w| (w[0], w[1]))
+            .collect()
+    };
+    let (ku, kv) = n.knots();
+    let (mut area, mut reach) = (0.0, 0.0_f64);
+    for &(u0, u1) in &spans(ku) {
+        for &(v0, v1) in &spans(kv) {
+            for (u, wu) in nodes(u0, u1, None) {
+                for (v, wv) in nodes(v0, v1, None) {
+                    let d = n.derivatives(u, v);
+                    area += d.du.cross(d.dv).norm() * wu * wv;
+                    reach = reach.max((d.point - origin).norm());
+                }
+            }
+        }
+    }
+    natural(area, reach)
 }
 
 const TAU_M: f64 = 2.0 * scalar::PI;
@@ -599,11 +657,10 @@ fn coedge_moments(
         } else {
             spans.clone()
         };
-        // The size of what is summed along a stretch is the area swept
-        // up to the edge, across the whole of `v`: where the edge runs
-        // along `v` and adds nothing, its sum is held to that, and not
-        // to its own rounding.
-        let across = match it.surface {
+        // A sum across the face that did not settle puts each point
+        // along the edge in doubt by as much: the worst of them, over the
+        // whole of `v`, is what the stretch may be out by for it.
+        let whole_v = match it.surface {
             Surface::Nurbs(n) => {
                 let (_, (v0, v1)) = n.domain();
                 v1 - v0
@@ -611,17 +668,26 @@ fn coedge_moments(
             _ => 1.0,
         };
         for (a, b) in stretches {
-            let whole_v = across / (b - a).abs().max(f64::MIN_POSITIVE);
+            let mut worst = [0.0_f64; 11];
             let mut at = |t: f64| {
                 let d = curve.derivatives(t);
                 here = it.uv(d.point, here);
                 let dv = it.dv_dt(here.0, here.1, d.first);
-                let (inner, area, reach) = it.inner_sized(here.0, here.1);
+                it.across.set([0.0; 11]);
+                let inner = it.inner(here.0, here.1);
+                for (w, e) in worst.iter_mut().zip(it.across.get()) {
+                    *w = w.max(e);
+                }
                 let mut m = Moments::default();
                 m.add_scaled(&inner, dv);
-                (m, area * (dv.abs() + whole_v), reach)
+                m
             };
-            total.add(&settled(&mut at, a, b, ALONG).0);
+            total.add(&settled(&mut at, (a, b), ALONG, &it.size, &it.along));
+            let mut along = it.along.get();
+            for (sum, w) in along.iter_mut().zip(worst) {
+                *sum += w * whole_v;
+            }
+            it.along.set(along);
         }
     } else {
         for (t, w) in all {
@@ -693,4 +759,66 @@ fn split(
     let m = (a + b) / 2.0;
     split(curve, it, a, m, near, depth + 1, out);
     split(curve, it, m, b, mid, depth + 1, out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every moment the same number, to try the summing on plain functions.
+    fn all(x: f64) -> Moments {
+        Moments([x; 11])
+    }
+
+    #[test]
+    fn a_smooth_sum_settles_and_says_nothing_is_in_doubt() {
+        // The cube of t from 0 to 2 is 4, which one rule has exactly.
+        let unsettled = Cell::new([0.0; 11]);
+        let sum = settled(
+            &mut |t| all(t * t * t),
+            (0.0, 2.0),
+            24,
+            &[4.0; 11],
+            &unsettled,
+        );
+        assert!((sum.0[0] - 4.0).abs() <= 1e-14, "{}", sum.0[0]);
+        assert_eq!(unsettled.get(), [0.0; 11]);
+    }
+
+    #[test]
+    fn a_kink_is_closed_in_on() {
+        // The size of t - 1/3 from 0 to 1: 1/18 below the kink and 2/9
+        // above, 5/18 in all. No halving lands on a third, so the kink is
+        // closed in on, four rules to a halving.
+        let unsettled = Cell::new([0.0; 11]);
+        let mut f = |t: f64| all((t - 1.0 / 3.0).abs());
+        let sum = settled(&mut f, (0.0, 1.0), 96, &[1.0; 11], &unsettled);
+        let out = (sum.0[0] - 5.0 / 18.0).abs();
+        assert!(out <= 1e-12, "{out}");
+        assert!(
+            out <= unsettled.get()[0] + 1e-13,
+            "{out} {:?}",
+            unsettled.get()[0]
+        );
+    }
+
+    #[test]
+    fn what_does_not_settle_is_said_and_covers_the_error() {
+        // The root of t from 0 to 1 is 2/3, and no rule sums it well at
+        // 0. With work for only two halvings it is still out, and says by
+        // at least as much as it is.
+        let unsettled = Cell::new([0.0; 11]);
+        let mut f = |t: f64| all(t.sqrt());
+        let sum = settled(&mut f, (0.0, 1.0), 4, &[1.0; 11], &unsettled);
+        let out = (sum.0[0] - 2.0 / 3.0).abs();
+        assert!(out > 1e-9, "{out}");
+        assert!(unsettled.get()[0] >= out, "{out} {}", unsettled.get()[0]);
+        // A jump is the same: 1 from 0.3 on, summing to 0.7.
+        let unsettled = Cell::new([0.0; 11]);
+        let mut f = |t: f64| all(if t >= 0.3 { 1.0 } else { 0.0 });
+        let sum = settled(&mut f, (0.0, 1.0), 8, &[1.0; 11], &unsettled);
+        let out = (sum.0[0] - 0.7).abs();
+        assert!(out > 1e-9, "{out}");
+        assert!(unsettled.get()[0] >= out, "{out} {}", unsettled.get()[0]);
+    }
 }

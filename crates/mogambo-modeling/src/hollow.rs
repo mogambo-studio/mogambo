@@ -321,10 +321,15 @@ impl Work<'_> {
                 // in: taken at the edge it would be the plane that
                 // touches it there, which is not the face, and the body
                 // made would be another body.
-                if !matches!(
-                    self.body.surface(self.body.face(neighbour).surface()),
-                    Surface::Plane(_)
-                ) {
+                // A cone about the face's own normal is the one round
+                // face carried on exactly: along it the outline's arc
+                // changes its radius evenly, which is what the lean says.
+                let even = match self.body.surface(self.body.face(neighbour).surface()) {
+                    Surface::Plane(_) => true,
+                    Surface::Cone(cone) => cone.frame().z().cross(n).norm() <= 1e-9,
+                    _ => false,
+                };
+                if !even {
                     return Err(HollowError::Unsupported(format!(
                         "{} is round and does not stand square to {}, and a round face is carried on only where it does",
                         self.name(neighbour),
@@ -1072,6 +1077,10 @@ struct Run {
     past: [f64; 2],
     /// Whether each end is an inside corner of the body.
     inside: [bool; 2],
+    /// Whether each end is an inside corner along part of its circle and
+    /// an outside one along the rest, as the foot of a boss that stands
+    /// half on a plate and half over a slot in it.
+    mixed: [bool; 2],
     /// Whether the way out of the body lies to the left of the run, going
     /// along it with radius across and height up.
     left: bool,
@@ -1121,6 +1130,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     let mut queue = vec![f];
     let mut out = None;
     let mut across = None;
+    let mut mixed_at: Vec<[f64; 2]> = Vec::new();
     while let Some(start) = queue.pop() {
         if pieces.iter().any(|p| p.faces.contains(&start)) {
             continue;
@@ -1161,11 +1171,20 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
                                 }
                                 Some((grow, inside))
                             };
-                            if !circles.iter().any(|(q, _)| {
+                            match circles.iter().position(|(q, _)| {
                                 (q[0] - at[0]).abs() <= tol.resolution()
                                     && (q[1] - at[1]).abs() <= tol.resolution()
                             }) {
-                                circles.push((at, grow));
+                                None => circles.push((at, grow)),
+                                // Another arc of a circle met before:
+                                // the same kind of corner, or not.
+                                Some(k) => {
+                                    if let (Some((_, was)), Some((_, is))) = (circles[k].1, grow)
+                                        && was != is
+                                    {
+                                        mixed_at.push(at);
+                                    }
+                                }
                             }
                         }
                         _ => return Err(unsupported(g)),
@@ -1238,6 +1257,8 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
             ends,
         });
     }
+    let ends = [sorted[0].ends[0], sorted[sorted.len() - 1].ends[1]];
+    let mixed = ends.map(|e| mixed_at.iter().any(|&m| close(m, e)));
     Ok(Some(Run {
         origin,
         axis,
@@ -1245,6 +1266,7 @@ fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
         pieces: sorted,
         past,
         inside,
+        mixed,
         left,
     }))
 }
@@ -1401,7 +1423,7 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
             "{name} is not a whole round hole or boss about one axis"
         ))
     })?;
-    let inside_corner = run.inside;
+    square_ends(&work, &run)?;
     // The run as points, radius then height, and whether the body lies
     // outside it, as round a hole, or inside, as in a boss.
     let mut points: Vec<[f64; 2]> = run
@@ -1414,25 +1436,17 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
     let first = [points[1][0] - points[0][0], points[1][1] - points[0][1]];
     let side = if run.left { 1.0 } else { -1.0 };
     let hole = -first[1] * side < 0.0 || (first[1] == 0.0 && first[0] * side > 0.0);
-    // What fills a hole reaches a little into the body round it and under
-    // its floor, and ends level with the face it opens in; what cuts a
-    // boss off stands a little clear of it and over its top, and ends
-    // level with the face it stands on.
+    // What fills a hole, or cuts a boss off, is the hole or the boss
+    // itself, to its own radius and its own ends, and no larger. It was
+    // made a little larger once, to stand clear of the faces it shares
+    // with the body; but the body may have another face within that
+    // little, as where a boss over a slot touches the slot's end, and
+    // the tool then took a sliver of what was not the boss. Faces that
+    // coincide are what a boolean is given here, and it deals with them.
     let count = points.len();
-    let reach = |end: usize| -> f64 {
-        let level = if hole {
-            !inside_corner[end]
-        } else {
-            inside_corner[end]
-        };
-        if level { 0.0 } else { proud }
-    };
-    let up = |from: [f64; 2], to: [f64; 2]| if to[1] >= from[1] { 1.0 } else { -1.0 };
-    let low = points[0][1] - up(points[0], points[1]) * reach(0);
-    let high = points[count - 1][1] + up(points[count - 2], points[count - 1]) * reach(1);
-    let mut section = vec![[0.0, low], [points[0][0] + proud, low]];
-    section.extend(points.iter().map(|p| [p[0] + proud, p[1]]));
-    section.push([points[count - 1][0] + proud, high]);
+    let (low, high) = (points[0][1], points[count - 1][1]);
+    let mut section = vec![[0.0, low]];
+    section.extend(points.iter().copied());
     section.push([0.0, high]);
     section.dedup_by(|a, b| {
         (a[0] - b[0]).abs() <= tol.resolution() && (a[1] - b[1]).abs() <= tol.resolution()
@@ -1474,6 +1488,41 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
     boolean(body, &tool, op)
         .map_err(HollowError::Boolean)?
         .ok_or(HollowError::TooThick)
+}
+
+/// Whether a run of cylinders and cones ends, each way, on a flat face
+/// square to its axis: the face a hole opens in or stops at, or a boss
+/// stands on or is topped by. Deleting the run, or moving its wall, fills
+/// or cuts level with those faces, which is right only if they are flat
+/// and level; on a dome or a slant it would leave a flat where the face
+/// should run on. An error naming the face if not.
+fn square_ends(work: &Work<'_>, run: &Run) -> Result<(), HollowError> {
+    let body = work.body;
+    let of_run = |g: FaceId| run.pieces.iter().any(|p| p.faces.contains(&g));
+    for piece in &run.pieces {
+        for &g in &piece.faces {
+            for &l in body.face(g).loops() {
+                for &c in body.loop_(l).coedges() {
+                    let other = work.across(c, g)?;
+                    if of_run(other) {
+                        continue;
+                    }
+                    let at = body.vertex(body.coedge_start(c)).point();
+                    let square =
+                        matches!(body.surface(body.face(other).surface()), Surface::Plane(_))
+                            && work.outward(other, at).cross(run.axis).norm() <= 1e-9;
+                    if !square {
+                        return Err(HollowError::Unsupported(format!(
+                            "{} ends on {}, which is not a flat face square to its axis",
+                            work.name(g),
+                            work.name(other)
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Takes away what face `face` belongs to, leaving the body as it would
@@ -1629,13 +1678,19 @@ fn remove_cut_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
     // way the face looks.
     let mut arcs: Vec<(f64, FaceId, Point3)> = Vec::new();
     let mut cuts: Vec<(Point3, Vec3)> = Vec::new();
+    // For each of those, how many straight edges of the piece lie on it.
+    let mut edges_on: Vec<usize> = Vec::new();
     let mut at = None;
-    let cut_by = |cuts: &mut Vec<(Point3, Vec3)>, p: Point3, n: Vec3| {
-        if !cuts
+    let cut_by = |cuts: &mut Vec<(Point3, Vec3)>, p: Point3, n: Vec3| -> usize {
+        match cuts
             .iter()
-            .any(|&(q, m)| (m - n).norm() <= 1e-9 && (p - q).dot(n).abs() <= res)
+            .position(|&(q, m)| (m - n).norm() <= 1e-9 && (p - q).dot(n).abs() <= res)
         {
-            cuts.push((p, n));
+            Some(k) => k,
+            None => {
+                cuts.push((p, n));
+                cuts.len() - 1
+            }
         }
     };
     let mut next = 0;
@@ -1670,7 +1725,9 @@ fn remove_cut_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
                         if n.dot(axis).abs() > 1e-9 {
                             return Err(not_one());
                         }
-                        cut_by(&mut cuts, middle, n);
+                        let k = cut_by(&mut cuts, middle, n);
+                        edges_on.resize(cuts.len(), 0);
+                        edges_on[k] += 1;
                     }
                     _ => return Err(not_one()),
                 }
@@ -1779,6 +1836,16 @@ fn remove_cut_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
                     .ok_or_else(not_one)?;
             }
         } else if facing {
+            // A cut that goes right across the hole meets its wall along
+            // two lines on each side. One that comes in and stops inside
+            // meets it along one, and where it stopped is gone with the
+            // hole: run on, its sides would carry it right across, which
+            // is not where it ended.
+            if edges_on.contains(&1) {
+                return Err(HollowError::Unsupported(format!(
+                    "a cut ends inside {name}: where it ended is gone with the hole, and its sides run on would carry it across"
+                )));
+            }
             let mut taken = Some(whole.clone());
             for (k, &cut) in cuts.iter().enumerate() {
                 taken = match taken {
@@ -1862,9 +1929,22 @@ fn remove_flat(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowE
                 let far = |p: Point3| ((p - at).dot(n) * way - reach).abs() <= tol.resolution();
                 if far(body.vertex(body.coedge_start(w)).point())
                     && far(body.vertex(body.coedge_end(w)).point())
-                    && work.inside_corner(w, wall)? == inside
                 {
-                    return Err(not_one());
+                    if work.inside_corner(w, wall)? == inside {
+                        return Err(not_one());
+                    }
+                    // And what it turns into is flat and level with the
+                    // face: the pocket's mouth is in it, or the boss
+                    // stands on it. On a face that slants or is round,
+                    // filling to one level or cutting off at one is not
+                    // what taking the pocket or the boss away leaves.
+                    let beyond = work.across(w, wall)?;
+                    let level =
+                        matches!(body.surface(body.face(beyond).surface()), Surface::Plane(_))
+                            && work.outward(beyond, at).cross(n).norm() <= 1e-9;
+                    if beyond != face && !level {
+                        return Err(not_one());
+                    }
                 }
             }
         }
@@ -2007,6 +2087,7 @@ fn push_round(
                 "{name} is not the whole wall of a round hole or boss, a cylinder that ends on flat faces square to it"
             ))
         })?;
+    square_ends(&work, &run)?;
     let [low, high] = run.pieces[0].ends;
     let (radius, rise) = (low[1], high[0] - low[0]);
     // The body lies outside the wall, round a hole, or inside it, in a
@@ -2034,7 +2115,13 @@ fn push_round(
         (moved, radius + proud)
     };
     let up = if rise > 0.0 { 1.0 } else { -1.0 };
-    let reach = |end: usize| if run.inside[end] == adds { proud } else { 0.0 };
+    let reach = |end: usize| {
+        if run.inside[end] == adds && !run.mixed[end] {
+            proud
+        } else {
+            0.0
+        }
+    };
     let (from, to) = (low[0] - up * reach(0), high[0] + up * reach(1));
     let section = [[inner, from], [outer, from], [outer, to], [inner, to]];
     let frame = Frame3::new(run.origin, run.across.cross(run.axis), run.across)

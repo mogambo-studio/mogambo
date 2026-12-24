@@ -257,6 +257,10 @@ jobs:
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-document --test fuzz
       - name: Command reader and engine, twenty thousand scripts
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-engine --test fuzz
+      - name: Direct edits on four hundred generated plates
+        # Each push, deletion and round is held to the same plate built
+        # without it or to a formula: right, or refused with a reason.
+        run: MOGAMBO_FUZZ=400 cargo test --locked --release -p mogambo-document --test fuzz_edits
       - name: Generated bodies, six hundred pairs joined, cut and intersected
         # A panic anywhere in the booleans, the measure or the mesher fails
         # this, and so does an answer that breaks the laws of sets.
@@ -307,12 +311,14 @@ jobs:
           target/release/mogambo run crates/mogambo-cli/tests/golden/crossed.json --output out/crossed.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/pointed.json --output out/pointed.json --files out
           target/release/mogambo run crates/mogambo-cli/tests/golden/spindle.json --output out/spindle.json --files out
+          target/release/mogambo run crates/mogambo-cli/tests/golden/unbored.json --output out/unbored.json --files out
+          target/release/mogambo run crates/mogambo-cli/tests/golden/raised.json --output out/raised.json --files out
       - name: Read them back with another kernel
         run: |
           # A test oracle, not part of Mogambo: pinned exactly (record 0015).
           python3 -m venv oracle
           oracle/bin/python -m pip install -q cadquery-ocp==7.9.3.1.1
-          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee nozzle:nozzle offset:offset hollow:hollow rounded:rounded shelled:shelled deleted:deleted reseamed:reseamed pushed:pushed ridge:ridge elliptical:elliptical splined:splined pebble:pebble turned:turned ringed:ringed hooped:hooped crossed:crossed pointed:pointed spindle:spindle; do
+          for part in plate-90:plate bracket:bracket bushing:bushing pin:pin shaft:shaft tee:tee nozzle:nozzle offset:offset hollow:hollow rounded:rounded shelled:shelled deleted:deleted reseamed:reseamed pushed:pushed ridge:ridge elliptical:elliptical splined:splined pebble:pebble turned:turned ringed:ringed hooped:hooped crossed:crossed pointed:pointed spindle:spindle unbored:unbored raised:raised; do
             oracle/bin/python tools/check_step.py "out/${part%%:*}.step" "out/${part##*:}.json"
           done
       - name: Read another kernel's STEP files

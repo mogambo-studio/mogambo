@@ -1,0 +1,214 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "base",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "base",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "p",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "q",
+          "at": [
+            40,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "r",
+          "at": [
+            40,
+            30
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "s",
+          "at": [
+            0,
+            30
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "pq",
+          "from": "p",
+          "to": "q"
+        },
+        {
+          "kind": "line",
+          "id": "qr",
+          "from": "q",
+          "to": "r"
+        },
+        {
+          "kind": "line",
+          "id": "rs",
+          "from": "r",
+          "to": "s"
+        },
+        {
+          "kind": "line",
+          "id": "sp",
+          "from": "s",
+          "to": "p"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "plate",
+      "sketch": "base",
+      "distance": 8
+    },
+    {
+      "op": "sketch.create",
+      "id": "spot",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "spot",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            20,
+            15
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 3
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "bore",
+      "sketch": "spot",
+      "distance": 8,
+      "operation": "cut",
+      "body": "plate"
+    },
+    {
+      "op": "sketch.create",
+      "id": "through",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "through",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "p",
+          "at": [
+            19,
+            10
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "q",
+          "at": [
+            21,
+            10
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "r",
+          "at": [
+            21,
+            20
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "s",
+          "at": [
+            19,
+            20
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "pq",
+          "from": "p",
+          "to": "q"
+        },
+        {
+          "kind": "line",
+          "id": "qr",
+          "from": "q",
+          "to": "r"
+        },
+        {
+          "kind": "line",
+          "id": "rs",
+          "from": "r",
+          "to": "s"
+        },
+        {
+          "kind": "line",
+          "id": "sp",
+          "from": "s",
+          "to": "p"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "slit",
+      "sketch": "through",
+      "distance": 8,
+      "operation": "cut",
+      "body": "plate"
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "face.delete",
+      "id": "plain",
+      "face": "bore:side(spot:c)"
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "plate"
+      ],
+      "file": "unbored.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "plate"
+      ],
+      "file": "unbored.stl"
+    }
+  ]
+}

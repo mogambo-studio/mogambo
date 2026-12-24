@@ -12,7 +12,7 @@ the crossing cylinders of the tee, an integral done numerically.
 
 import json
 import sys
-from math import pi, sqrt
+from math import acos, pi, sqrt
 from pathlib import Path
 
 GOLDEN = Path(__file__).resolve().parent.parent / "crates/mogambo-cli/tests/golden"
@@ -345,6 +345,44 @@ HAND = {
         # square 10 out, 305 in outline, its centre 30 from the axis, all
         # the way round.
         [(2 * pi * 30 * 305, 2 * pi * 30 * round_spline(10))],
+        1e-12,
+    ),
+    "unbored": (
+        # A plate 40 by 30 by 8 with a hole of radius 3 through its middle
+        # and a slot 2 by 10 through the same middle, and the hole then
+        # deleted by its wall: the plate with the slot alone. First the
+        # hole and the slot together: 20 for the slot and, beyond each of
+        # its long sides, 9 acos(1/3) - sqrt 8 of the hole. In area the
+        # two flats less that, the four sides, the slot's two ends, what
+        # is left of its long sides, 2 (10 - 2 sqrt 8), and the hole's
+        # wall beyond them, 2 * 3 * 2 acos(1/3) round.
+        [
+            (
+                9600 - 8 * (20 + 2 * (9 * acos(1 / 3) - sqrt(8))),
+                2 * (1200 - 20 - 2 * (9 * acos(1 / 3) - sqrt(8)))
+                + 2 * 70 * 8
+                + 8 * (2 * 2 + 2 * (10 - 2 * sqrt(8)) + 2 * 6 * acos(1 / 3)),
+            ),
+            (9600 - 160, 2 * (1200 - 20) + 2 * 70 * 8 + 2 * 12 * 8),
+        ],
+        1e-12,
+    ),
+    "raised": (
+        # The same plate with a groove of radius 2 half round along the
+        # middle of its top, and the top, which the groove leaves in two
+        # pieces, pushed up by 2: the groove's sides rise straight with
+        # it. The groove takes half a cylinder 30 long; the push adds two
+        # strips 18 wide. In area: the bottom; the two strips; the two
+        # long sides, 10 high now; the two ends, each 40 by 10 less the
+        # groove's outline, half a disc and a rectangle 4 by 2; the
+        # groove's two straight sides and its half cylinder.
+        [
+            (9600 - 2 * pi * 30, None),
+            (
+                9600 - 2 * pi * 30 + 2 * 18 * 30 * 2,
+                1200 + 2 * 18 * 30 + 2 * 30 * 10 + 2 * (400 - 2 * pi - 8) + 2 * 2 * 30 + pi * 2 * 30,
+            ),
+        ],
         1e-12,
     ),
     "pointed": (

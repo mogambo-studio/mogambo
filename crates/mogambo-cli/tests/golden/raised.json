@@ -1,0 +1,156 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "base",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "base",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "p",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "q",
+          "at": [
+            40,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "r",
+          "at": [
+            40,
+            30
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "s",
+          "at": [
+            0,
+            30
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "pq",
+          "from": "p",
+          "to": "q"
+        },
+        {
+          "kind": "line",
+          "id": "qr",
+          "from": "q",
+          "to": "r"
+        },
+        {
+          "kind": "line",
+          "id": "rs",
+          "from": "r",
+          "to": "s"
+        },
+        {
+          "kind": "line",
+          "id": "sp",
+          "from": "s",
+          "to": "p"
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "plate",
+      "sketch": "base",
+      "distance": 8
+    },
+    {
+      "op": "sketch.create",
+      "id": "round",
+      "plane": {
+        "origin": [
+          20,
+          0,
+          8
+        ],
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "round",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 2
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "groove",
+      "sketch": "round",
+      "distance": 30,
+      "operation": "cut",
+      "body": "plate"
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "face.push",
+      "id": "taller",
+      "face": "plate:cap.end",
+      "distance": 2
+    },
+    {
+      "op": "measure.mass",
+      "body": "plate"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "plate"
+      ],
+      "file": "raised.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "plate"
+      ],
+      "file": "raised.stl"
+    }
+  ]
+}

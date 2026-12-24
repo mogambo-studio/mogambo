@@ -1,0 +1,313 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "base"
+    },
+    {
+      "sketch": "base",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "p",
+          "free": 2
+        },
+        {
+          "id": "pq",
+          "free": 4
+        },
+        {
+          "id": "q",
+          "free": 2
+        },
+        {
+          "id": "qr",
+          "free": 4
+        },
+        {
+          "id": "r",
+          "free": 2
+        },
+        {
+          "id": "rs",
+          "free": 4
+        },
+        {
+          "id": "s",
+          "free": 2
+        },
+        {
+          "id": "sp",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 6,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "sketch": "spot"
+    },
+    {
+      "sketch": "spot",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 7,
+      "edges": 15,
+      "vertices": 10
+    },
+    {
+      "sketch": "through"
+    },
+    {
+      "sketch": "through",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "p",
+          "free": 2
+        },
+        {
+          "id": "pq",
+          "free": 4
+        },
+        {
+          "id": "q",
+          "free": 2
+        },
+        {
+          "id": "qr",
+          "free": 4
+        },
+        {
+          "id": "r",
+          "free": 2
+        },
+        {
+          "id": "rs",
+          "free": 4
+        },
+        {
+          "id": "s",
+          "free": 2
+        },
+        {
+          "id": "sp",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "plate",
+      "faces": 15,
+      "edges": 39,
+      "vertices": 26
+    },
+    {
+      "volume": 9307.996677898867,
+      "area": 3666.661605547552,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        20.000000000000014,
+        15.0,
+        4.0
+      ],
+      "inertia": [
+        [
+          768072.6479193947,
+          1.3969838619232178e-9,
+          6.984919309616089e-10
+        ],
+        [
+          1.3969838619232178e-9,
+          1329111.2888047432,
+          -1.1641532182693481e-10
+        ],
+        [
+          6.984919309616089e-10,
+          -1.1641532182693481e-10,
+          1997898.63882655
+        ]
+      ]
+    },
+    {
+      "body": "plate",
+      "faces": 10,
+      "edges": 24,
+      "vertices": 16
+    },
+    {
+      "volume": 9440.0,
+      "area": 3671.999999999999,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        20.00000000000001,
+        15.0,
+        3.9999999999999987
+      ],
+      "inertia": [
+        [
+          769013.3333333342,
+          9.313225746154785e-10,
+          -1.1641532182693481e-10
+        ],
+        [
+          9.313225746154785e-10,
+          1330293.33333333,
+          -3.4924596548080444e-10
+        ],
+        [
+          -1.1641532182693481e-10,
+          -3.4924596548080444e-10,
+          1998613.3333333307
+        ]
+      ]
+    },
+    {
+      "file": "unbored.step",
+      "bytes": 14037,
+      "checksum": "f71e710d4f283833"
+    },
+    {
+      "file": "unbored.stl",
+      "triangles": 32,
+      "bytes": 1684,
+      "checksum": "88b5af34e71a4318"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "base": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "p": [
+            0.0,
+            0.0
+          ],
+          "q": [
+            40.0,
+            0.0
+          ],
+          "r": [
+            40.0,
+            30.0
+          ],
+          "s": [
+            0.0,
+            30.0
+          ]
+        },
+        "constraints": 0
+      },
+      "spot": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            20.0,
+            15.0
+          ]
+        },
+        "radii": {
+          "c": 3.0
+        },
+        "constraints": 0
+      },
+      "through": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "p": [
+            19.0,
+            10.0
+          ],
+          "q": [
+            21.0,
+            10.0
+          ],
+          "r": [
+            21.0,
+            20.0
+          ],
+          "s": [
+            19.0,
+            20.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "plate": {
+        "faces": 10,
+        "edges": 24,
+        "vertices": 16
+      }
+    }
+  }
+}

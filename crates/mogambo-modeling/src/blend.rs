@@ -62,6 +62,8 @@ pub enum BlendError {
     /// A straight edge ends on a face that is not flat and square to it:
     /// the edge and the face.
     End(String, String),
+    /// A round edge is only part of its circle. Carries the edge's name.
+    Part(String),
 }
 
 impl fmt::Display for BlendError {
@@ -86,6 +88,10 @@ impl fmt::Display for BlendError {
             Self::Overlap(a, b, face) => write!(
                 f,
                 "the blends of edges {a} and {b} would overlap on face {face}, which lies between them; use a smaller size"
+            ),
+            Self::Part(edge) => write!(
+                f,
+                "edge {edge} is only part of a circle, the rest of the rim being cut away or built over: a blend goes all the way round a rim, and no part of one yet"
             ),
             Self::End(edge, face) => write!(
                 f,
@@ -589,6 +595,31 @@ pub fn blend(
                     continue;
                 }
                 circles.push((centre, k.radius()));
+                // The tool goes all the way round, so the edge must: the
+                // edges of the body on this circle, between these two
+                // kinds of face, add up to a whole turn. Where part of
+                // the rim is gone, cut away or built over, a ring all
+                // round would round what is not this edge.
+                let turn: f64 = body
+                    .edge_ids()
+                    .filter_map(|x| {
+                        let o = body.edge(x);
+                        match body.curve(o.curve()) {
+                            Curve::Circle(c)
+                                if c.frame().origin().distance(centre) <= tol.resolution()
+                                    && (c.radius() - k.radius()).abs() <= tol.resolution()
+                                    && c.frame().z().cross(axis).norm() <= 1e-9 =>
+                            {
+                                let [a, b] = o.interval();
+                                Some((b - a).abs())
+                            }
+                            _ => None,
+                        }
+                    })
+                    .sum();
+                if turn < 2.0 * scalar::PI - 1e-9 {
+                    return Err(BlendError::Part(name));
+                }
                 let p = curve.point(0.5 * (t0 + t1));
                 let radial = (p - centre)
                     .normalized()

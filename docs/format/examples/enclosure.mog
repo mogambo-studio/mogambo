@@ -2,8 +2,9 @@ mogambo 0
 units mm
 kernel 1
 
-# An open-topped enclosure for a small circuit board: rounded outside,
-# four M3 mounting holes in the floor and a cable hole in one end.
+# An open-topped enclosure for a small circuit board: rounded outside and
+# in, with walls of one thickness, four M3 mounting holes in the floor and
+# a cable hole in one end.
 param length = 100 mm
 param width = 60 mm
 param height = 30 mm
@@ -28,18 +29,20 @@ extrude box {
   distance = height
 }
 
-shell hollow {
-  feature = box
-  thickness = wall
-  open = end
-}
-
 # Round the four upright corners and the rim of the floor; where three
 # rounds meet, the corner is a ball's.
 fillet rounds {
   body = box
   edges = all(edges(start(box)), edge(side(box, front), side(box, right)), edge(side(box, right), side(box, back)), edge(side(box, back), side(box, left)), edge(side(box, left), side(box, front)))
   radius = round
+}
+
+# Hollow it as it stands, open above: the inside follows the outside, its
+# rounds smaller by the wall.
+shell hollow {
+  body = box
+  thickness = wall
+  open = end(box)
 }
 
 sketch mounts on xy {
@@ -68,9 +71,16 @@ extrude cable_hole {
   body = box
 }
 
-# By hand: the box with its upright edges rounded, above the round's
-# height; below it, the floor's rim rounded too, with a ball at each corner;
-# less the hollow, the four M3 clearance holes (3.4 mm) through the floor
-# and the cable hole through the wall.
-expect volume(box) = (height - round) * (length * width - (4 - 3.141592653589793) * round * round) + (length - 2 * round) * (width - 2 * round) * round + (length + width - 4 * round) * 3.141592653589793 * round * round / 2 + 3.141592653589793 * 2 * round * round * round / 3 - (length - 2 * wall) * (width - 2 * wall) * (height - wall) - 3.141592653589793 * 3.4 mm * 3.4 mm * wall - 3.141592653589793 * cable * cable / 4 * wall
-expect faces(box) = 28
+# By hand. A box rounded on its upright edges and the rim of its floor: above
+# the round's height its outline with four rounded corners; below it, the
+# floor's rim rounded too, with a ball at each corner. The enclosure is such
+# a box less one smaller by the wall, less the four M3 clearance holes
+# (3.4 mm) through the floor and the cable hole through the wall.
+param il = length - 2 * wall
+param iw = width - 2 * wall
+param ih = height - wall
+param ir = round - wall
+
+expect volume(box) = (height - round) * (length * width - (4 - 3.141592653589793) * round * round) + (length - 2 * round) * (width - 2 * round) * round + (length + width - 4 * round) * 3.141592653589793 * round * round / 2 + 3.141592653589793 * 2 * round * round * round / 3 - ((ih - ir) * (il * iw - (4 - 3.141592653589793) * ir * ir) + (il - 2 * ir) * (iw - 2 * ir) * ir + (il + iw - 4 * ir) * 3.141592653589793 * ir * ir / 2 + 3.141592653589793 * 2 * ir * ir * ir / 3) - 3.141592653589793 * 3.4 mm * 3.4 mm * wall - 3.141592653589793 * cable * cable / 4 * wall
+# Seventeen faces outside and seventeen inside, the rim, and five holes.
+expect faces(box) = 40

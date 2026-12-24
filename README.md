@@ -13,7 +13,7 @@ can do with the mouse, a program can do with the same command.
 | | | |
 |---|---|---|
 | ![An enclosure](docs/images/enclosure.png) | ![A flange](docs/images/flange.png) | ![A wall bracket](docs/images/wall-bracket.png) |
-| [An enclosure](docs/format/examples/enclosure.mog): shelled, rounded with ball corners, drilled | [A flange](docs/format/examples/flange.mog) with a patterned bolt circle | [A wall bracket](docs/format/examples/wall-bracket.mog) with countersunk holes |
+| [An enclosure](docs/format/examples/enclosure.mog): rounded with ball corners, hollowed to even walls, drilled | [A flange](docs/format/examples/flange.mog) with a patterned bolt circle | [A wall bracket](docs/format/examples/wall-bracket.mog) with countersunk holes |
 
 Each of these is a short text document, built and checked on every change,
 and drawn by Mogambo itself: `mogambo build enclosure.mog --export

@@ -55,6 +55,13 @@ pub(crate) enum Shape {
         direction: [f64; 2],
         angle: f64,
     },
+    /// Another feature's tool, made again at each point of a sketch that
+    /// no curve uses, measured from the point `from`.
+    PatternAt {
+        source: String,
+        points: String,
+        from: String,
+    },
     /// Another feature's tool, made again and moved by each motion.
     Pattern {
         source: String,
@@ -110,6 +117,7 @@ impl Feature {
     pub(crate) fn uses_sketch(&self, sketch_id: &str) -> bool {
         self.sketch == sketch_id
             || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
+            || matches!(&self.shape, Shape::PatternAt { points, .. } if points == sketch_id)
             || matches!(&self.shape, Shape::Loft { to, through, guides }
                 if to == sketch_id
                     || through.iter().chain(guides).any(|t| t == sketch_id))
@@ -169,6 +177,7 @@ impl Engine {
             | Command::FeatureHole { .. }
             | Command::FeatureRevolve { .. }
             | Command::FeaturePattern { .. }
+            | Command::FeaturePatternAt { .. }
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
             | Command::FeatureSweep { .. }
@@ -260,6 +269,11 @@ impl Engine {
                             .and_then(|rest| rest.strip_prefix('.'))
                             .and_then(|k| k.parse::<usize>().ok())
                             .is_some_and(|k| k >= 1 && k <= motions.len()),
+                        // However many points its sketch comes to have.
+                        Shape::PatternAt { .. } => id
+                            .strip_prefix(f.id())
+                            .and_then(|rest| rest.strip_prefix('.'))
+                            .is_some_and(|k| k.parse::<usize>().is_ok()),
                         _ => false,
                     }
             })

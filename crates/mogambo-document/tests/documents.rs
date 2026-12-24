@@ -1774,3 +1774,88 @@ fn shells_of_bodies_with_countersunk_holes() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn patterns_at_the_points_of_a_sketch() {
+    // A 60 by 40 by 5 plate with a 4 square peg 3 high, repeated at three
+    // more points of a sketch: four pegs of 48 each. A fifth point that a
+    // line uses takes no copy. Moving a point with a parameter moves its
+    // peg: half off the plate's edge it still adds the whole of itself.
+    let text = |x: f64| {
+        format!(
+            "{HEAD}param x = {x}
+
+sketch base on xy {{
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 40)
+  point d at (0, 40)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude plate {{
+  sketch = base
+  distance = 5
+}}
+
+sketch foot on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point a at (5, 5)
+  point b at (9, 5)
+  point c at (9, 9)
+  point d at (5, 9)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude peg {{
+  sketch = foot
+  distance = 3
+  operation = join
+  body = plate
+}}
+
+sketch spots on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point first at (7, 7)
+  point second at (30, 7)
+  point third at (x, 30)
+  point fourth at (15, 30)
+  point e1 at (40, 20)
+  point e2 at (45, 20)
+  line mark from e1 to e2
+}}
+
+pattern pegs {{
+  feature = peg
+  at = spots
+  from = first
+}}
+
+expect volume(plate) = {}
+",
+            12000.0 + 4.0 * 48.0
+        )
+    };
+    for x in [50.0, 60.0] {
+        let r = build(&text(x));
+        assert!(r.error.is_none(), "{x}: {:?}", r.error);
+        assert!(r.is_ok(), "{x}: {:?}", r.expectations);
+    }
+    let written = mogambo_document::format(&text(50.0)).unwrap();
+    assert!(
+        written.contains("pattern pegs {\n  feature = peg\n  at = spots\n  from = first\n}\n"),
+        "{written}"
+    );
+    let e = build(&text(50.0).replace("from = first", "from = e1"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("stands free"), "{}", e.message);
+    let e = build(&text(50.0).replace("  from = first\n", ""))
+        .error
+        .unwrap();
+    assert!(e.message.contains("from"), "{}", e.message);
+}

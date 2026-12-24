@@ -135,6 +135,11 @@ bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
 given. It is for looking at what was built, not for measuring.
 
+`{"op": "feature.pattern_at", "id": "p", "feature": "peg", "sketch": "spots", "from": "first"}`
+repeats a feature at the points of a sketch: the original stands at the
+point `from`, and a copy goes to each other point no curve uses. The
+copies follow the sketch when it changes.
+
 `{"op": "body.shell", "id": "h", "body": "block", "thickness": 2, "open": ["block:cap.end"]}`
 hollows a body as it stands, whatever features made it, leaving walls
 `thickness` thick behind every face but those named in `open`, which are

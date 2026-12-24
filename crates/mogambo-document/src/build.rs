@@ -1016,7 +1016,9 @@ impl Builder {
                 "operation",
                 "body",
             ],
-            "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
+            "pattern" => &[
+                "feature", "count", "along", "spacing", "around", "angle", "at", "from",
+            ],
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "body", "thickness", "open"],
             "combine" => &["body", "with", "operation", "keep"],
@@ -1571,6 +1573,36 @@ impl Builder {
             Some((_, p)) => return Err(invalid(*p, "`feature` must be a name")),
             None => return Err(invalid(pos, "`pattern` needs `feature = ...`")),
         };
+        // At the points of a sketch, from the one where the original is.
+        if let Some((at, ap)) = args.get("at") {
+            let Expr::Name(sketch) = at else {
+                return Err(invalid(*ap, "`at` must be a sketch's name"));
+            };
+            let from = match args.get("from") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`from` must be a point's name")),
+                None => {
+                    return Err(invalid(
+                        pos,
+                        "a pattern `at` a sketch needs `from = ...`, the point where the original stands",
+                    ));
+                }
+            };
+            for other in ["count", "along", "spacing", "around", "angle"] {
+                if let Some((_, p)) = args.get(other) {
+                    return Err(invalid(
+                        *p,
+                        format!("`{other}` does not go with a pattern `at` a sketch"),
+                    ));
+                }
+            }
+            return Ok(Command::FeaturePatternAt {
+                id: f.id.clone(),
+                feature,
+                sketch: sketch.clone(),
+                from,
+            });
+        }
         let (count_expr, count_pos) = args
             .get("count")
             .copied()

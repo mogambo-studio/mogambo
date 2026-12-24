@@ -175,6 +175,64 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::FeaturePatternAt {
+                id,
+                feature,
+                sketch,
+                from,
+            } => {
+                self.fresh_id(id)?;
+                let Some(original) = self
+                    .state
+                    .features
+                    .iter()
+                    .find(|f| &f.id == feature)
+                    .cloned()
+                else {
+                    return Err(unknown(
+                        feature,
+                        "feature",
+                        self.state.features.iter().map(|f| f.id.as_str()),
+                    ));
+                };
+                if matches!(
+                    original.shape,
+                    Shape::Pattern { .. } | Shape::PatternAt { .. }
+                ) {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("\"{feature}\" is itself a pattern"),
+                    ));
+                }
+                let Some(target) = original.body.clone() else {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("\"{feature}\" makes a new body, which a pattern cannot repeat"),
+                    )
+                    .with_hint("pattern a feature that joins, cuts or intersects a body"));
+                };
+                self.sketch_state(sketch)?;
+                let made = Feature {
+                    id: id.clone(),
+                    sketch: original.sketch.clone(),
+                    shape: Shape::PatternAt {
+                        source: feature.clone(),
+                        points: sketch.clone(),
+                        from: from.clone(),
+                    },
+                    operation: original.operation,
+                    body: Some(target.clone()),
+                };
+                self.build(&made)?;
+                self.state.features.push(made);
+                let body = &self.state.bodies[&target];
+                Ok(Outcome::BodyCreated {
+                    body: target,
+                    faces: body.face_ids().len(),
+                    edges: body.edge_ids().len(),
+                    vertices: body.vertex_ids().len(),
+                })
+            }
             Command::FeatureMirror {
                 id,
                 feature,
@@ -1496,6 +1554,7 @@ impl Engine {
                 })
             }
             Shape::Pattern { .. }
+            | Shape::PatternAt { .. }
             | Shape::Combine { .. }
             | Shape::Copy { .. }
             | Shape::Split { .. }
@@ -1769,6 +1828,75 @@ impl Engine {
                 .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
             let tool = self.mirrored_tool(id, sketch, &original.shape, *origin, *normal)?;
             return self.combine(id, *operation, body.as_deref(), tool);
+        }
+        if let Shape::PatternAt {
+            source,
+            points,
+            from,
+        } = shape
+        {
+            use mogambo_sketch::Entity;
+            let original = self
+                .state
+                .features
+                .iter()
+                .find(|f| &f.id == source)
+                .cloned()
+                .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            let failed = |why: String| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+            };
+            let s = self.sketch_state(points)?;
+            let mut used = std::collections::BTreeSet::new();
+            for (_, e) in s.sketch.entities() {
+                match e {
+                    Entity::Line { start, end } => {
+                        used.extend([start.clone(), end.clone()]);
+                    }
+                    Entity::Arc { center, start, end } => {
+                        used.extend([center.clone(), start.clone(), end.clone()]);
+                    }
+                    Entity::Circle { center, .. } => {
+                        used.insert(center.clone());
+                    }
+                    Entity::Point { .. } => {}
+                }
+            }
+            let places: Vec<(String, Point3)> = s
+                .sketch
+                .entities()
+                .filter_map(|(name, e)| match e {
+                    Entity::Point { x, y } if !used.contains(name) => {
+                        Some((name.to_owned(), s.plane.to_world(*x, *y, 0.0)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let start = places
+                .iter()
+                .find(|(name, _)| name == from)
+                .map(|(_, p)| *p)
+                .ok_or_else(|| {
+                    failed(format!(
+                        "\"{from}\" is not a point of \"{points}\" that stands free of its curves"
+                    ))
+                })?;
+            let motions: Vec<Transform3> = places
+                .iter()
+                .filter(|(name, _)| name != from)
+                .map(|(_, p)| Transform3::translation(*p - start))
+                .collect();
+            if motions.is_empty() {
+                return Err(failed(format!(
+                    "\"{points}\" has no point but \"{from}\" to put a copy at"
+                )));
+            }
+            for (k, motion) in motions.iter().enumerate() {
+                let copy = format!("{id}.{}", k + 1);
+                let tool = self.tool(&copy, sketch, &original.shape)?.moved(motion);
+                self.combine(id, *operation, body.as_deref(), tool)?;
+            }
+            return Ok(());
         }
         if let Shape::Pattern { source, motions } = shape {
             let original = self

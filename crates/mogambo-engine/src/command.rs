@@ -150,6 +150,20 @@ pub enum Command {
         layout: PatternLayout,
     },
 
+    /// Repeats a feature at the points of a sketch: the original stands
+    /// at one of them, and a copy goes to each of the others that no curve
+    /// uses. The copies follow the sketch when it changes.
+    FeaturePatternAt {
+        /// Identifier for the pattern.
+        id: String,
+        /// The feature repeated.
+        feature: String,
+        /// The sketch whose points place the copies.
+        sketch: String,
+        /// The point of that sketch where the original stands.
+        from: String,
+    },
+
     /// Sweeps a sketch's profile along a path of lines and arcs drawn in
     /// another sketch, tangent where they meet. The profile must lie square
     /// to the path where the path starts. Lines and arcs give exact

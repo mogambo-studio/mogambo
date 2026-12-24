@@ -272,6 +272,13 @@ pattern <name> {
   around = x | y | z | axis(<x>, <y>, <z>, <dx>, <dy>, <dz>)  # ...or around an axis
   angle = <angle>                              # optional, 360 deg by default
 }
+
+pattern <name> {
+  feature = <feature>
+  at = <sketch>                                # a copy at each of its points
+                                               # that no curve uses,
+  from = <point>                               # but this one, where the
+}                                              # original stands
 ```
 
 A new body takes the feature's name; `join`, `cut` and `intersect` change

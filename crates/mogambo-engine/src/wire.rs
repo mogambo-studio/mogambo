@@ -292,6 +292,12 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "feature.pattern_at" => Self::FeaturePatternAt {
+                id: f.req("id", string)?,
+                feature: f.req("feature", string)?,
+                sketch: f.req("sketch", string)?,
+                from: f.req("from", string)?,
+            },
             "feature.pattern" => {
                 let id = f.req("id", string)?;
                 let feature = f.req("feature", string)?;

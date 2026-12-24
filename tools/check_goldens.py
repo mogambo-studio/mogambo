@@ -124,6 +124,26 @@ HAND = {
         [(30 * 20 * 10 - 26 * 16 * 6, 2 * (600 + 300 + 200) + 2 * (26 * 16 + 26 * 6 + 16 * 6))],
         1e-12,
     ),
+    "shelled": (
+        # A 40 by 30 by 20 box with a 10 square boss 5 high and a hole of
+        # radius 3 through it, then hollowed to walls of 2 and opened below:
+        # the hollow is 36 by 26 by 18 with a 6 square core 5 high in the
+        # boss, less a tube of radius 5 left standing round the hole. Its
+        # area, face by face: outside, top, boss, rim below, hole, inside
+        # walls, ceiling, core and the tube.
+        [
+            (
+                24000 + 500 - pi * 9 * 20,
+                2 * (1200 - pi * 9) + 2 * 70 * 20 + 4 * 10 * 5 + 2 * pi * 3 * 20,
+            ),
+            (
+                24000 + 500 - pi * 9 * 20 - (36 * 26 * 18 + 36 * 5 - pi * 25 * 18),
+                2800 + (1100 - pi * 9) + 200 + 100 + (264 + pi * 16) + pi * 120
+                + 2232 + (900 - pi * 25) + 120 + 36 + pi * 180,
+            ),
+        ],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

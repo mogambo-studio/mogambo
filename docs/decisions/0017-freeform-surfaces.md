@@ -337,7 +337,15 @@ plane, and the measure saying it was out by nothing. Now each such edge
 is gone along, at 65 points, and how far it lies off each of its faces
 is found; that times the edge's length is allowed in area, and times
 how far the edge is from the point the sums are taken about in volume,
-each twice over for what lies between the points. Rounding is not
+each twice over for what lies between the points. That is an allowance
+and not a proof: 65 points find the greatest distance among themselves,
+not the greatest there is, and the doubling is for the rest; an edge
+that strayed far between two of them and nowhere else would be
+understated. Traced edges do not do that, their error rising and falling
+evenly between the points they were traced at, and on the cap the
+allowance is ten times what it is out by. The end of this is not a
+better allowance but none: an edge carried on its face in the face's
+own parameters is on it, and the sum is exact. Rounding is not
 counted. The cap says 2 parts in ten million, which covers what it is
 out by, as built and as read back from STEP, and a test holds it to
 that; the tee and the offset nozzle among the golden parts, which have

@@ -3,43 +3,87 @@
 # integration: a place not listed here fails it.
 #
 # file | message | how many times | why it cannot happen
-boolean/domain.rs | curves wind through the domain | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-boolean/geom.rs | NURBS surfaces are sampled, not solved | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-boolean/geom.rs | a frame's axes | 1 | the two axes come from an existing frame, or are built square to each other on the line above
-boolean/geom.rs | checked non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
-boolean/geom.rs | distinct centres | 1 | a vector whose length is checked just above, or a constant that is not zero
-boolean/geom.rs | perpendicular unit vectors | 1 | a vector whose length is checked just above, or a constant that is not zero
-boolean/geom.rs | sampled, not charted | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-boolean/mod.rs | a face has an origin | 2 | a collection this function built with at least one thing in it, or took the thing from
-boolean/mod.rs | an outer loop | 1 | a collection this function built with at least one thing in it, or took the thing from
-boolean/mod.rs | handled above | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-boolean/mod.rs | non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
-crossing.rs | ellipses and splines are left out of the exact check | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-extrude.rs | a frame's axes are perpendicular | 1 | the two axes come from an existing frame, or are built square to each other on the line above
-extrude.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
-extrude.rs | frame axes are perpendicular | 5 | the two axes come from an existing frame, or are built square to each other on the line above
-extrude.rs | freeform, or swept as two halves | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-extrude.rs | just found | 2 | the guard of the same match arm found it
-extrude.rs | swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-hollow.rs | a joint has a point | 2 | a collection this function built with at least one thing in it, or took the thing from
-hollow.rs | a run has a piece | 2 | a collection this function built with at least one thing in it, or took the thing from
-hollow.rs | as low | 1 | a collection this function built with at least one thing in it, or took the thing from
-hollow.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
-loft.rs | a spline is cubic: see `control` | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-loft.rs | the first piece | 1 | a collection this function built with at least one thing in it, or took the thing from
-mass.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
-mesh.rs | a side of the triangle | 1 | true of any triangle of the triangulation being walked
-mesh.rs | a triangle has three corners | 3 | true of any triangle of the triangulation being walked
-mesh.rs | the side is in the triangle | 1 | true of any triangle of the triangulation being walked
-offset.rs | circles are loops of their own | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-profile.rs | arcs have radii | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
-profile.rs | circles, ellipses and closed splines are not open segments | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-profile.rs | sketch references are checked | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
-revolve.rs | `ring` is called for full circles only | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-revolve.rs | a frame's axes | 7 | the two axes come from an existing frame, or are built square to each other on the line above
-revolve.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
-revolve.rs | an ellipse is swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-revolve.rs | an open segment starts at a point | 1 | only lines, arcs and open splines reach here, and each starts at a point
-revolve.rs | full circles are handled by `ring` | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-revolve.rs | made above, or not revolved yet | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
-revolve.rs | set before any region is built | 2 | both caps are named in `revolve` before `region` is called
+mogambo-modeling/boolean/domain.rs | curves wind through the domain | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/boolean/geom.rs | NURBS surfaces are sampled, not solved | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/boolean/geom.rs | a frame's axes | 1 | the two axes come from an existing frame, or are built square to each other on the line above
+mogambo-modeling/boolean/geom.rs | checked non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
+mogambo-modeling/boolean/geom.rs | distinct centres | 1 | a vector whose length is checked just above, or a constant that is not zero
+mogambo-modeling/boolean/geom.rs | perpendicular unit vectors | 1 | a vector whose length is checked just above, or a constant that is not zero
+mogambo-modeling/boolean/geom.rs | sampled, not charted | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/boolean/mod.rs | a face has an origin | 2 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/boolean/mod.rs | an outer loop | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/boolean/mod.rs | handled above | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/boolean/mod.rs | non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
+mogambo-modeling/crossing.rs | ellipses and splines are left out of the exact check | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/extrude.rs | a frame's axes are perpendicular | 1 | the two axes come from an existing frame, or are built square to each other on the line above
+mogambo-modeling/extrude.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/extrude.rs | frame axes are perpendicular | 5 | the two axes come from an existing frame, or are built square to each other on the line above
+mogambo-modeling/extrude.rs | freeform, or swept as two halves | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/extrude.rs | just found | 2 | the guard of the same match arm found it
+mogambo-modeling/extrude.rs | swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/hollow.rs | a joint has a point | 2 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/hollow.rs | a run has a piece | 2 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/hollow.rs | as low | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/hollow.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/loft.rs | a spline is cubic: see `control` | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/loft.rs | the first piece | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/mass.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/mesh.rs | a side of the triangle | 1 | true of any triangle of the triangulation being walked
+mogambo-modeling/mesh.rs | a triangle has three corners | 3 | true of any triangle of the triangulation being walked
+mogambo-modeling/mesh.rs | the side is in the triangle | 1 | true of any triangle of the triangulation being walked
+mogambo-modeling/offset.rs | circles are loops of their own | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/profile.rs | arcs have radii | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
+mogambo-modeling/profile.rs | circles, ellipses and closed splines are not open segments | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/profile.rs | sketch references are checked | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
+mogambo-modeling/revolve.rs | `ring` is called for full circles only | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/revolve.rs | a frame's axes | 7 | the two axes come from an existing frame, or are built square to each other on the line above
+mogambo-modeling/revolve.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
+mogambo-modeling/revolve.rs | an ellipse is swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/revolve.rs | an open segment starts at a point | 1 | only lines, arcs and open splines reach here, and each starts at a point
+mogambo-modeling/revolve.rs | full circles are handled by `ring` | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/revolve.rs | made above, or not revolved yet | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+mogambo-modeling/revolve.rs | set before any region is built | 2 | both caps are named in `revolve` before `region` is called
+
+# The other crates a document, a script or a file reaches.
+mogambo-document/build.rs | `known` gives a known dimension | 1 | `known` turns a bare number into a known dimension and leaves the rest, which are known, alone
+mogambo-document/build.rs | checked | 2 | `want(n, true)` on the line before refuses a constraint that has no value
+mogambo-document/build.rs | checked above | 1 | inside `if args.contains_key("body")`, and `word` gives a value for a key that is there
+mogambo-document/build.rs | not empty | 1 | `min` and `max` with no argument are refused at the top of the arm
+mogambo-engine/modelling.rs | a blend acts on a body | 1 | a blend feature is only ever made with the body it acts on
+mogambo-engine/modelling.rs | a deletion acts on a body | 1 | a deletion feature is only ever made with the body it acts on
+mogambo-engine/modelling.rs | a frame's own axes | 2 | the normal and x of an existing frame, or its normal turned about, are square to each other
+mogambo-engine/modelling.rs | a move acts on a body | 1 | a move feature is only ever made with the body it acts on
+mogambo-engine/modelling.rs | a pattern of a body acts on it | 1 | a pattern of a body is only ever made with that body
+mogambo-engine/modelling.rs | a push acts on a body | 1 | a push feature is only ever made with the body it acts on
+mogambo-engine/modelling.rs | a shell acts on a body | 1 | a shell of a body is only ever made with that body
+mogambo-engine/modelling.rs | a split acts on a body | 1 | a split feature is only ever made with the body it acts on
+mogambo-engine/modelling.rs | an unused identifier exists | 1 | the names tried have no end and a sketch has finitely many
+mogambo-engine/modelling.rs | at least one place | 1 | a hole with no point to stand at is refused before the loop that makes the tool
+mogambo-engine/modelling.rs | checked above | 1 | `sketch_state(id)?` on the line before fails if there is no such sketch
+mogambo-engine/modelling.rs | checked when the feature was made | 1 | a pattern or a mirror of a feature that makes a new body is refused when it is made, so what is combined has a body
+mogambo-engine/modelling.rs | checked when the mirror was made | 1 | a mirror of anything but an extrusion or a revolution is refused when it is made
+mogambo-engine/modelling.rs | checked when the shell was made | 1 | a shell of anything but an extrusion or a revolution is refused when it is made, and revolutions are dealt with just above
+mogambo-engine/modelling.rs | coordinate axes are perpendicular | 2 | two of X, Y and Z
+mogambo-engine/modelling.rs | new bodies are not combined | 1 | every caller has a feature that joins, cuts or intersects; one that makes a new body returns before
+mogambo-engine/modelling.rs | not a modelling command | 1 | the engine sends here only the commands it lists by name, each of which has an arm; a command left out would fail every test that uses it, whatever the model
+mogambo-engine/modelling.rs | one body | 1 | inside `if read.len() == 1`
+mogambo-engine/modelling.rs | only lines and arcs are collected | 1 | the list gone through was filled with lines and arcs alone, any other curve in a path being refused as it is read
+mogambo-engine/modelling.rs | the sketch plane's own axes | 3 | the normal and x of the sketch's plane, moved along the normal
+mogambo-engine/modelling.rs | the sketch's own axes | 1 | the x and y of the sketch's plane
+mogambo-exchange/picture.rs | a distance code | 1 | the table of distances starts at 1 and a match is at least 1 back
+mogambo-exchange/picture.rs | a length code | 1 | the table of lengths starts at 3, and this is inside `if best.0 >= 3`
+mogambo-exchange/step.rs | a value has a count | 1 | a count is pushed with every value, and this is where a value was found
+mogambo-geometry/surface.rs | handled above | 2 | a NURBS surface returns four lines up
+mogambo-json/lib.rs | ASCII | 2 | only bytes that are ASCII digits, signs, a point or an exponent were stepped over; or four checked to be hex digits
+mogambo-json/lib.rs | checked digits | 1 | the four bytes were checked to be hex digits on the lines before
+mogambo-json/lib.rs | false | 1 | not a panic: the parser's own method `expect`, which returns an error
+mogambo-json/lib.rs | null | 1 | not a panic: the parser's own method `expect`, which returns an error
+mogambo-json/lib.rs | true | 1 | not a panic: the parser's own method `expect`, which returns an error
+mogambo-sketch/linalg.rs | the loop ends first | 1 | the loop runs only while one of the two lists has something left
+mogambo-sketch/solve.rs | v is on the stack | 1 | Tarjan's algorithm: v was pushed when it was first reached and is popped only here
+mogambo-sketch/system.rs | arc sources name arcs | 1 | an arc source is made only from an entity that is an arc
+mogambo-sketch/system.rs | constraints are checked to refer to curves | 1 | `Sketch::constrain` refuses a constraint whose references are not of the kinds it needs
+mogambo-sketch/system.rs | constraints are checked to refer to lines | 1 | `Sketch::constrain` refuses a constraint whose references are not of the kinds it needs
+mogambo-topology/brep.rs | fewer than 2^32 entities | 1 | four thousand million entities do not fit in memory
+mogambo-topology/name.rs | ASCII | 1 | only ASCII bytes are accepted into the slice
+mogambo-topology/name.rs | fewer than 2^32 names | 1 | four thousand million names do not fit in memory

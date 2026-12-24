@@ -1,11 +1,11 @@
-"""Fails if the modelling kernel can panic somewhere not accounted for.
+"""Fails if Mogambo can panic, on a model, somewhere not accounted for.
 
 Usage: python check_panics.py [--write]
 
 A solid modeller must refuse what it cannot do, with a reason, and never
-panic on a model a person or a file can give it. This looks through
-`crates/mogambo-modeling/src`, outside its tests, for every place that
-would panic: `.unwrap()`, `.expect(...)`, `unreachable!`, `panic!`,
+panic on a model a person or a file can give it. This looks through the
+source of every crate a document, a script or a file reaches, outside
+its tests, for every place that would panic: `.unwrap()`, `.expect(...)`, `unreachable!`, `panic!`,
 `todo!` and `unimplemented!`.
 
 `.unwrap()`, `panic!`, `todo!`, `unimplemented!` and a bare `unreachable!()`
@@ -26,7 +26,19 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "crates" / "mogambo-modeling" / "src"
+# Not the application's shell or the command line, which talk to the
+# system and are not reached by a model, nor the tests' own kit.
+CRATES = [
+    "mogambo-document",
+    "mogambo-engine",
+    "mogambo-exchange",
+    "mogambo-geometry",
+    "mogambo-json",
+    "mogambo-math",
+    "mogambo-modeling",
+    "mogambo-sketch",
+    "mogambo-topology",
+]
 ALLOWED = ROOT / "tools" / "panics-allowed.txt"
 
 NEVER = re.compile(r"\.unwrap\(\)|\bpanic!\(|\btodo!\(|\bunimplemented!\(|\bunreachable!\(\s*\)")
@@ -35,11 +47,14 @@ SAID = re.compile(r'(?:\.expect|\bunreachable!)\(\s*"((?:[^"\\]|\\.)*)"')
 
 def sites():
     found, never = Counter(), []
-    for path in sorted(SOURCE.rglob("*.rs")):
+    paths = []
+    for crate in CRATES:
+        source = ROOT / "crates" / crate / "src"
+        paths += [(p, f"{crate}/{p.relative_to(source).as_posix()}") for p in sorted(source.rglob("*.rs"))]
+    for path, name in paths:
         text = path.read_text()
         cut = text.find("#[cfg(test)]")
         body = text if cut < 0 else text[:cut]
-        name = path.relative_to(SOURCE).as_posix()
         for number, line in enumerate(body.split("\n"), 1):
             if line.lstrip().startswith("//"):
                 continue

@@ -1892,6 +1892,28 @@ impl Engine {
         sketch: &str,
         shape: &Shape,
     ) -> Result<mogambo_topology::Body, CommandError> {
+        // What acts on a body as it stands has no tool to repeat. A
+        // document can ask for one to be repeated, and is told so.
+        let no_tool = || {
+            CommandError::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "feature \"{id}\": what it repeats is not drawn from a sketch and cannot be repeated: a pattern, a push, a deletion, a round, a shell, a copy, a split, a move or an import"
+                ),
+            )
+            .with_hint("repeat an extrusion, a revolution, a sweep, a loft, a hole or a mirror of one")
+        };
+        if !matches!(
+            shape,
+            Shape::Extrude { .. }
+                | Shape::Hole { .. }
+                | Shape::Revolve { .. }
+                | Shape::Sweep { .. }
+                | Shape::Loft { .. }
+                | Shape::Mirror { .. }
+        ) {
+            return Err(no_tool());
+        }
         let s = self.sketch_state(sketch)?;
         match shape {
             Shape::Extrude {
@@ -1967,6 +1989,22 @@ impl Engine {
                     CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
                 })
             }
+            // A mirror's tool is the tool of what it reflects, reflected:
+            // so a mirror can be repeated in a pattern as what it
+            // reflects can.
+            Shape::Mirror {
+                source,
+                origin,
+                normal,
+            } => {
+                let original = self
+                    .state
+                    .features
+                    .iter()
+                    .find(|f| &f.id == source)
+                    .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+                self.mirrored_tool(id, sketch, &original.shape, *origin, *normal)
+            }
             Shape::Pattern { .. }
             | Shape::PatternAlong { .. }
             | Shape::PatternBody { .. }
@@ -1980,10 +2018,7 @@ impl Engine {
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
-            | Shape::Shell { .. }
-            | Shape::Mirror { .. } => {
-                unreachable!("only sketch features have a tool of their own")
-            }
+            | Shape::Shell { .. } => Err(no_tool()),
         }
     }
 

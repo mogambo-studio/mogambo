@@ -277,7 +277,7 @@ jobs:
         run: rustup toolchain install
       - name: Check the golden reports against sums done by hand
         run: python3 tools/check_goldens.py
-      - name: No place the modelling kernel can panic that is not accounted for
+      - name: No place a model can make Mogambo panic that is not accounted for
         run: python3 tools/check_panics.py
       - name: Export the reference parts
         run: |

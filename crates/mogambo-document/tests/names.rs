@@ -640,3 +640,267 @@ fn names_through_patterns_and_mirrors() {
         "{right} right and {gone} gone, where 379 and 12 were before"
     );
 }
+
+/// A box from (`x0`, `y0`, `z0`) to (`x1`, `y1`, `z1`) as a body of its
+/// own called `name`, to see what stands in that place.
+fn probe(name: &str, [x0, y0, z0]: [f64; 3], [x1, y1, z1]: [f64; 3]) -> String {
+    format!(
+        "sketch {name}_s on plane(origin: (0, 0, {z0}), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point a at ({x0}, {y0})\n  point b at ({x1}, {y0})\n  point c at ({x1}, {y1})\n  point d at ({x0}, {y1})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = {}\n}}\n\n",
+        z1 - z0
+    )
+}
+
+/// A post repeated as a whole body, in a row and in a row of rows, and a
+/// hole reflected and the reflection repeated; and a face of one copy
+/// then named, by the place it has, and pushed, drilled into, or pushed
+/// after a later cut split it in two. Every post of a row has the same
+/// size, so the volume cannot say which was changed: a small body stands
+/// where each post's change would be, and what it shares with the row
+/// says which. Figures by hand: a post is a b h; a push adds the face's
+/// area times how far; a notch 2 wide and 1 deep takes 2 h, and is deeper
+/// by the push after it.
+#[test]
+fn names_through_patterns_of_bodies_and_of_mirrors() {
+    let pi = std::f64::consts::PI;
+    let mut rng = Rng::new(0x424F_4459);
+    let (mut right, mut refused) = (0, Vec::new());
+    let mut check = |what: &str, text: &str, want: &[f64]| match measures_of(text) {
+        Ok(got) => {
+            assert_eq!(got.len(), want.len(), "{what}\n{text}");
+            for (g, w) in got.iter().zip(want) {
+                assert!(
+                    (g - w).abs() <= 1e-9 * w.abs() + 1e-9,
+                    "{what}: measured {got:?}, not {want:?}\n{text}"
+                );
+            }
+            right += 1;
+        }
+        Err(why) => refused.push(format!("{what}: {why}")),
+    };
+    for _ in 0..10 {
+        let (a, b, h) = (
+            8.0 + rng.index(4) as f64,
+            6.0 + rng.index(3) as f64,
+            4.0 + rng.index(3) as f64,
+        );
+        let n = 3 + rng.index(2);
+        let s = a + 4.0 + rng.index(3) as f64;
+        let p = 1.0 + rng.index(2) as f64;
+        let post = format!(
+            "sketch base on xy {{\n  point a at (0, 0)\n  point b at ({a}, 0)\n  point c at ({a}, {b})\n  point d at (0, {b})\n  line l1 from a to b\n  line l2 from b to c\n  line l3 from c to d\n  line l4 from d to a\n}}\n\nextrude post {{\n  sketch = base\n  distance = {h}\n}}\n\npattern row {{\n  body = post\n  count = {n}\n  along = x\n  spacing = {s}\n}}\n\n"
+        );
+        let one = a * b * h;
+        let measures = |probes: usize| {
+            let mut out = String::from("expect volume(post) = 1 within 100000000 %\n");
+            for j in 0..probes {
+                out += &format!("expect interference(post, see{j}) = 1 within 100000000 %\n");
+            }
+            out
+        };
+        // Over each post's top, beside each post's side at x = a, and
+        // down each post's middle.
+        let above: String = (0..n)
+            .map(|j| {
+                let x = j as f64 * s;
+                probe(
+                    &format!("see{j}"),
+                    [x + 1.0, 1.0, h],
+                    [x + 3.0, 3.0, h + 1.0],
+                )
+            })
+            .collect();
+        let beside: String = (0..n)
+            .map(|j| {
+                let x = j as f64 * s + a;
+                probe(&format!("see{j}"), [x, 0.0, 0.0], [x + 1.0, 2.0, h])
+            })
+            .collect();
+        let within: String = (0..n)
+            .map(|j| {
+                let x = j as f64 * s + a / 2.0;
+                probe(
+                    &format!("see{j}"),
+                    [x - 0.5, b / 2.0 - 0.5, 0.0],
+                    [x + 0.5, b / 2.0 + 0.5, h],
+                )
+            })
+            .collect();
+        for k in 1..=n {
+            let at = |hit: f64, miss: f64| -> Vec<f64> {
+                (0..n)
+                    .map(|j| if j + 1 == k { hit } else { miss })
+                    .collect()
+            };
+            let mut want = vec![n as f64 * one + a * b * p];
+            want.extend(at(4.0, 0.0));
+            check(
+                &format!("the top of post {k} of {n}, pushed"),
+                &format!(
+                    "{post}push up {{\n  face = of(row, {k}, end(post))\n  distance = {p}\n}}\n\n{above}{}",
+                    measures(n)
+                ),
+                &want,
+            );
+            let mut want = vec![n as f64 * one + b * h * p];
+            want.extend(at(2.0 * h, 0.0));
+            check(
+                &format!("a side of post {k} of {n}, pushed"),
+                &format!(
+                    "{post}push out {{\n  face = of(row, {k}, side(post, l2))\n  distance = {p}\n}}\n\n{beside}{}",
+                    measures(n)
+                ),
+                &want,
+            );
+            // A hole of radius 1 down the middle of the post, drawn on
+            // its top in the top's own coordinates, which are the
+            // profile's under it. The probe is a prism a unit square
+            // across down the same middle: its corners are 0.71 from the
+            // axis, so the hole holds all of it, and a post with no hole
+            // holds all of it too.
+            let mut want = vec![n as f64 * one - pi * h];
+            want.extend(at(0.0, h));
+            check(
+                &format!("the top of post {k} of {n}, drilled into"),
+                &format!(
+                    "{post}sketch dot on of(row, {k}, end(post)) {{\n  point o at ({}, {})\n  circle c centre o radius 1\n}}\n\nextrude drill {{\n  sketch = dot\n  distance = -{h}\n  operation = cut\n  body = post\n}}\n\n{within}{}",
+                    a / 2.0,
+                    b / 2.0,
+                    measures(n)
+                ),
+                &want,
+            );
+            // A notch 2 wide and 1 deep cut into the side of post k at
+            // x = a, about its middle, and the side then pushed by name:
+            // both pieces of it move, and the notch is deeper by as much.
+            let x = (k - 1) as f64 * s + a;
+            let notch = format!(
+                "sketch nick on xy {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude notch {{\n  sketch = nick\n  distance = {h}\n  operation = cut\n  body = post\n}}\n\n",
+                x - 1.0,
+                b / 2.0 - 1.0,
+                x + 1.0,
+                b / 2.0 - 1.0,
+                x + 1.0,
+                b / 2.0 + 1.0,
+                x - 1.0,
+                b / 2.0 + 1.0
+            );
+            let mut want = vec![n as f64 * one + b * h * p - 2.0 * (1.0 + p) * h];
+            want.extend(at(2.0 * h, 0.0));
+            check(
+                &format!("a side of post {k} of {n}, cut in two by a notch and then pushed"),
+                &format!(
+                    "{post}{notch}push out {{\n  face = of(row, {k}, side(post, l2))\n  distance = {p}\n}}\n\n{beside}{}",
+                    measures(n)
+                ),
+                &want,
+            );
+        }
+        // A second row of the whole row, further along y, and the top of
+        // one of its posts.
+        let k = 1 + rng.index(n);
+        let over: String = (0..n)
+            .map(|j| {
+                let x = j as f64 * s;
+                probe(
+                    &format!("see{j}"),
+                    [x + 1.0, b + 4.0, h],
+                    [x + 3.0, b + 6.0, h + 1.0],
+                )
+            })
+            .collect();
+        let mut want = vec![2.0 * n as f64 * one + a * b * p];
+        want.extend((0..n).map(|j| if j + 1 == k { 4.0 } else { 0.0 }));
+        check(
+            &format!("the top of post {k} of the second row of rows, pushed"),
+            &format!(
+                "{post}pattern again {{\n  body = post\n  count = 2\n  along = y\n  spacing = {}\n}}\n\npush up {{\n  face = of(again, 2, of(row, {k}, end(post)))\n  distance = {p}\n}}\n\n{over}{}",
+                b + 3.0,
+                measures(n)
+            ),
+            &want,
+        );
+
+        // A hole reflected, and the reflection repeated in a row.
+        let (w, d) = (90.0 + rng.index(20) as f64, 40.0 + rng.index(20) as f64);
+        let rho = 2.0 + 0.5 * rng.index(3) as f64;
+        let base = plate(w, d, h, rng.next_u64(), None, None);
+        let mirrored = format!(
+            "{}mirror other {{\n  feature = bore\n  across = plane(0, {}, 0, 0, 1, 0)\n}}\n\npattern row {{\n  feature = other\n  count = 3\n  along = x\n  spacing = {s}\n}}\n\n",
+            bore_at(10.0, 12.0, rho, h),
+            d / 2.0
+        );
+        let spots = [
+            (10.0, 12.0),
+            (10.0, d - 12.0),
+            (10.0 + s, d - 12.0),
+            (10.0 + 2.0 * s, d - 12.0),
+        ];
+        let (hole, pin) = (pi * rho * rho * h, pi * h);
+        check(
+            "a mirror's hole repeated in a row",
+            &format!("{base}{mirrored}{}", pins(&spots, h)),
+            &[w * d * h - 4.0 * hole, 0.0, 0.0, 0.0, 0.0],
+        );
+        for k in 1..=3 {
+            let mut want = vec![w * d * h - 3.0 * hole];
+            want.extend((0..4).map(|j| if j == k { pin } else { 0.0 }));
+            check(
+                &format!("place {k} of a row of a mirror's hole, taken away"),
+                &format!(
+                    "{base}{mirrored}delete gone {{\n  face = of(row, {k}, of(other, side(bore, c)))\n}}\n\n{}",
+                    pins(&spots, h)
+                ),
+                &want,
+            );
+        }
+    }
+    println!(
+        "names through patterns of bodies and of mirrors: {right} right, {} refused",
+        refused.len()
+    );
+    refused.sort();
+    refused.dedup();
+    for r in refused.iter().take(12) {
+        println!("  refused: {r}");
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(right >= 182, "{right} right, where 182 were before");
+}
+
+/// What cannot be repeated says so. A pattern of a mirror once brought
+/// the whole program down, and is now made; these are the ones that are
+/// refused, each with its reason.
+#[test]
+fn what_cannot_be_repeated_is_refused_with_a_reason() {
+    let base = plate(80.0, 40.0, 6.0, 1, None, None);
+    let bore = bore_at(10.0, 10.0, 3.0, 6.0);
+    let row = "pattern row {\n  feature = bore\n  count = 3\n  along = x\n  spacing = 15\n}\n\n";
+    for (what, text, reason) in [
+        (
+            "a pattern of a push",
+            format!(
+                "{base}push out {{\n  face = side(plate, l2)\n  distance = 1\n}}\n\npattern more {{\n  feature = out\n  count = 2\n  along = y\n  spacing = 8\n}}\n\n"
+            ),
+            "is not drawn from a sketch and cannot be repeated",
+        ),
+        (
+            "a pattern of a pattern of a feature",
+            format!(
+                "{base}{bore}{row}pattern more {{\n  feature = row\n  count = 2\n  along = y\n  spacing = 8\n}}\n\n"
+            ),
+            "is itself a pattern",
+        ),
+        (
+            "a mirror of a pattern",
+            format!(
+                "{base}{bore}{row}mirror back {{\n  feature = row\n  across = plane(0, 20, 0, 0, 1, 0)\n}}\n\n"
+            ),
+            "is not an extrusion or revolution",
+        ),
+    ] {
+        match volume_of(&text) {
+            Err(why) => assert!(why.contains(reason), "{what}: {why}"),
+            Ok(v) => panic!("{what}: built, {v}"),
+        }
+    }
+}

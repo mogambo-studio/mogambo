@@ -382,6 +382,7 @@ chamfer <name> {
 
 pattern <name> {
   feature = <feature>                          # one that joins, cuts or intersects,
+                                               # or a mirror of one;
                                                # or body = <body>: the whole body,
                                                # its copies joined to it
   count = <number>                             # places in all, the original included

@@ -585,7 +585,7 @@ impl Builder {
                                     },
                                 ) = (known(x), known(y))
                                 else {
-                                    unreachable!()
+                                    unreachable!("`known` gives a known dimension")
                                 };
                                 Dim::Known {
                                     length: la + sign * lb,

@@ -233,3 +233,16 @@ solids.
 Refusing unsupported configurations means some valid designs are rejected
 until the table grows. The error names the faces involved, so the user, or
 an agent, can change the design or report the case.
+
+## The surface a merged face keeps
+
+Faces that lie on one surface to within the resolution, and meet along
+an edge, become one face. Their surfaces are the same only to the
+resolution, so the face must choose one, and it keeps the surface its
+whole boundary lies on: the edges that are left are exact curves, and a
+face whose surface passes through them is exact, where a face on the
+other surface would be off its own edges by the difference. Where the
+boundary lies on none of them or on several, the surface of the face
+that brought the most edge is kept. This is the rule for imported
+geometry (record 0021) applied to our own: the edges and surfaces of a
+body agree to the last digit, not only to the resolution.

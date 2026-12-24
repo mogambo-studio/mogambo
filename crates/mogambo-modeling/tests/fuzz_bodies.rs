@@ -27,9 +27,18 @@ fn iterations(default: usize) -> usize {
         .unwrap_or(default)
 }
 
+std::thread_local! {
+    /// Whether a body made since this was last cleared was placed a hair
+    /// off the grid.
+    static HAIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A coordinate on the grid, moved by nothing, a hair or a half.
 fn place(rng: &mut Rng) -> f64 {
-    let nudge = [0.0, 0.0, 0.0, 1e-6, -1e-5, 1e-4, -1e-3, 0.5][rng.index(8)];
+    let nudge: f64 = [0.0, 0.0, 0.0, 1e-6, -1e-5, 1e-4, -1e-3, 0.5][rng.index(8)];
+    if nudge != 0.0 && nudge.abs() < 0.1 {
+        HAIR.with(|h| h.set(true));
+    }
     rng.index(5) as f64 * 2.0 + nudge
 }
 
@@ -158,7 +167,9 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     for case in 0..iterations(150) {
+        HAIR.with(|h| h.set(false));
         let ((a, a_is), (b, b_is)) = (any("a", &mut rng), any("b", &mut rng));
+        let hair = HAIR.with(std::cell::Cell::get);
         if case < from {
             continue;
         }
@@ -180,12 +191,20 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
                 refused += 1;
             }
         }
-        // Held to what the model's resolution allows. Faces within ten
-        // resolutions of one another are one face (record 0013), so two
-        // bodies a hair apart may each be read a hair either way, over as
-        // much as their whole area: the laws may be out by that, and by
-        // no more. A piece missing or doubled is far outside it.
-        let slack = 10.0 * a.tolerance().resolution() * (area_a + area_b);
+        // What the laws are held to. An edge where two curved faces
+        // cross has no closed form and is traced to a fraction of the
+        // resolution (record 0017), which a volume out to it shows as
+        // about a part in ten million. And two bodies placed a hair apart
+        // may each be read a hair either way over as much as their whole
+        // area, faces within ten resolutions being one face (record
+        // 0013); that is allowed only to pairs that were so placed. A
+        // piece missing or doubled is far outside either.
+        let traced = 1e-7 * (va + vb);
+        let slack = if hair {
+            traced + 10.0 * a.tolerance().resolution() * (area_a + area_b)
+        } else {
+            traced
+        };
         if let (Some(joined), Some(common)) = (joined, common) {
             assert!(
                 (joined + common - va - vb).abs() <= slack,

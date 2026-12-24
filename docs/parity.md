@@ -144,12 +144,15 @@ balls, domes and spindles, are joined, cut and intersected in pairs
 every body answered must measure and mesh, and the answers must keep the
 laws of sets, the volume joined and the volume in common being the two
 volumes together. Two thousand pairs, six thousand operations: 5729
-answered, 271 refused, none panicked, the laws kept to what the model's
-resolution allows. Found by it and to do: where two faces lie within the
-resolution of one another, the face they become may take the smaller
-one's plane and keep the larger one's edges, which is valid to the
-resolution but shifts the volume by up to the resolution times the area;
-the larger face's plane should be the one kept.
+answered, 271 refused, none panicked. The laws are held to a part in
+ten million of the two volumes, which is what an edge traced where
+curved faces cross allows; pairs placed a hair apart are allowed the
+resolution over their area besides, since which side of a hair a face is
+read on is not theirs to say. Found by it and mended: faces within the
+resolution of one another, made one face, took whichever surface came
+first, which could be a plane a hair off the edges the face kept. The
+face now keeps the surface its whole boundary lies on, and the largest
+face's where that does not decide it.
 
 ## Manufacturing and analysis
 

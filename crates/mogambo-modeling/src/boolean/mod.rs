@@ -2009,12 +2009,58 @@ impl Work {
                 out.push(faces[group[0]].clone());
                 continue;
             }
-            let rep = &faces[group[0]];
             let halves: Vec<(usize, Sense)> = group
                 .iter()
                 .flat_map(|&k| faces[k].loops.iter().flatten().copied())
                 .filter(|(e, _)| !removed.contains(e))
                 .collect();
+            // The faces joined lie on surfaces that are one surface to
+            // within the resolution, but not to the last digit: two flat
+            // sides a hair apart, say. The face they become keeps the
+            // surface its whole boundary lies on, so that it is exact and
+            // not merely within the resolution; and where the boundary
+            // lies on none of them, or on several, the surface of the
+            // largest, by the length of the edges it brings.
+            let off = |k: usize| {
+                let surface = &self.faces[faces[k].face].surface;
+                halves
+                    .iter()
+                    .flat_map(|&(e, _)| {
+                        let edge = &self.edges[e];
+                        (0..=2).map(move |m| {
+                            edge.curve
+                                .point(edge.t0 + (edge.t1 - edge.t0) * f64::from(m) / 2.0)
+                        })
+                    })
+                    .map(|p| geom::surface_distance(p, surface))
+                    .fold(0.0, f64::max)
+            };
+            let brings = |k: usize| {
+                faces[k]
+                    .loops
+                    .iter()
+                    .flatten()
+                    .map(|&(e, _)| self.edges[e].length())
+                    .sum::<f64>()
+            };
+            let exact = 1e-3 * self.res();
+            let best = group
+                .iter()
+                .copied()
+                .min_by(|&x, &y| {
+                    // On it, or not; then the larger; then the first.
+                    let (ox, oy) = (off(x), off(y));
+                    (ox > exact)
+                        .cmp(&(oy > exact))
+                        .then(if ox > exact && oy > exact {
+                            ox.total_cmp(&oy)
+                        } else {
+                            core::cmp::Ordering::Equal
+                        })
+                        .then(brings(y).total_cmp(&brings(x)))
+                })
+                .unwrap_or(group[0]);
+            let rep = &faces[best];
             let members: Vec<usize> = group
                 .iter()
                 .flat_map(|&k| faces[k].members.iter().copied())

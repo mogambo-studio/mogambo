@@ -112,6 +112,27 @@ fillet corners, shells of changed bodies, direct editing.
 | Assistant in the application, with the person's own key | 2 | partial: macOS, Windows and Linux; the key in the system's keeper, requests made by the shell, changes as undoable edits. On Windows and Linux every build keeps a test key in the real keeper, sends it over HTTPS to a stand-in for the service and forgets it; the prompts that ask for the key on Windows and Linux have never been run and need a hands-on check on each, and no system has been tried against the live service yet |
 | Batch variation of designs | 4 | planned |
 
+## The problems solid modellers struggle with
+
+These are worked through on purpose, not met by accident while building
+features. Each has a stress set: cases with a figure worked out by hand,
+many of them generated, under one rule. **The answer is right, or the
+operation is refused with a reason. A wrong figure fails the build.** The
+count answered right may not fall. The sets are in
+`crates/mogambo-modeling/tests/hard.rs`; run with `--nocapture` they print
+what was refused and why.
+
+| Problem | How it is tested hard | Where it stands |
+|---|---|---|
+| Coincident and overlapping faces | 120 pairs of boxes with corners on a coarse grid, so they share faces, parts of faces, edges and corners; joined, cut and intersected; volumes by the overlap of the boxes | 351 of 360 right, none wrong. The 9 refused are joins of boxes that touch only along an edge, which is not a solid; refused as that |
+| Tangent and nearly tangent booleans | A cylinder dipping into a block's flat side by 1 down to 0.000003, touching, and clear by as little; what is common is a sliver of circle of known area. Two equal cylinders crossing square (Steinmetz, 16r³/3) | 29 of 42 right, none wrong. **Found:** dipping in by 0.001 the cut and the common part are refused ("could not close the result"), though 0.01 and 0.0001 are answered; clear of the block by 0.0001 or less the join is refused with the wrong reason, where it should be two lumps; joins within the resolution of touching are refused as touching along a line, which is right. Equal cylinders crossing are refused as not handled. The first two are faults to fix; next |
+| Sliver faces and edges | A slab, a cup's walls and a step, each 1 down to 0.000001 thick, across and below the model's resolution | 27 of 27 right. Needs slivers at an angle and slivers of curved faces added |
+| Tolerance mismatch on imported STEP, and healing | A set of STEP files written loose on purpose: edges off their surfaces and vertices off their edges by 10 to 10,000 times our resolution, gaps between faces, duplicated and reversed faces; each must import to the right volume or be refused saying which entity is out and by how much. Checked against OpenCASCADE reading the same files | no set yet. Import takes exact files only; no healing |
+| Fillets that consume faces, vertex blends, variable radius | Radii swept up through the size of the neighbouring face and past it; three edges meeting at a corner with equal and unequal radii; convex and concave mixed. Volumes by closed form (the rounded box in the goldens is the first) | no set yet. Fillets on straight edges and rims, ball corners where three equal rounds meet |
+| Shells and offsets that pass through themselves | Thickness swept up through the least radius of curvature inside the body and past it, and through half the narrowest wall; the result right or refused, never a body that passes through itself. Curvature is now a query (`Surface::curvatures`), so the least radius is known before offsetting | no set yet. Shells of extrusions and revolutions |
+| Names through rebuilds | Documents rebuilt after each of a list of edits (a dimension changed, a feature added before, a sketch curve split, a hole added on a named face); every reference must resolve to the same thing or fail saying which name is gone. Generated edits, and a check that no two entities of a body share a name | partly: names are tested per feature, and a body with two entities of one name does not check. No generated set |
+| Degenerate surfaces: poles and apexes | Cones to their tip, spheres, domes of revolution and splines ending on the axis; measured, meshed, cut through the pole and beside it by less and less | partly: mass properties handle poles; meshing and booleans do not and say so; a spline ending on the axis is refused |
+
 ## Manufacturing and analysis
 
 | Feature | Stage | Status |
@@ -120,6 +141,6 @@ fillet corners, shells of changed bodies, direct editing.
 | Robotics export: URDF, MJCF, SDF, USD | 3 | planned |
 | Rendering and appearances | 2 | planned |
 | CAM: 2.5-axis milling, turning, then 3- and 5-axis | 6 | planned |
-| Simulation: linear static FEA, modal, thermal | 7 | planned |
+| Simulation: linear static FEA, modal, thermal | 7 | planned; designed in record 0020: the mesh, fields, the first elements, how loads hold to persistent names, our own sparse solvers with an established one as oracle, and verification by patch tests, closed forms, convergence rates and the NAFEMS benchmarks. Curvature and curve length, which meshing needs, are in |
 | Simulation: motion studies, nonlinear, CFD | 7 | planned |
 | Design for manufacture checks (draft, wall thickness, undercuts) | 5 | planned |

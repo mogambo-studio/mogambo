@@ -23,7 +23,7 @@ pub use boolean::{BooleanError, BooleanOp, OnFace, boolean, point_on_face};
 pub use extrude::{ExtrudeError, extrude};
 pub use hollow::{HollowError, hollow, push_face, remove_face};
 pub use loft::{LoftError, loft, loft_guided, loft_through};
-pub use mass::{MassError, MassProperties, mass_properties};
+pub use mass::{MassError, MassProperties, mass_properties, set_measuring_work};
 pub use mesh::{Mesh, MeshError, MeshOptions, MeshParts, tessellate, tessellate_parts};
 pub use offset::{offset_sketch, offset_sketch_each, shell_revolved_profile};
 pub use profile::{Profile, ProfileError, ProfileLoop, Segment, profiles};

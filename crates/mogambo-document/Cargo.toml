@@ -13,6 +13,7 @@ mogambo-json.workspace = true
 mogambo-math.workspace = true
 
 [dev-dependencies]
+mogambo-modeling.workspace = true
 mogambo-testkit.workspace = true
 
 [lints]

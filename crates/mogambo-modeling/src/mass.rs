@@ -229,6 +229,22 @@ const HALVINGS: u32 = 40;
 const ACROSS: u32 = 96;
 const ALONG: u32 = 24;
 
+thread_local! {
+    /// The rules a stretch may spend, across a face and along an edge, on
+    /// this thread.
+    static WORK: Cell<(u32, u32)> = const { Cell::new((ACROSS, ALONG)) };
+}
+
+/// Sets the rules a stretch may spend settling, across a face and along
+/// an edge, for measures made on this thread from now on, and returns
+/// what they were. It is for tests, which have no other way to see a
+/// measure that did not settle: every body there is settles with the
+/// work it is ordinarily allowed.
+#[doc(hidden)]
+pub fn set_measuring_work(across: u32, along: u32) -> (u32, u32) {
+    WORK.with(|w| w.replace((across, along)))
+}
+
 /// The natural size of each moment over an area at a reach.
 fn natural(area: f64, reach: f64) -> [f64; 11] {
     let (first, second) = (area * reach * reach, area * reach * reach * reach);
@@ -396,7 +412,7 @@ impl FaceIntegrator<'_> {
                 m.add(&settled(
                     &mut at,
                     (w2[0], w2[1]),
-                    ACROSS,
+                    WORK.with(Cell::get).0,
                     &self.size,
                     &self.across,
                 ));
@@ -682,7 +698,8 @@ fn coedge_moments(
                 m.add_scaled(&inner, dv);
                 m
             };
-            total.add(&settled(&mut at, (a, b), ALONG, &it.size, &it.along));
+            let along = WORK.with(Cell::get).1;
+            total.add(&settled(&mut at, (a, b), along, &it.size, &it.along));
             let mut along = it.along.get();
             for (sum, w) in along.iter_mut().zip(worst) {
                 *sum += w * whole_v;

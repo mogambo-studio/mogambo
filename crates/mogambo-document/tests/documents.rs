@@ -3035,3 +3035,33 @@ fn ellipses_are_drawn_and_extruded() {
         assert!(e.message.contains(why), "{why}: {}", e.message);
     }
 }
+
+#[test]
+fn an_expectation_fails_on_a_measure_that_did_not_settle() {
+    // The ellipse of radii 20 and 10 extruded by 5, pi a b h, with its
+    // volume expected to a part in a hundred thousand. Measured as usual
+    // it is met and nothing is in doubt.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (3, 4)\n  ellipse e centre o radii (20, 10)\n}}\n\nextrude egg {{\n  sketch = base\n  distance = 5\n}}\n\nexpect volume(egg) = {} within 0.001 %\n",
+        std::f64::consts::PI * 200.0 * 5.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(r.expectations[0].uncertain, 0.0);
+    // Allowed no work to settle its freeform walls, the same body is
+    // measured by one rule to a stretch, which is still near enough to be
+    // within what is allowed; but the measure cannot say so, what it may
+    // be out by is more than is allowed, and the expectation is not met.
+    let usual = mogambo_modeling::set_measuring_work(0, 0);
+    let r = build(&text);
+    mogambo_modeling::set_measuring_work(usual.0, usual.1);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let e = &r.expectations[0];
+    let off = (e.actual.unwrap() - e.expected).abs();
+    assert!(off <= e.allowed, "{off} {}", e.allowed);
+    assert!(e.uncertain > e.allowed, "{} {}", e.uncertain, e.allowed);
+    assert!(!e.met && !r.is_ok());
+    let written = r.to_json().to_compact();
+    assert!(written.contains("\"uncertain\""), "{written}");
+}

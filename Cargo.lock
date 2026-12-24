@@ -28,6 +28,7 @@ dependencies = [
  "mogambo-engine",
  "mogambo-json",
  "mogambo-math",
+ "mogambo-modeling",
  "mogambo-testkit",
 ]
 

@@ -1,0 +1,91 @@
+name: macOS
+
+# Everything that needs a Mac, in one job, since macOS machines are the
+# scarcest: the tests, the application and the Python package, in turn.
+# Called by the CI workflow on every push, and run daily on main so that
+# macOS is confirmed even when pushes find no machine free. When none is
+# free GitHub gives up on a job after fifteen minutes in the queue and
+# marks it cancelled, with the note "The job was not acquired by Runner of
+# type hosted": nothing ran. The retry workflow then runs a daily run again,
+# once.
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  test:
+    name: Test (macos-aarch64)
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Test (debug)
+        run: cargo test --workspace --locked
+      - name: Test (release)
+        run: cargo test --workspace --locked --release
+      - name: Docs
+        run: cargo doc --workspace --no-deps --locked
+      - name: Run the reference scripts
+        shell: bash
+        run: |
+          cargo build --locked --release --bin mogambo
+          mkdir -p out
+          for script in crates/mogambo-cli/tests/golden/*.json; do
+            case "$script" in *.expected.json) continue ;; esac
+            name=$(basename "$script")
+            # A script that fails still writes its report; only a missing
+            # report is an error here.
+            target/release/mogambo run "$script" --output "out/$name" --files "$RUNNER_TEMP" || true
+            test -s "out/$name"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: report-macos-aarch64
+          path: out/*.json
+          if-no-files-found: error
+      - name: Build the macOS app and its disk image
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          tools/macos-app.sh out/app
+      - name: Open a model in the macOS app, render it and keep the picture
+        run: |
+          out/app/Mogambo.app/Contents/MacOS/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/app/snapshot.png
+          test "$(wc -c < out/app/snapshot.png)" -gt 20000
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mogambo-macos
+          path: |
+            out/app/*.dmg
+            out/app/snapshot.png
+          if-no-files-found: error
+      - name: Build and test the Python wheel on macOS
+        run: |
+          python3 python/build_backend/mogambo_build.py --binary target/release/mogambo --out dist
+          python3 -m venv venv
+          venv/bin/python -m pip install --no-index dist/*.whl
+          cd python
+          ../venv/bin/python -m unittest discover -s tests -v
+          ../venv/bin/python -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
+          # The wheel is named for the processor it was built for and runs on.
+          ../venv/bin/python -c "import glob, platform; m = platform.machine().lower(); w = glob.glob('../dist/*.whl')[0]; print(w, m); assert {'amd64': 'amd64', 'x86_64': 'x86_64', 'arm64': 'arm64', 'aarch64': 'aarch64'}[m] in w, (w, m)"

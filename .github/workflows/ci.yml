@@ -8,12 +8,6 @@ on:
 permissions:
   contents: read
 
-# A run is never cancelled by a later push: the later one waits its turn,
-# so every run that starts finishes on every system.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
-
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -31,8 +25,6 @@ jobs:
             os: ubuntu-latest
           - name: linux-aarch64
             os: ubuntu-24.04-arm
-          - name: macos-aarch64
-            os: macos-latest
           - name: windows-x86_64
             os: windows-latest
     steps:
@@ -73,41 +65,12 @@ jobs:
           name: report-${{ matrix.name }}
           path: out/*.json
           if-no-files-found: error
-      # macOS machines are the scarcest, so everything that needs one runs
-      # here, in turn: the application, then the Python package. When none
-      # is free GitHub gives up on the job after fifteen minutes in the
-      # queue and marks it cancelled, with the note "The job was not
-      # acquired by Runner of type hosted": nothing ran, and the job wants
-      # running again (`gh run rerun <run> --failed`).
-      - name: Build the macOS app and its disk image
-        if: runner.os == 'macOS'
-        run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          tools/macos-app.sh out/app
-      - name: Open a model in the macOS app, render it and keep the picture
-        if: runner.os == 'macOS'
-        run: |
-          out/app/Mogambo.app/Contents/MacOS/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/app/snapshot.png
-          test "$(wc -c < out/app/snapshot.png)" -gt 20000
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: runner.os == 'macOS'
-        with:
-          name: mogambo-macos
-          path: |
-            out/app/*.dmg
-            out/app/snapshot.png
-          if-no-files-found: error
-      - name: Build and test the Python wheel on macOS
-        if: runner.os == 'macOS'
-        run: |
-          python3 python/build_backend/mogambo_build.py --binary target/release/mogambo --out dist
-          python3 -m venv venv
-          venv/bin/python -m pip install --no-index dist/*.whl
-          cd python
-          ../venv/bin/python -m unittest discover -s tests -v
-          ../venv/bin/python -c "import doctest, sys, mogambo; sys.exit(doctest.testmod(mogambo).failed)"
-          # The wheel is named for the processor it was built for and runs on.
-          ../venv/bin/python -c "import glob, platform; m = platform.machine().lower(); w = glob.glob('../dist/*.whl')[0]; print(w, m); assert {'amd64': 'amd64', 'x86_64': 'x86_64', 'arm64': 'arm64', 'aarch64': 'aarch64'}[m] in w, (w, m)"
+
+  # macOS has a workflow of its own, which this one calls: its machines are
+  # scarce, and it is also run daily.
+  macos:
+    name: macOS
+    uses: ./.github/workflows/macos.yml
 
   wasm:
     name: Build (wasm32)
@@ -243,7 +206,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is covered in the test job, to need one machine there.
+        # macOS is covered by its own workflow, to need one machine there.
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
@@ -342,7 +305,7 @@ jobs:
 
   determinism:
     name: Identical output on every platform
-    needs: test
+    needs: [test, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

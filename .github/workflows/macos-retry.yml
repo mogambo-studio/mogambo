@@ -1,0 +1,34 @@
+name: macOS, again
+
+# When a daily macOS run ends without success because GitHub found no
+# machine for its job, runs it again, once. A job that ran and failed is
+# left failed: that is a fault to look at, not one to retry.
+on:
+  workflow_run:
+    workflows: [macOS]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Run it again if no machine was found
+    if: >-
+      github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Run it again
+        run: |
+          # Jobs that were cancelled before any step of theirs began.
+          unrun=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          echo "jobs that never ran: $unrun"
+          if [ "$unrun" -gt 0 ]; then
+            gh run rerun "$RUN" --failed
+          fi

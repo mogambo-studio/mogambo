@@ -271,7 +271,7 @@ fn tangent_and_nearly_tangent_cuts() {
         each - common,
         &[],
     );
-    tally.settle("tangent and nearly tangent", 29);
+    tally.settle("tangent and nearly tangent", 34);
 }
 
 /// Cuts that leave less and less: a slab down to the model's resolution

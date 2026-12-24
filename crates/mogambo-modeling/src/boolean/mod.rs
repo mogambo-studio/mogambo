@@ -1113,7 +1113,6 @@ impl Work {
 
     /// Step 5: where a fragment lies relative to the other solid.
     fn classify(&self, f: usize, loops: &[Vec<(usize, Sense)>]) -> Result<Class, BooleanError> {
-        let q = self.interior_point(f, loops)?;
         let other = match self.faces[f].solid {
             Solid::A => Solid::B,
             _ => Solid::A,
@@ -1122,13 +1121,45 @@ impl Work {
         let others: Vec<usize> = (0..self.faces.len())
             .filter(|&g| self.faces[g].solid == other)
             .collect();
-        for &g in &others {
-            let on_surface = geom::surface_distance(q, &self.faces[g].surface) <= 10.0 * res;
-            if on_surface && self.contains(g, q) != Containment::Outside {
-                let same = self.normal(f, q).dot(self.normal(g, q)) > 0.0;
-                return Ok(Class::On { same, face: g });
+        // A fragment lies on a face of the other solid if a point of it
+        // does and its whole boundary does too. A point may happen to lie
+        // on a face the fragment only passes close to or touches, as
+        // under a cylinder that just clears a flat side; that point says
+        // nothing about inside or outside either, so another is taken.
+        let mut q = None;
+        for candidate in self.interior_points(f, loops)? {
+            let mut close = false;
+            for &g in &others {
+                let on_surface =
+                    geom::surface_distance(candidate, &self.faces[g].surface) <= 10.0 * res;
+                if on_surface && self.contains(g, candidate) != Containment::Outside {
+                    // Faces that lie on one another face the same way or
+                    // opposite ways. A point close to a face that crosses
+                    // this one, as near any edge between them, is not on
+                    // it.
+                    let facing = self.normal(f, candidate).dot(self.normal(g, candidate));
+                    if facing.abs() > 0.5 {
+                        if self.lies_on(loops, g) {
+                            return Ok(Class::On {
+                                same: facing > 0.0,
+                                face: g,
+                            });
+                        }
+                        close = true;
+                    }
+                }
+            }
+            if !close {
+                q = Some(candidate);
+                break;
             }
         }
+        let q = q.ok_or_else(|| {
+            BooleanError::Internal(format!(
+                "find a point of a piece of face {} clear of the other body's faces",
+                self.faces[f].name
+            ))
+        })?;
         for d in RAYS {
             let d = Vec3::new(d[0], d[1], d[2]).normalized().expect("non-zero");
             let mut count = 0;
@@ -1170,50 +1201,86 @@ impl Work {
         )))
     }
 
-    /// A point well inside a fragment: a little way in from the middle of
-    /// its longest outer edge.
-    fn interior_point(
+    /// Points well inside a fragment, the best first: a little way in from
+    /// its outer edges, the longest first, from the middle of each and
+    /// then from a quarter and three quarters of the way along.
+    fn interior_points(
         &self,
         f: usize,
         loops: &[Vec<(usize, Sense)>],
-    ) -> Result<Point3, BooleanError> {
+    ) -> Result<Vec<Point3>, BooleanError> {
         let d = self.domain_of(f, false, loops)?;
-        let outer = &loops[0];
-        let &(e, s) = outer
-            .iter()
-            .max_by(|a, b| {
-                self.edges[a.0]
-                    .length()
-                    .total_cmp(&self.edges[b.0].length())
-            })
-            .ok_or_else(|| BooleanError::Internal(String::from("find an empty loop's middle")))?;
-        let edge = &self.edges[e];
-        let tm = (edge.t0 + edge.t1) / 2.0;
-        let der = edge.curve.derivatives(tm);
-        let tangent = if s == Sense::Same {
-            der.first
-        } else {
-            -der.first
-        };
-        let m = der.point;
-        let n = self.normal(f, m);
-        let inward = n.cross(tangent).normalized().ok_or_else(|| {
-            BooleanError::Internal(String::from("find the inside of a degenerate edge"))
-        })?;
-        let mut delta = 0.05 * edge.length();
-        for _ in 0..24 {
-            let surface = &self.faces[f].surface;
-            let (u, v) = surface.closest_parameters(m + inward * delta);
-            let q = surface.point(u, v);
-            if d.contains(q, 10.0 * self.res()) == Containment::Inside {
-                return Ok(q);
-            }
-            delta /= 2.0;
+        let mut outer = loops[0].clone();
+        if outer.is_empty() {
+            return Err(BooleanError::Internal(String::from(
+                "find an empty loop's middle",
+            )));
         }
-        Err(BooleanError::Internal(format!(
-            "find a point inside a piece of face {}",
-            self.faces[f].name
-        )))
+        outer.sort_by(|a, b| {
+            self.edges[b.0]
+                .length()
+                .total_cmp(&self.edges[a.0].length())
+        });
+        let mut found = Vec::new();
+        let mut degenerate = false;
+        for share in [0.5, 0.25, 0.75] {
+            for &(e, s) in outer.iter().take(4) {
+                let edge = &self.edges[e];
+                let der = edge
+                    .curve
+                    .derivatives(edge.t0 + (edge.t1 - edge.t0) * share);
+                let tangent = if s == Sense::Same {
+                    der.first
+                } else {
+                    -der.first
+                };
+                let m = der.point;
+                let n = self.normal(f, m);
+                let Some(inward) = n.cross(tangent).normalized() else {
+                    degenerate = true;
+                    continue;
+                };
+                // Well inside: clear of the fragment's whole boundary by
+                // a quarter of the step taken in from the edge. A point
+                // merely not on the boundary may lie a hair from the far
+                // side of a thin fragment, and so a hair from whatever
+                // cut it there, and be taken to lie on that. The step is
+                // halved until the point is clear, or the clearance
+                // asked would be under the resolution.
+                let mut delta = 0.05 * edge.length();
+                while delta / 4.0 >= self.res() {
+                    let surface = &self.faces[f].surface;
+                    let (u, v) = surface.closest_parameters(m + inward * delta);
+                    let q = surface.point(u, v);
+                    if d.contains(q, delta / 4.0) == Containment::Inside {
+                        found.push(q);
+                        break;
+                    }
+                    delta /= 2.0;
+                }
+            }
+        }
+        if found.is_empty() {
+            return Err(BooleanError::Internal(if degenerate {
+                String::from("find the inside of a degenerate edge")
+            } else {
+                format!("find a point inside a piece of face {}", self.faces[f].name)
+            }));
+        }
+        Ok(found)
+    }
+
+    /// True if a fragment's whole boundary lies on the surface of face
+    /// `g`, sampled along each of its edges.
+    fn lies_on(&self, loops: &[Vec<(usize, Sense)>], g: usize) -> bool {
+        let res = self.res();
+        loops.iter().flatten().all(|&(e, _)| {
+            let edge = &self.edges[e];
+            (0..=4).all(|k| {
+                let t = edge.t0 + (edge.t1 - edge.t0) * f64::from(k) / 4.0;
+                geom::surface_distance(edge.curve.point(t), &self.faces[g].surface) <= 10.0 * res
+            })
+        })
     }
 
     /// Step 6a: the fragments the operation keeps.

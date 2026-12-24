@@ -1082,7 +1082,7 @@ impl Builder<'_> {
                     return Err(RevolveError::SelfIntersecting(id.clone()));
                 }
             }
-            Segment::Circle { .. } => unreachable!(),
+            Segment::Circle { .. } => unreachable!("full circles are handled by `ring`"),
         };
         Ok((surface, mid, tangent, outward))
     }
@@ -1097,7 +1097,7 @@ impl Builder<'_> {
             ccw,
         } = seg
         else {
-            unreachable!()
+            unreachable!("`ring` is called for full circles only")
         };
         let c = self.at(*center);
         let (rc, hc) = self.rh(c);

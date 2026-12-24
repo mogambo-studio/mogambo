@@ -1,0 +1,45 @@
+# Places in crates/mogambo-modeling/src, outside its tests, that would panic,
+# and why each cannot happen. Checked by tools/check_panics.py, in continuous
+# integration: a place not listed here fails it.
+#
+# file | message | how many times | why it cannot happen
+boolean/domain.rs | curves wind through the domain | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+boolean/geom.rs | NURBS surfaces are sampled, not solved | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+boolean/geom.rs | a frame's axes | 1 | the two axes come from an existing frame, or are built square to each other on the line above
+boolean/geom.rs | checked non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
+boolean/geom.rs | distinct centres | 1 | a vector whose length is checked just above, or a constant that is not zero
+boolean/geom.rs | perpendicular unit vectors | 1 | a vector whose length is checked just above, or a constant that is not zero
+boolean/geom.rs | sampled, not charted | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+boolean/mod.rs | a face has an origin | 2 | a collection this function built with at least one thing in it, or took the thing from
+boolean/mod.rs | an outer loop | 1 | a collection this function built with at least one thing in it, or took the thing from
+boolean/mod.rs | handled above | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+boolean/mod.rs | non-zero | 1 | a vector whose length is checked just above, or a constant that is not zero
+crossing.rs | ellipses and splines are left out of the exact check | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+extrude.rs | a frame's axes are perpendicular | 1 | the two axes come from an existing frame, or are built square to each other on the line above
+extrude.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
+extrude.rs | frame axes are perpendicular | 5 | the two axes come from an existing frame, or are built square to each other on the line above
+extrude.rs | freeform, or swept as two halves | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+extrude.rs | just found | 2 | the guard of the same match arm found it
+extrude.rs | swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+hollow.rs | a joint has a point | 2 | a collection this function built with at least one thing in it, or took the thing from
+hollow.rs | a run has a piece | 2 | a collection this function built with at least one thing in it, or took the thing from
+hollow.rs | as low | 1 | a collection this function built with at least one thing in it, or took the thing from
+hollow.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
+loft.rs | a spline is cubic: see `control` | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+loft.rs | the first piece | 1 | a collection this function built with at least one thing in it, or took the thing from
+mass.rs | not empty | 1 | a collection this function built with at least one thing in it, or took the thing from
+mesh.rs | a side of the triangle | 1 | true of any triangle of the triangulation being walked
+mesh.rs | a triangle has three corners | 3 | true of any triangle of the triangulation being walked
+mesh.rs | the side is in the triangle | 1 | true of any triangle of the triangulation being walked
+offset.rs | circles are loops of their own | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+profile.rs | arcs have radii | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
+profile.rs | circles, ellipses and closed splines are not open segments | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+profile.rs | sketch references are checked | 1 | the sketch checks every reference and gives every arc a radius when the entity is added
+revolve.rs | `ring` is called for full circles only | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+revolve.rs | a frame's axes | 7 | the two axes come from an existing frame, or are built square to each other on the line above
+revolve.rs | a loop has segments | 1 | a collection this function built with at least one thing in it, or took the thing from
+revolve.rs | an ellipse is swept as two halves | 1 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+revolve.rs | an open segment starts at a point | 1 | only lines, arcs and open splines reach here, and each starts at a point
+revolve.rs | full circles are handled by `ring` | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+revolve.rs | made above, or not revolved yet | 3 | a kind of curve or surface the caller has already dealt with on every path that reaches here
+revolve.rs | set before any region is built | 2 | both caps are named in `revolve` before `region` is called

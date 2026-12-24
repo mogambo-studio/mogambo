@@ -257,6 +257,10 @@ jobs:
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-document --test fuzz
       - name: Command reader and engine, twenty thousand scripts
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-engine --test fuzz
+      - name: Generated bodies, six hundred pairs joined, cut and intersected
+        # A panic anywhere in the booleans, the measure or the mesher fails
+        # this, and so does an answer that breaks the laws of sets.
+        run: MOGAMBO_FUZZ=600 cargo test --locked --release -p mogambo-modeling --test fuzz_bodies
 
   interop:
     name: STEP read by OpenCASCADE
@@ -273,6 +277,8 @@ jobs:
         run: rustup toolchain install
       - name: Check the golden reports against sums done by hand
         run: python3 tools/check_goldens.py
+      - name: No place the modelling kernel can panic that is not accounted for
+        run: python3 tools/check_panics.py
       - name: Export the reference parts
         run: |
           mkdir -p out

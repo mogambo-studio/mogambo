@@ -598,7 +598,7 @@ impl Work {
             BooleanError::Unsupported {
                 a: self.faces[f].name.clone(),
                 b: String::from("its own boundary"),
-                what: "a face bounded by curves not handled yet",
+                what: "a piece of the face whose boundary cannot be drawn; a cut within the model's resolution of a point the face comes to is the usual cause",
             }
         })
     }
@@ -1191,16 +1191,20 @@ impl Work {
     ) -> Result<Vec<Vec<(usize, Sense)>>, BooleanError> {
         let fail =
             |what: &str| BooleanError::Internal(format!("{what} on face {}", self.faces[f].name));
-        let basis = |v: usize| {
+        // Two directions across the face at a vertex. A face with no
+        // normal there, as a surface may have where it comes to a point,
+        // has none, and its boundary cannot be traced.
+        let basis = |v: usize| -> Result<(Vec3, Vec3), BooleanError> {
             let n = self.normal(f, self.verts[v]);
             let n = if flip { -n } else { n };
-            let x = any_perpendicular(n);
-            (x, n.cross(x))
+            let x = any_perpendicular(n)
+                .ok_or_else(|| fail("find which way the face lies at a vertex"))?;
+            Ok((x, n.cross(x)))
         };
         let mut outgoing: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
         for (i, &h) in halves.iter().enumerate() {
             let v = self.start_vertex(h);
-            let (x, y) = basis(v);
+            let (x, y) = basis(v)?;
             let d = self.leaving(h);
             outgoing
                 .entry(v)
@@ -1225,7 +1229,7 @@ impl Work {
                 used[h] = true;
                 lp.push(halves[h]);
                 let v = self.end_vertex(halves[h]);
-                let (x, y) = basis(v);
+                let (x, y) = basis(v)?;
                 let back = self.leaving((halves[h].0, halves[h].1.flipped()));
                 let back_angle = scalar::atan2(back.dot(y), back.dot(x));
                 let list = outgoing.get(&v).ok_or_else(|| fail("close a loop"))?;
@@ -1443,7 +1447,10 @@ impl Work {
             return Err(BooleanError::Internal(if degenerate {
                 String::from("find the inside of a degenerate edge")
             } else {
-                format!("find a point inside a piece of face {}", self.faces[f].name)
+                format!(
+                    "find a point inside a piece of face {}: the piece is thinner than the model can tell apart, as where a cut passes within its resolution of an edge or of a point the face comes to",
+                    self.faces[f].name
+                )
             }));
         }
         Ok(found)
@@ -2335,9 +2342,10 @@ fn speed(c: &Curve) -> f64 {
     }
 }
 
-fn any_perpendicular(n: Vec3) -> Vec3 {
+/// A unit vector square to `n`, or none if `n` has no direction.
+fn any_perpendicular(n: Vec3) -> Option<Vec3> {
     let helper = if n.x.abs() < 0.6 { Vec3::X } else { Vec3::Y };
-    n.cross(helper).normalized().expect("not parallel")
+    n.cross(helper).normalized()
 }
 
 /// Ray directions for classification, tried in order. They are fixed so

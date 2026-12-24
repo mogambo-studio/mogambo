@@ -481,6 +481,9 @@ pub enum ProfileError {
     Spline(String),
     /// A curve ends at a point a spline passes through between its ends.
     Joined(String, String),
+    /// Which outline lies inside which could not be told: carries a curve
+    /// of the outline in question.
+    Nesting(String),
 }
 
 impl fmt::Display for ProfileError {
@@ -494,6 +497,10 @@ impl fmt::Display for ProfileError {
             Self::Branching(p) => write!(
                 f,
                 "more than two curves meet at point {p}; a profile's outline must not branch"
+            ),
+            Self::Nesting(c) => write!(
+                f,
+                "the outline through {c} could not be told to lie inside or outside the others; outlines that touch or nearly touch are the usual cause"
             ),
             Self::Joined(s, p) => write!(
                 f,
@@ -718,7 +725,7 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
             .iter()
             .copied()
             .find(|&j| depth(j) + 1 == depth(i))
-            .expect("a hole lies inside a loop one level up");
+            .ok_or_else(|| ProfileError::Nesting(loops[i].segments[0].id().to_owned()))?;
         if let Some(region) = regions.iter_mut().find(|r| r.0 == parent) {
             region.1.push(i);
         }

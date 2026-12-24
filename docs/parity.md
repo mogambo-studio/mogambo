@@ -133,6 +133,24 @@ what was refused and why.
 | Names through rebuilds | Generated plates with sides of different lengths, so that which face a name means shows in the volume, and a feature that names a face or an edge. The document is then edited and built again: its sketch's statements reordered, a hole cut before, a neighbouring face pushed first, another curve renamed, the named curve renamed or split in two; and the named face cut in two by a notch, an edge named by its two faces after a hole and a push, a sketch on a face that gained a hole, a hole's wall named after other faces moved, an end pushed with a boss on it. The name must mean the same thing, to the hand figure, or the build must fail saying which name is gone (`crates/mogambo-document/tests/names.rs`) | 460 of 500 builds right, none wrong; all 120 where the named curve was renamed or split fail naming it; the 40 refused are pushes of a face a notch cut in two, refused saying several faces answer to the name. To do: a push or a delete of every piece of a split face; names through patterns, mirrors, shells and booleans of bodies; names through an import that is replaced by a newer file; and a check, on every body built in the tests, that no two things share a name |
 | Degenerate surfaces: poles and apexes | A cone to its tip, a ball with its two poles and a dome with one: measured; meshed, closed and holding the volume; cut across nearer and nearer the point, from 1 down to 0.00001 under it, at it and past it; drilled down through the point by a rod of radius 1 down to 0.001; halved lengthwise through the point, and cut a little to one side of it. Every figure a closed form: frusta and caps, the drilled ball's 4 pi / 3 (R^3 - (R^2 - r^2)^(3/2)), a ball's segment | 88 of 96 right, none wrong; all measure to a part in 10^12 and mesh closed. A spline may now end on the axis: a spindle from a spline, 850 pi / 7 with a point at each end, measures to the last digits whole and in part, meshes closed, and is halved lengthwise through its points and across its middle. Getting there found three faults in the kernel, all fixed: the closest point on a freeform surface, asked for beside a pole, came back as the pole itself; a freeform surface had no normal at a pole; and the mesher sized its sampling from a bend that is a rounding over a rounding there, and never finished. A circle of intersection smaller than what counts as touching is taken as a touch at a point. The 8 still refused are cuts exactly one resolution from a point, the edge of what the model tells apart, and two of them give a reason that does not say so. To do: those; an ellipse's arc ending on the axis; and these bodies through STEP |
 
+Beside the eight sets, two checks hold for the whole modelling kernel.
+It may not panic: every place in it that would is either turned into a
+refusal with a reason or listed with why it cannot happen
+(`tools/panics-allowed.txt`, 63 places), and a new one fails continuous
+integration (`tools/check_panics.py`). And generated bodies, boxes on a
+grid moved by nothing, a hair or a half, rods along each axis, cones,
+balls, domes and spindles, are joined, cut and intersected in pairs
+(`crates/mogambo-modeling/tests/fuzz_bodies.rs`): a panic fails the run,
+every body answered must measure and mesh, and the answers must keep the
+laws of sets, the volume joined and the volume in common being the two
+volumes together. Two thousand pairs, six thousand operations: 5729
+answered, 271 refused, none panicked, the laws kept to what the model's
+resolution allows. Found by it and to do: where two faces lie within the
+resolution of one another, the face they become may take the smaller
+one's plane and keep the larger one's edges, which is valid to the
+resolution but shifts the volume by up to the resolution times the area;
+the larger face's plane should be the one kept.
+
 ## Manufacturing and analysis
 
 | Feature | Stage | Status |

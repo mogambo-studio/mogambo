@@ -472,9 +472,10 @@ fn circles(tol: &Tolerance, f: &Frame3, points: Option<Vec<[f64; 2]>>) -> Surfac
     )
 }
 
-fn any_perpendicular(n: Vec3) -> Vec3 {
+/// A unit vector square to `n`, or none if `n` has no direction.
+fn any_perpendicular(n: Vec3) -> Option<Vec3> {
     let helper = if n.x.abs() < 0.6 { Vec3::X } else { Vec3::Y };
-    n.cross(helper).normalized().expect("not parallel")
+    n.cross(helper).normalized()
 }
 
 /// Where a plane meets a cone, sphere or torus.
@@ -489,7 +490,7 @@ fn plane_revolution(tol: &Tolerance, p: &mogambo_geometry::Plane, s: &Surface) -
         if h.abs() >= sp.radius() || rho <= res {
             return SurfaceSurface::Curves(Vec::new());
         }
-        let Some(frame) = Frame3::new(c - n * h, n, any_perpendicular(n)) else {
+        let Some(frame) = any_perpendicular(n).and_then(|x| Frame3::new(c - n * h, n, x)) else {
             return SurfaceSurface::Unsupported;
         };
         return match Curve::circle(tol, frame, rho) {
@@ -552,7 +553,7 @@ fn revolution_pair(tol: &Tolerance, a: &Surface, b: &Surface) -> SurfaceSurface 
                 };
             }
             let dir = (cb - ca).normalized().expect("distinct centres");
-            let Some(frame) = Frame3::new(ca, dir, any_perpendicular(dir)) else {
+            let Some(frame) = any_perpendicular(dir).and_then(|x| Frame3::new(ca, dir, x)) else {
                 return SurfaceSurface::Unsupported;
             };
             (

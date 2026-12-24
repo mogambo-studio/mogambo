@@ -6,8 +6,9 @@
 //! together.
 //! Before it does, `--select NAME` chooses a sketch or feature and each
 //! `--view COMMAND` presses a view button (`top`, `section`) or, as
-//! `measure:X,Y:X,Y`, measures between points of the canvas; the status
-//! line is printed.
+//! `measure:X,Y:X,Y`, measures between points of the canvas, or, as
+//! `sketch:TOOL:X,Y:X,Y`, clicks places of the chosen sketch with one of
+//! the sketcher's tools; the status line is printed.
 
 // A window, not a console, on Windows; debug builds keep the console for
 // messages.

@@ -171,21 +171,45 @@ async function build() {
         const view = parseView(await response.arrayBuffer());
         viewport.show(view, firstModel);
         firstModel = false;
-        for (const command of viewsWanted.splice(0)) {
-          // `measure:x,y:x,y` clicks those points of the canvas, for snapshots.
+        // A sketcher command changes the document, which builds again:
+        // the rest, and the snapshot, wait for that build.
+        let edited = false;
+        while (viewsWanted.length > 0 && !edited) {
+          const command = /** @type {string} */ (viewsWanted.shift());
+          const places = command
+            .split(":")
+            .slice(command.startsWith("sketch:") ? 2 : 1)
+            .map((at) => /** @type {[number, number]} */ (at.split(",").map(Number)));
           if (command.startsWith("measure:")) {
+            // `measure:x,y:x,y` clicks those points of the canvas.
             if (!measure.on) measure.toggle();
-            for (const at of command.split(":").slice(1)) {
-              const [px, py] = at.split(",").map(Number);
+            for (const [px, py] of places) {
               const q = viewport.pointAt(px, py);
               if (q) measure.add(q);
             }
+          } else if (command.startsWith("sketch:")) {
+            // `sketch:slot:x,y:x,y:x,y` chooses a tool of the sketcher and
+            // clicks those places of the sketch, in its own coordinates.
+            sketcher.setTool(command.split(":")[1]);
+            for (const p of places) {
+              const [px, py] = viewport.sketchToCanvas(p);
+              sketcher.click(p, viewport.sketchHit(px, py), false);
+            }
+            edited = true;
+            // If the edit is refused nothing builds again: the snapshot is
+            // then taken as things stand, with the refusal in the status.
+            setTimeout(() => {
+              if (snapshotWanted && !building) {
+                snapshotWanted = false;
+                request("snapshot", { png: viewport.snapshot(), status: hover.textContent ?? "" });
+              }
+            }, 5000);
           } else {
             viewport.command(command);
           }
         }
         stats.textContent = `${view.bodies.length} ${view.bodies.length === 1 ? "body" : "bodies"} · ${viewport.triangles.toLocaleString()} triangles · built in ${reply.ms.toFixed(0)} ms`;
-        if (snapshotWanted) {
+        if (snapshotWanted && !edited) {
           snapshotWanted = false;
           // A timer, not an animation frame: a window the system thinks
           // unseen, as on a locked screen, gets no frames, and the

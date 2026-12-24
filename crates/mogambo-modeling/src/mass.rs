@@ -23,7 +23,7 @@
 use core::fmt;
 
 use core::cell::Cell;
-use mogambo_geometry::Surface;
+use mogambo_geometry::{Curve, Surface};
 use mogambo_math::{Point3, Vec3, scalar};
 
 use mogambo_topology::{Body, BodyKind, CoedgeId, FaceId, Sense};
@@ -41,9 +41,11 @@ pub struct MassProperties {
     /// density: `inertia[i][j]`, symmetric, with products of inertia
     /// carrying the conventional minus sign.
     pub inertia: [[f64; 3]; 3],
-    /// How far out the volume may be for sums over freeform faces that
-    /// did not settle: nothing if all did, as on any body of flat and
-    /// round faces alone.
+    /// How far out the volume may be. Two things can put it out: sums
+    /// over freeform faces that did not settle, and edges that do not lie
+    /// quite on their faces, as an edge traced where two surfaces cross
+    /// lies only within the tracing's reach of them. Nothing for a body
+    /// of flat and round faces with exact edges.
     pub volume_error: f64,
     /// The same for the area.
     pub area_error: f64,
@@ -94,6 +96,9 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
             *sum += e;
         }
     }
+    let (stray_volume, stray_area) = stray_edges(body, origin);
+    unsettled[0] += stray_volume;
+    unsettled[1] += stray_area;
     let [volume, area, mx, my, mz, xx, yy, zz, xy, yz, zx] = total.0;
     let c = if volume == 0.0 {
         Vec3::ZERO
@@ -123,6 +128,50 @@ pub fn mass_properties(body: &Body) -> Result<MassProperties, MassError> {
         volume_error: unsettled[0],
         area_error: unsettled[1],
     })
+}
+
+/// What edges that stray from their faces may put the volume and the area
+/// out by.
+///
+/// A face is summed out to its edges. An edge with a closed form lies on
+/// both its faces; one with none, traced where two surfaces cross or read
+/// from a file as a spline, lies only near them, and where it is `d` off
+/// a face that face is summed over a strip about `d` wide too much or too
+/// little along the edge's length `l`. The strip is `l d` of area; and in
+/// volume, which is a third of the sum over the skin of each patch times
+/// its height above the point the sums are taken about, as much times how
+/// far the edge is from that point. How far each such edge is off each of
+/// its faces is measured, at points along it, and both are allowed twice
+/// over, for what lies between the points.
+fn stray_edges(body: &Body, origin: Point3) -> (f64, f64) {
+    const POINTS: u32 = 64;
+    let (mut volume, mut area) = (0.0, 0.0);
+    for e in body.edge_ids() {
+        let edge = body.edge(e);
+        let curve = body.curve(edge.curve());
+        if !matches!(curve, Curve::Intersection(_) | Curve::Nurbs(_)) {
+            continue;
+        }
+        let [t0, t1] = edge.interval();
+        let length = curve.length(t0, t1);
+        for &c in edge.coedges() {
+            let face = body.face(body.loop_(body.coedge(c).owner()).face());
+            let surface = body.surface(face.surface());
+            let (mut off, mut reach) = (0.0f64, 0.0f64);
+            for k in 0..=POINTS {
+                let p = curve.point(t0 + (t1 - t0) * f64::from(k) / f64::from(POINTS));
+                let (u, v) = surface.closest_parameters(p);
+                off = off.max(surface.point(u, v).distance(p));
+                reach = reach.max((p - origin).norm());
+            }
+            // Rounding is not straying.
+            if off > 1e-11 * (1.0 + reach) {
+                area += 2.0 * length * off;
+                volume += 2.0 * length * off * reach;
+            }
+        }
+    }
+    (volume, area)
 }
 
 /// The contribution of one face to the volume its shell encloses. Summed

@@ -326,6 +326,24 @@ a document counts it against itself: it is met only if the difference and
 what the measure may be out by are together within its tolerance. No part
 in the tests or the golden reports has anything unsettled.
 
+An edge can put a measure out too, and that was not counted. A face is
+summed out to its edges; an edge with no closed form, traced where two
+surfaces cross or read from a file as a spline, lies on its faces only
+to the tracing's reach, and the face is summed over a strip that wide
+too much or too little. The cap cut from a spline spindle a level under
+its point showed it: 2 parts in a hundred million under its volume by
+hand, its cut edge 1.45e-8 off the spline's surface and exactly on the
+plane, and the measure saying it was out by nothing. Now each such edge
+is gone along, at 65 points, and how far it lies off each of its faces
+is found; that times the edge's length is allowed in area, and times
+how far the edge is from the point the sums are taken about in volume,
+each twice over for what lies between the points. Rounding is not
+counted. The cap says 2 parts in ten million, which covers what it is
+out by, as built and as read back from STEP, and a test holds it to
+that; the tee and the offset nozzle among the golden parts, which have
+traced edges, say about a part in a hundred million where they said
+nothing.
+
 A flat or round face is summed exactly across itself, but along an edge
 that is a B-spline the sum is a polynomial's only when the edge has no
 weights and the face is flat. So along such an edge it is settled in the

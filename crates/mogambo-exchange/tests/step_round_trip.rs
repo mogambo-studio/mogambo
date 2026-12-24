@@ -398,3 +398,94 @@ fn bodies_that_come_to_a_point_read_back() {
         }
     }
 }
+
+/// A measure says how far out it may be, and that must cover how far out
+/// it is. The cap cut from a spline spindle a level under its point has
+/// an edge traced where a plane crosses the spline's surface, which lies
+/// on the plane and only within the tracing's reach of the surface; the
+/// cap's volume and area are a little out for it, by more than rounding,
+/// and the measure once said they were out by nothing.
+///
+/// By hand: the spline's last third of a half is x = 3 f(t) at
+/// y = 6 - 3t, t from 0 to 1/3, with f = 1.5 t - 0.5 t^3 and slope
+/// 1.5 (1 - t^2). The cap's volume is pi times 27 times the integral of
+/// f^2, which is 0.75 t^3 - 0.3 t^5 + t^7 / 28; its area is 2 pi times
+/// the integral of 3 f sqrt(9 + 9 f'^2), by Simpson's rule, and the disc
+/// under it, pi (3 f(1/3))^2.
+#[test]
+fn a_measure_s_stated_error_covers_an_edge_off_its_face() {
+    let pi = std::f64::consts::PI;
+    let f = |t: f64| 1.5 * t - 0.5 * t * t * t;
+    let df = |t: f64| 1.5 * (1.0 - t * t);
+    let t: f64 = 1.0 / 3.0;
+    let (t3, t5) = (t * t * t, t * t * t * t * t);
+    let volume = 27.0 * pi * (0.75 * t3 - 0.3 * t5 + t5 * t * t / 28.0);
+    let n = 2000;
+    let h = t / f64::from(n);
+    let g = |t: f64| 3.0 * f(t) * (9.0 + 9.0 * df(t) * df(t)).sqrt();
+    let mut sum = g(0.0) + g(t);
+    for k in 1..n {
+        sum += g(f64::from(k) * h) * if k % 2 == 1 { 4.0 } else { 2.0 };
+    }
+    let area = 2.0 * pi * sum * h / 3.0 + pi * 9.0 * f(t) * f(t);
+
+    let mut sk = Sketch::new(Tolerance::default());
+    for (p, x, y) in [("a", 0.0, 0.0), ("b", 3.0, 3.0), ("c", 0.0, 6.0)] {
+        sk.add_point(p, x, y).unwrap();
+    }
+    sk.add_spline("s", &["a", "b", "c"], false).unwrap();
+    sk.add_line("l", "c", "a").unwrap();
+    let origin = Point3::new(1.0, 2.0, 3.0);
+    let frame = Frame3::new(origin, Vec3::Z, Vec3::X).unwrap();
+    let body = revolve("part", "s", &sk, frame, [0.0, 0.0], [0.0, 1.0], 360.0).unwrap();
+    let mut sq = Sketch::new(Tolerance::default());
+    for (p, x, y) in [
+        ("p1", -9.0, -9.0),
+        ("p2", 9.0, -9.0),
+        ("p3", 9.0, 9.0),
+        ("p4", -9.0, 9.0),
+    ] {
+        sq.add_point(p, x, y).unwrap();
+    }
+    for (l, p, q) in [
+        ("l1", "p1", "p2"),
+        ("l2", "p2", "p3"),
+        ("l3", "p3", "p4"),
+        ("l4", "p4", "p1"),
+    ] {
+        sq.add_line(l, p, q).unwrap();
+    }
+    let level = Frame3::new(origin + Vec3::Y * 5.0, Vec3::Y, Vec3::X).unwrap();
+    let slab = extrude("slab", "q", &sq, level, 5.0).unwrap();
+    let cap = boolean(&body, &slab, BooleanOp::Intersect)
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8(to_step("part", &[("part", &cap)], 1.0).unwrap()).unwrap();
+    let back = from_step(&text, "part", &Tolerance::default()).unwrap();
+    for (which, b) in [("as built", &cap), ("as read back", &back[0])] {
+        let m = mass_properties(b).unwrap();
+        let (dv, da) = ((m.volume - volume).abs(), (m.area - area).abs());
+        // The case is only a case while the figure is out by more than
+        // rounding.
+        assert!(dv > 1e-12 * volume, "{which}: the volume is no longer out");
+        assert!(
+            dv <= m.volume_error,
+            "{which}: volume {} is {dv:e} from {volume}, and says it may be {:e} out",
+            m.volume,
+            m.volume_error
+        );
+        assert!(
+            da <= m.area_error + 1e-12 * area,
+            "{which}: area {} is {da:e} from {area}, and says it may be {:e} out",
+            m.area,
+            m.area_error
+        );
+        // And what it says is not so wide as to say nothing.
+        assert!(
+            m.volume_error <= 1e-6 * volume && m.area_error <= 1e-6 * area,
+            "{which}: {:e} and {:e}",
+            m.volume_error,
+            m.area_error
+        );
+    }
+}

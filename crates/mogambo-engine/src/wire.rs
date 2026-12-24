@@ -331,6 +331,11 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "body.move" => Self::BodyMove {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                transform: f.req("transform", transform)?,
+            },
             "body.combine" => Self::BodyCombine {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

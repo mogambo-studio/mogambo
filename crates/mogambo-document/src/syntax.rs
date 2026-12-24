@@ -644,7 +644,7 @@ impl Parser {
                     (ItemKind::Expect(e), self.end_line()?)
                 }
                 "extrude" | "revolve" | "sweep" | "loft" | "shell" | "pattern" | "mirror"
-                | "fillet" | "chamfer" | "hole" | "combine" => {
+                | "fillet" | "chamfer" | "hole" | "combine" | "move" => {
                     let (f, note) = self.feature(word)?;
                     (ItemKind::Feature(Box::new(f)), note)
                 }

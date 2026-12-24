@@ -241,6 +241,17 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Moves a body by a rigid motion, as a feature: what was built before
+    /// is where it was, and what is built after finds the body moved.
+    BodyMove {
+        /// Identifier for the new feature.
+        id: String,
+        /// The body moved.
+        body: String,
+        /// The motion.
+        transform: TransformSpec,
+    },
+
     /// Combines two bodies: joins the other to the body, cuts it from the
     /// body, or leaves the body only what they share.
     BodyCombine {

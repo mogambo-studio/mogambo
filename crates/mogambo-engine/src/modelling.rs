@@ -354,6 +354,32 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::BodyMove {
+                id,
+                body,
+                transform,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Move {
+                        motion: crate::engine::build_transform(transform)?,
+                    },
+                    operation: Operation::Join,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[body];
+                Ok(Outcome::BodyCreated {
+                    body: body.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::BodyCombine {
                 id,
                 body,
@@ -1377,6 +1403,7 @@ impl Engine {
             }
             Shape::Pattern { .. }
             | Shape::Combine { .. }
+            | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
             | Shape::Shell { .. }
@@ -1399,6 +1426,12 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Move { motion } = shape {
+            let target = body.as_deref().expect("a move acts on a body");
+            let moved = self.body(target)?.moved(motion);
+            self.state.bodies.insert(target.to_owned(), moved);
             return Ok(());
         }
         if let Shape::Combine { with, keep } = shape {

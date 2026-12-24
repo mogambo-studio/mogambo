@@ -1170,3 +1170,41 @@ fn bodies_combine() {
     .unwrap();
     assert!(e.message.contains("operation"), "{}", e.message);
 }
+
+#[test]
+fn bodies_move() {
+    // A 20 by 20 by 10 block and a 10 cube clear of it; the cube slid 10
+    // back overlaps the block by 5 by 10 by 10, and turned a quarter turn
+    // about z from there lands wholly outside it again.
+    let block = |name: &str, x: f64, side: f64| {
+        format!(
+            "sketch {name}_s on xy {{\n  point a at ({x}, 0)\n  point b at ({}, 0)\n  point c at ({}, {side})\n  point d at ({x}, {side})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = 10\n}}\n\n",
+            x + side,
+            x + side
+        )
+    };
+    let parts = format!(
+        "{HEAD}{}{}",
+        block("base", 0.0, 20.0),
+        block("cube", 25.0, 10.0)
+    );
+    let slide = "move slide {\n  body = cube\n  along = vector(-2, 0, 0)\n  distance = 10\n}\n\n";
+    let turn = "move turn {\n  body = cube\n  around = z\n  angle = 90 deg\n}\n\n";
+    for (moves, overlap) in [("", 0.0), (slide, 500.0), (&format!("{slide}{turn}"), 0.0)] {
+        let text = format!(
+            "{parts}{moves}expect interference(base, cube) = {overlap}\nexpect volume(cube) = 1000\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{moves}: {:?}", r.error);
+        assert!(r.is_ok(), "{moves}: {:?}", r.expectations);
+    }
+    let written = mogambo_document::format(&format!("{parts}{slide}{turn}")).unwrap();
+    assert!(
+        written.contains(slide) && written.contains(turn.trim_end()),
+        "{written}"
+    );
+    let e = build(&format!("{parts}move m {{\n  body = cube\n}}\n"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("one of the two"), "{}", e.message);
+}

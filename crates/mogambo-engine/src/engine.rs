@@ -83,6 +83,8 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// The feature's body, moved.
+    Move { motion: Transform3 },
     /// Another body, joined to this feature's body, cut from it or
     /// intersected with it, and removed unless kept.
     Combine { with: String, keep: bool },
@@ -166,6 +168,7 @@ impl Engine {
             | Command::FeatureLoft { .. }
             | Command::FeatureShell { .. }
             | Command::BodyCombine { .. }
+            | Command::BodyMove { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }
@@ -429,7 +432,7 @@ impl BodySnapshot {
     }
 }
 
-fn build_transform(spec: &TransformSpec) -> Result<Transform3, CommandError> {
+pub(crate) fn build_transform(spec: &TransformSpec) -> Result<Transform3, CommandError> {
     match spec {
         TransformSpec::Translate { by } => {
             let by = Vec3::from_array(*by);

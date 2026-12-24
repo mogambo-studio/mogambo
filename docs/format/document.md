@@ -204,6 +204,14 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+move <name> {
+  body = <body>                                # the body moved, from here on
+  along = x | y | z | vector(<dx>, <dy>, <dz>) # with a distance, or
+  distance = <length>
+  around = x | y | z | axis(<x>, <y>, <z>, <dx>, <dy>, <dz>)
+  angle = <angle>                              # with `around`
+}
+
 combine <name> {
   body = <body>                                # the body changed
   with = <body>                                # the other, which goes

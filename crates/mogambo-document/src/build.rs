@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use mogambo_engine::{
     AxisSpec, BlendSpec, Command, CommandError, ConstraintKind, ConstraintSpec, DocumentSnapshot,
     EdgeQuery, Engine, EntitySpec, Extent, HoleSpec, NamedAxis, NamedPlane, Operation, Outcome,
-    PatternLayout, PlaneSpec,
+    PatternLayout, PlaneSpec, TransformSpec,
 };
 use mogambo_json::Value;
 use mogambo_math::{LengthUnit, scalar};
@@ -247,6 +247,41 @@ fn err(pos: Pos, code: &str, message: impl Into<String>) -> BuildError {
         hint: None,
         involved: Vec::new(),
     }
+}
+
+/// A direction in model space: a named axis, or a call with three numbers.
+fn direction(this: &Builder, e: &Expr, p: Pos, call: &str) -> R<Option<[f64; 3]>> {
+    Ok(match e {
+        Expr::Name(n) if n == "x" => Some([1.0, 0.0, 0.0]),
+        Expr::Name(n) if n == "y" => Some([0.0, 1.0, 0.0]),
+        Expr::Name(n) if n == "z" => Some([0.0, 0.0, 1.0]),
+        Expr::Call { name, args } if name == call && args.len() == 3 => Some([
+            this.as_dim(&args[0], p, NONE)?,
+            this.as_dim(&args[1], p, NONE)?,
+            this.as_dim(&args[2], p, NONE)?,
+        ]),
+        _ => None,
+    })
+}
+
+/// An axis in model space: a named one through the origin, or
+/// `axis(x, y, z, dx, dy, dz)`: a point on it and its direction.
+fn axis_line(this: &Builder, e: &Expr, p: Pos) -> R<Option<([f64; 3], [f64; 3])>> {
+    Ok(match e {
+        Expr::Call { name, args: a } if name == "axis" && a.len() == 6 => Some((
+            [
+                this.length(&a[0], p)?,
+                this.length(&a[1], p)?,
+                this.length(&a[2], p)?,
+            ],
+            [
+                this.as_dim(&a[3], p, NONE)?,
+                this.as_dim(&a[4], p, NONE)?,
+                this.as_dim(&a[5], p, NONE)?,
+            ],
+        )),
+        _ => direction(this, e, p, "")?.map(|d| ([0.0; 3], d)),
+    })
 }
 
 fn invalid(pos: Pos, message: impl Into<String>) -> BuildError {
@@ -962,6 +997,7 @@ impl Builder {
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
             "combine" => &["body", "with", "operation", "keep"],
+            "move" => &["body", "along", "distance", "around", "angle"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -1000,6 +1036,53 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "move" {
+            let (body, _) =
+                word("body")?.ok_or_else(|| invalid(pos, "`move` needs `body = ...`"))?;
+            let transform = match (args.get("along"), args.get("around")) {
+                (Some(&(e, p)), None) => {
+                    let d = direction(self, e, p, "vector")?
+                        .ok_or_else(|| invalid(p, "`along` is x, y, z or vector(dx, dy, dz)"))?;
+                    let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    if n == 0.0 || !n.is_finite() {
+                        return Err(invalid(p, "`along` has no direction"));
+                    }
+                    let (l, lp) = args.get("distance").copied().ok_or_else(|| {
+                        invalid(pos, "a move `along` a direction needs `distance = ...`")
+                    })?;
+                    let l = self.length(l, lp)?;
+                    TransformSpec::Translate {
+                        by: [d[0] / n * l, d[1] / n * l, d[2] / n * l],
+                    }
+                }
+                (None, Some(&(e, p))) => {
+                    let (about, axis) = axis_line(self, e, p)?.ok_or_else(|| {
+                        invalid(p, "`around` is x, y, z or axis(x, y, z, dx, dy, dz)")
+                    })?;
+                    let (a, ap) = args.get("angle").copied().ok_or_else(|| {
+                        invalid(pos, "a move `around` an axis needs `angle = ...`")
+                    })?;
+                    TransformSpec::Rotate {
+                        axis,
+                        angle_deg: self.angle(a, ap)?,
+                        about,
+                    }
+                }
+                _ => {
+                    return Err(invalid(
+                        pos,
+                        "a move goes `along` a direction or `around` an axis, one of the two",
+                    ));
+                }
+            };
+            let command = Command::BodyMove {
+                id: f.id.clone(),
+                body,
+                transform,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "combine" {
             let (body, _) =
                 word("body")?.ok_or_else(|| invalid(pos, "`combine` needs `body = ...`"))?;
@@ -1424,20 +1507,6 @@ impl Builder {
                 count_pos,
                 "`count` is a whole number from 2 to 1000",
             ));
-        }
-        /// A direction in model space: a named axis, or a call with three numbers.
-        fn direction(this: &Builder, e: &Expr, p: Pos, call: &str) -> R<Option<[f64; 3]>> {
-            Ok(match e {
-                Expr::Name(n) if n == "x" => Some([1.0, 0.0, 0.0]),
-                Expr::Name(n) if n == "y" => Some([0.0, 1.0, 0.0]),
-                Expr::Name(n) if n == "z" => Some([0.0, 0.0, 1.0]),
-                Expr::Call { name, args } if name == call && args.len() == 3 => Some([
-                    this.as_dim(&args[0], p, NONE)?,
-                    this.as_dim(&args[1], p, NONE)?,
-                    this.as_dim(&args[2], p, NONE)?,
-                ]),
-                _ => None,
-            })
         }
         let layout = match (args.get("along"), args.get("around")) {
             (Some(&(e, p)), None) => {

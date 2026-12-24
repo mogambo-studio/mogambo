@@ -135,6 +135,11 @@ bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
 given. It is for looking at what was built, not for measuring.
 
+`{"op": "body.move", "id": "m", "body": "lid", "transform": {"kind": "translate", "by": [0, 0, 30]}}`
+moves a body by a rigid motion, written as for `entity.transform`. It is a
+feature: what was built before stays where it was, and what is built after
+finds the body moved.
+
 `{"op": "body.combine", "id": "c", "body": "base", "with": "boss", "operation": "join"}`
 joins the body `with` to `body`, cuts it from it (`cut`) or leaves `body`
 only what the two share (`intersect`). The other body goes, unless `keep`

@@ -787,7 +787,7 @@ const features = {
 for (const b of sketchTools.querySelectorAll("[data-feature]")) {
   b.addEventListener("click", () => features.start(/** @type {HTMLElement} */ (b).dataset.feature ?? ""));
 }
-viewport.onFaceClick = ({ face, body }) => {
+viewport.onFaceClick = (/** @type {{ face: string | null, body: string | null }} */ { face, body }) => {
   features.face = face && body ? { face, body } : null;
   viewport.highlight(face ? (f) => f === face : null);
   hover.textContent = face ? `Chosen: ${face} · Fillet rounds its edges` : "";

@@ -662,6 +662,7 @@ impl App {
                 (
                     if op == "sketchExtend" {
                         crate::trimming::extend(
+                            &self.folder(),
                             &self.source,
                             &sketch,
                             &text("curve"),
@@ -669,6 +670,7 @@ impl App {
                         )?
                     } else {
                         crate::trimming::trim(
+                            &self.folder(),
                             &self.source,
                             &sketch,
                             &text("curve"),
@@ -683,8 +685,13 @@ impl App {
                     .get("distance")
                     .and_then(Value::as_f64)
                     .ok_or("an offset needs a distance")?;
-                let (source, curves) =
-                    crate::trimming::offset(&self.source, &sketch, &names("ids"), distance)?;
+                let (source, curves) = crate::trimming::offset(
+                    &self.folder(),
+                    &self.source,
+                    &sketch,
+                    &names("ids"),
+                    distance,
+                )?;
                 self.source = source;
                 return Ok(SketchEdit::Made(curves));
             }

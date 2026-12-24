@@ -523,7 +523,7 @@ pub(crate) fn finite(value: f64, what: &str) -> Result<f64, CommandError> {
     }
 }
 
-fn finite_point(p: Point3, what: &str) -> Result<Point3, CommandError> {
+pub(crate) fn finite_point(p: Point3, what: &str) -> Result<Point3, CommandError> {
     if p.is_finite() {
         Ok(p)
     } else {

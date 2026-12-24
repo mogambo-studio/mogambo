@@ -81,7 +81,7 @@ fillet corners, shells of changed bodies, direct editing.
 | STEP export, exact geometry and face names | 1 | done |
 | STL export | 1 | done |
 | 3MF export | 1 | done |
-| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, with voids, and whole spheres given no edges, in any unit, names kept on round trips; no healing yet; documents import a STEP file from their own folder and no other, and name its faces by their order in the file; names that survive a file being written out again, by where and what a face is, next |
+| STEP import with healing | 2 | partial: solids on analytic and B-spline surfaces and curves, with voids, and whole spheres given no edges, in any unit, names kept on round trips; no healing yet; documents import a STEP file from their own folder and no other, with several solids as bodies numbered in its order, and name a face by its order in the file or, so that the name survives the file being written out again, by a point that lies on it; matching a face by its kind and size as well as its place, next |
 | IGES import and export | 2 | planned |
 | Parasolid (x_t) and ACIS (sat) import | 5 | planned |
 | Native part and assembly files of other CAD systems | 5 | planned |

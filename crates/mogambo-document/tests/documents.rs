@@ -2330,3 +2330,123 @@ fn a_document_reads_no_file_outside_its_folder() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn several_solids_in_one_file_are_bodies_that_can_be_written() {
+    use mogambo_document::{Files, build_exporting, build_in};
+    use mogambo_engine::Command;
+    // Two blocks written to one STEP file: 20 by 20 by 10, and a 10 cube
+    // standing clear of it.
+    let block = |name: &str, x: f64, side: f64| {
+        format!(
+            "sketch {name}_s on xy {{\n  point a at ({x}, 0)\n  point b at ({}, 0)\n  point c at ({}, {side})\n  point d at ({x}, {side})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = 10\n}}\n\n",
+            x + side,
+            x + side
+        )
+    };
+    let made = build_exporting(
+        &format!(
+            "{HEAD}{}{}",
+            block("base", 0.0, 20.0),
+            block("cube", 30.0, 10.0)
+        ),
+        &[Command::ExportStep {
+            bodies: vec![String::from("base"), String::from("cube")],
+            file: String::from("pair.step"),
+        }],
+    );
+    assert!(made.error.is_none(), "{:?}", made.error);
+    let dir = scratch("pair");
+    std::fs::write(dir.join("pair.step"), &made.files["pair.step"]).unwrap();
+    // Imported as `pair`, they are the bodies pair.1 and pair.2, in the
+    // file's order, and each can be measured, moved and joined by name.
+    // By hand: 4000 and 1000, apart; and with the cube slid 15 back, where
+    // it overlaps the block by 5 by 10 by 10, and joined to it, 4000 +
+    // 1000 - 500. Expectations are checked when the whole document is
+    // built, so the two states are two documents.
+    let files = Files::in_folder(&dir);
+    let apart = format!(
+        "{HEAD}import pair from \"pair.step\"\n\nexpect volume(pair.1) = 4000\nexpect volume(pair.2) = 1000\nexpect interference(pair.1, pair.2) = 0\n"
+    );
+    let joined = format!(
+        "{HEAD}import pair from \"pair.step\"\n\nmove nearer {{\n  body = pair.2\n  along = x\n  distance = -15\n}}\n\ncombine both {{\n  body = pair.1\n  with = pair.2\n  operation = join\n}}\n\nexpect volume(pair.1) = 4500\n"
+    );
+    for text in [&apart, &joined] {
+        let r = build_in(text, &files, &|_| Vec::new());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.is_ok(), "{:?}", r.expectations);
+        let written = mogambo_document::format(text).unwrap();
+        assert_eq!(written.replace("kernel 1\n\n", "kernel 1\n"), **text);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn faces_are_named_by_a_point_on_them() {
+    use mogambo_document::{Files, build_in};
+    let pi = std::f64::consts::PI;
+    let dir = scratch("at");
+    std::fs::write(dir.join("cube.step"), CUBE).unwrap();
+    let files = Files::in_folder(&dir);
+    let cube = format!("{HEAD}import cube from \"cube.step\"\n\n");
+    let push = |name: &str, at: &str, by: f64| {
+        format!("push {name} {{\n  face = at(cube, {at})\n  distance = {by}\n}}\n\n")
+    };
+    // The imported cube is 10 a side, from the origin. Its top is found by
+    // a point on it, wherever the file lists it, and pushed out by 5; the
+    // top is then at 15, and found there: by hand, 1500 and 2000.
+    for (what, features, volume) in [
+        ("once", push("up", "5, 5, 10", 5.0), 1500.0),
+        (
+            "twice",
+            format!(
+                "{}{}",
+                push("up", "5, 5, 10", 5.0),
+                push("more", "5, 5, 15", 5.0)
+            ),
+            2000.0,
+        ),
+        // A side, by a point on it, in by 2: 8 by 10 by 10.
+        ("side", push("thin", "10, 3, 7", -2.0), 800.0),
+    ] {
+        let r = build_in(
+            &format!("{cube}{features}expect volume(cube) = {volume}\n"),
+            &files,
+            &|_| Vec::new(),
+        );
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    // A point off the solid finds no face; one on an edge lies on two.
+    for (at, why) in [
+        ("5, 5, 12", "no face"),
+        ("5, 5, 5", "no face"),
+        ("10, 5, 10", "meet"),
+    ] {
+        let e = build_in(&format!("{cube}{}", push("up", at, 5.0)), &files, &|_| {
+            Vec::new()
+        })
+        .error
+        .unwrap_or_else(|| panic!("{at} found a face"));
+        assert!(e.message.contains(why), "{at}: {}", e.message);
+    }
+    // On a body made here too, and on a round face: a rod of radius 10, 12
+    // long, hollowed to walls of 2 and opened at the end found at its
+    // middle; and its round wall, found by a point on it, is not flat.
+    let rod = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n"
+    );
+    let r = build(&format!(
+        "{rod}shell hollow {{\n  body = rod\n  thickness = 2\n  open = at(rod, 0, 0, 12)\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\n",
+        pi * 100.0 * 12.0 - pi * 64.0 * 10.0
+    ));
+    assert!(r.error.is_none(), "rod: {:?}", r.error);
+    assert!(r.is_ok(), "rod: {:?}", r.expectations);
+    let e = build(&format!(
+        "{rod}push out {{\n  face = at(rod, 10, 0, 6)\n  distance = 1\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("not flat"), "{}", e.message);
+    let _ = std::fs::remove_dir_all(&dir);
+}

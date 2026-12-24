@@ -1568,7 +1568,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>), rest(<split>) or face(<import>, <number>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>), rest(<split>), face(<import>, <number>) or at(<body>, <x>, <y>, <z>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1576,6 +1576,25 @@ impl Builder {
         if name == "merged" && args.len() >= 2 {
             let parts: Vec<String> = args.iter().map(|a| self.face_ref(a, p)).collect::<R<_>>()?;
             return Ok(format!("merge({})", parts.join("; ")));
+        }
+        // A face by a point that lies on it: found now, on the body as it
+        // stands, and held from here on by the name it has.
+        if name == "at" && args.len() == 4 {
+            let Expr::Name(body) = &args[0] else {
+                return Err(invalid(p, shape));
+            };
+            let at = [
+                self.length(&args[1], p)?,
+                self.length(&args[2], p)?,
+                self.length(&args[3], p)?,
+            ];
+            return self.engine.face_at(body, at).map_err(|e| BuildError {
+                pos: p,
+                code: e.code.as_str().to_owned(),
+                message: e.message,
+                hint: e.hint,
+                involved: e.involved,
+            });
         }
         // A copy's face, by the original's it is a copy of.
         if name == "of" && args.len() == 2 {

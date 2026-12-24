@@ -96,7 +96,8 @@ import <name> from "<file>"
 ```
 
 brings in the solids of a STEP file as bodies: one solid as the body
-`<name>`. Lengths are converted to the document's unit, whatever unit the
+`<name>`, several as `<name>.1`, `<name>.2` and so on in the file's order.
+Lengths are converted to the document's unit, whatever unit the
 file was written in. Features then work on it as on any body.
 
 The file's name is a path inside the folder the document is kept in,
@@ -112,7 +113,12 @@ anything but the parts placed beside it.
 A face of an imported solid is `face(<name>, <number>)`, counted from 1 in
 the order the file lists them, unless the file gives the face a name of
 its own. The number holds for that file; a file written out again by
-another system may list its faces in another order.
+another system may list its faces in another order. A face of any body,
+imported or made here, is also `at(<body>, <x>, <y>, <z>)`: the face that
+point lies on, as the body stands where the name is used. That holds
+however the file orders its faces. The point may be a few hundredths of a
+millimetre off the face but must be inside it; one off the body, or on an
+edge where two faces meet, is an error that says which.
 
 ## Sketches
 

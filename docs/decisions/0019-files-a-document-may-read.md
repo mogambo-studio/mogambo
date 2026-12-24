@@ -44,9 +44,17 @@ inconvenient and is the price of the rule being simple enough to trust.
 
 Faces of an imported solid are named by their order in the file,
 `face(<name>, <number>)`. That is exact for one file and breaks when
-another system writes the part out again in another order; names by what
-and where a face is are the next step, and will sit beside these.
+another system writes the part out again in another order. Beside it, a
+face of any body can be named by a point that lies on it,
+`at(<body>, <x>, <y>, <z>)`, which holds however a file orders its faces
+and so long as a face is still there.
 
-The application's sketch tools that work from a built sketch build the
-document without a folder for now, so they do not yet work in a document
-that imports; that is a limit to lift, not a hole.
+A known limit: where a file really lies is judged, and then the file is
+read, as two steps. A link put in its place between the two could turn the
+read elsewhere. That needs someone able to write in the folder at that
+instant, who has more direct ways to do harm, so it is accepted for now;
+it is to be closed by opening the file first and judging the opened file,
+which is written differently for each system.
+
+The application's sketch tools that work from a built sketch are given
+the document's folder as every other build is.

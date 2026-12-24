@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mogambo_document::SketchStmt;
+use mogambo_document::{Files, SketchStmt};
 
 use crate::sketching::{Namer, find, names, number, parse, uses};
 
@@ -82,8 +82,13 @@ struct Curve {
 }
 
 /// The sketch's curves and points as the document builds them.
-fn solved(source: &str, sketch: &str) -> Result<(Vec<Curve>, BTreeMap<String, P>), String> {
-    let report = mogambo_document::build(source);
+fn solved(
+    files: &Files,
+    source: &str,
+    sketch: &str,
+) -> Result<(Vec<Curve>, BTreeMap<String, P>), String> {
+    // With the document's folder, so that one that imports still builds.
+    let report = mogambo_document::build_in(source, files, &|_| Vec::new());
     let snap = report
         .document
         .as_ref()
@@ -270,8 +275,14 @@ fn stays_on(point: &str, on: &Curve) -> String {
 /// Removes the piece of `curve` around `click` that runs between the
 /// nearest places other curves cross it, or the whole curve if none do.
 /// Returns the new source.
-pub fn trim(source: &str, sketch: &str, curve: &str, click: P) -> Result<String, String> {
-    let (curves, _) = solved(source, sketch)?;
+pub fn trim(
+    files: &Files,
+    source: &str,
+    sketch: &str,
+    curve: &str,
+    click: P,
+) -> Result<String, String> {
+    let (curves, _) = solved(files, source, sketch)?;
     let target = curves
         .iter()
         .find(|c| c.id == curve)
@@ -429,8 +440,14 @@ pub fn trim(source: &str, sketch: &str, curve: &str, click: P) -> Result<String,
 
 /// Carries the end of line `curve` nearer `click` on to the first curve
 /// that lies beyond it, where it then stays. Returns the new source.
-pub fn extend(source: &str, sketch: &str, curve: &str, click: P) -> Result<String, String> {
-    let (curves, _) = solved(source, sketch)?;
+pub fn extend(
+    files: &Files,
+    source: &str,
+    sketch: &str,
+    curve: &str,
+    click: P,
+) -> Result<String, String> {
+    let (curves, _) = solved(files, source, sketch)?;
     let target = curves
         .iter()
         .find(|c| c.id == curve)
@@ -642,6 +659,7 @@ fn walked_ends(g: Geo) -> (P, P) {
 /// run from their first end. Corners join where the offset curves meet.
 /// Returns the new source and the new curves.
 pub fn offset(
+    files: &Files,
     source: &str,
     sketch: &str,
     ids: &[String],
@@ -650,7 +668,7 @@ pub fn offset(
     if !(distance.is_finite() && distance != 0.0) {
         return Err(String::from("an offset needs a distance other than zero"));
     }
-    let (curves, _) = solved(source, sketch)?;
+    let (curves, _) = solved(files, source, sketch)?;
     let chosen: Vec<&Curve> = ids
         .iter()
         .map(|id| {
@@ -811,7 +829,7 @@ mod tests {
 
     #[test]
     fn trimming_a_line_past_a_crossing_shortens_it() {
-        let src = trim(&cross_sketch(), "s", "h", [6.0, 0.0]).unwrap();
+        let src = trim(&Files::none(), &cross_sketch(), "s", "h", [6.0, 0.0]).unwrap();
         let pts = builds(&src);
         // h now runs from a to a new point on v, and b is gone.
         assert!(!pts.contains_key("b"), "{src}");
@@ -830,14 +848,14 @@ mod tests {
         let src = sketch_of(
             "  point a at (-10, 0)\n  point b at (10, 0)\n  point c at (-5, -5)\n  point d at (-5, 5)\n  point e at (5, -5)\n  point f at (5, 5)\n  line h from a to b\n  line u from c to d\n  line w from e to f\n  horizontal h\n",
         );
-        let out = trim(&src, "s", "h", [0.0, 0.0]).unwrap();
+        let out = trim(&Files::none(), &src, "s", "h", [0.0, 0.0]).unwrap();
         builds(&out);
         assert!(out.contains("line h from a to p1"), "{out}");
         assert!(out.contains("line l1 from p2 to b"), "{out}");
         assert!(out.contains("horizontal l1"), "{out}");
         // A line nothing crosses goes altogether.
         let alone = sketch_of("  point a at (0, 0)\n  point b at (5, 0)\n  line h from a to b\n");
-        let out = trim(&alone, "s", "h", [2.0, 0.0]).unwrap();
+        let out = trim(&Files::none(), &alone, "s", "h", [2.0, 0.0]).unwrap();
         assert!(!out.contains("line h"), "{out}");
     }
 
@@ -848,7 +866,7 @@ mod tests {
         let src = sketch_of(
             "  point o at (0, 0)\n  circle c centre o radius 5\n  point a at (-10, 3)\n  point b at (10, 3)\n  line h from a to b\n",
         );
-        let out = trim(&src, "s", "c", [0.0, 5.0]).unwrap();
+        let out = trim(&Files::none(), &src, "s", "c", [0.0, 5.0]).unwrap();
         let pts = builds(&out);
         assert!(out.contains("arc c centre o from p1 to p2"), "{out}");
         // Anticlockwise from (−4, 3) round the bottom to (4, 3).
@@ -863,7 +881,7 @@ mod tests {
         let src = sketch_of(
             "  point o at (0, 0)\n  point f at (5, 0)\n  point t at (-5, 0)\n  arc a centre o from f to t\n  point u at (0, -10)\n  point w at (0, 10)\n  line v from u to w\n",
         );
-        let out = trim(&src, "s", "a", [3.0, 4.0]).unwrap();
+        let out = trim(&Files::none(), &src, "s", "a", [3.0, 4.0]).unwrap();
         let pts = builds(&out);
         assert!(out.contains("arc a centre o from p1 to t"), "{out}");
         assert!(!pts.contains_key("f"), "{out}");
@@ -876,7 +894,7 @@ mod tests {
             "  point p1 at (0, 0)\n  point p2 at (20, 0)\n  point p3 at (20, 10)\n  point p4 at (0, 10)\n  line l1 from p1 to p2\n  line l2 from p2 to p3\n  line l3 from p3 to p4\n  line l4 from p4 to p1\n  horizontal l1\n  horizontal l3\n  vertical l2\n  vertical l4\n",
         );
         let ids: Vec<String> = ["l1", "l2", "l3", "l4"].map(String::from).to_vec();
-        let (out, made) = offset(&src, "s", &ids, 2.0).unwrap();
+        let (out, made) = offset(&Files::none(), &src, "s", &ids, 2.0).unwrap();
         assert_eq!(made.len(), 4, "{out}");
         let pts = builds(&out);
         // Four new corners, 2 outside the old ones.
@@ -891,7 +909,7 @@ mod tests {
             assert!(dist(*got, want) < 1e-6, "{got:?} vs {want:?}\n{out}");
         }
         // Inward, the other way.
-        let (out, _) = offset(&src, "s", &ids, -2.0).unwrap();
+        let (out, _) = offset(&Files::none(), &src, "s", &ids, -2.0).unwrap();
         let pts = builds(&out);
         assert!(pts.values().any(|p| dist(*p, [2.0, 2.0]) < 1e-6), "{out}");
     }
@@ -899,7 +917,7 @@ mod tests {
     #[test]
     fn offsetting_circles_and_a_slot() {
         let circle = sketch_of("  point o at (0, 0)\n  circle c centre o radius 5\n");
-        let (out, made) = offset(&circle, "s", &[String::from("c")], 2.0).unwrap();
+        let (out, made) = offset(&Files::none(), &circle, "s", &[String::from("c")], 2.0).unwrap();
         assert_eq!(made, vec![String::from("c1")]);
         assert!(out.contains("circle c1 centre o radius 7"), "{out}");
         builds(&out);
@@ -911,7 +929,7 @@ mod tests {
         let ids: Vec<String> = ["bottom", "right", "top", "left"]
             .map(String::from)
             .to_vec();
-        let (out, made) = offset(&slot, "s", &ids, 1.0).unwrap();
+        let (out, made) = offset(&Files::none(), &slot, "s", &ids, 1.0).unwrap();
         assert_eq!(made.len(), 4, "{out}");
         let pts = builds(&out);
         // Tangent joins: the new corners lie 1 further out from the old.
@@ -935,19 +953,46 @@ mod tests {
         let src = sketch_of(
             "  point a at (0, 0)\n  point b at (10, 0)\n  point c at (20, -10)\n  point d at (20, 10)\n  point o at (40, 0)\n  line h from a to b\n  line v from c to d\n  circle k centre o radius 5\n",
         );
-        let out = extend(&src, "s", "h", [9.0, 0.0]).unwrap();
+        let out = extend(&Files::none(), &src, "s", "h", [9.0, 0.0]).unwrap();
         let pts = builds(&out);
         assert!(out.contains("line h from a to p1"), "{out}");
         assert!(out.contains("point_on_line p1 v"), "{out}");
         assert!(!pts.contains_key("b"), "the old end is gone\n{out}");
         assert!(dist(pts["p1"], [20.0, 0.0]) < 1e-6, "{:?}", pts["p1"]);
         // Again, and it goes on to the circle's near side.
-        let out = extend(&out, "s", "h", [19.0, 0.0]).unwrap();
+        let out = extend(&Files::none(), &out, "s", "h", [19.0, 0.0]).unwrap();
         let pts = builds(&out);
         assert!(out.contains("point_on_circle p2 k"), "{out}");
         assert!(dist(pts["p2"], [35.0, 0.0]) < 1e-6, "{:?}", pts["p2"]);
         // Nothing lies beyond its other end.
-        let e = extend(&out, "s", "h", [1.0, 0.0]).unwrap_err();
+        let e = extend(&Files::none(), &out, "s", "h", [1.0, 0.0]).unwrap_err();
         assert!(e.contains("nothing lies beyond"), "{e}");
+    }
+
+    #[test]
+    fn a_document_that_imports_is_trimmed_with_its_folder() {
+        // A sketch beside an imported part: the tools build the document
+        // to see the sketch solved, which needs the part's file.
+        let dir = std::env::temp_dir().join(format!("mogambo-trim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("cube.step"),
+            include_str!("../../mogambo-exchange/tests/data/cube-metres.step"),
+        )
+        .unwrap();
+        let src = cross_sketch().replace(
+            "kernel 1\n\n",
+            "kernel 1\n\nimport cube from \"cube.step\"\n\n",
+        );
+        let out = trim(&Files::in_folder(&dir), &src, "s", "h", [6.0, 0.0]).unwrap();
+        assert!(out.contains("line h from a to p1"), "{out}");
+        assert!(out.contains("import cube from \"cube.step\""), "{out}");
+        let out = extend(&Files::in_folder(&dir), &out, "s", "h", [-1.0, 0.0]);
+        assert!(out.is_err_and(|e| e.contains("nothing lies beyond")));
+        // With no folder the part cannot be read, and the tool says the
+        // sketch could not be built rather than reading it some other way.
+        assert!(trim(&Files::none(), &src, "s", "h", [6.0, 0.0]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

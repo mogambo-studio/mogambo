@@ -316,6 +316,21 @@ impl Work<'_> {
             }
             let lean = -height * m.dot(n) / across;
             if lean.abs() > self.body.tolerance().resolution() {
+                // A flat face that leans is carried on in its own plane.
+                // A round one that leans has no plane to be carried on
+                // in: taken at the edge it would be the plane that
+                // touches it there, which is not the face, and the body
+                // made would be another body.
+                if !matches!(
+                    self.body.surface(self.body.face(neighbour).surface()),
+                    Surface::Plane(_)
+                ) {
+                    return Err(HollowError::Unsupported(format!(
+                        "{} is round and does not stand square to {}, and a round face is carried on only where it does",
+                        self.name(neighbour),
+                        self.name(f)
+                    )));
+                }
                 self.leaned.set(true);
             }
             return Ok((point, into, lean + room));

@@ -1008,3 +1008,172 @@ fn holes_and_bosses_that_were_cut_into_are_deleted() {
         "{refused:?}"
     );
 }
+
+/// A face in pieces that nothing tells apart: the pieces share a name
+/// and are numbered, and each answers to the name, for every feature
+/// that takes a face by name. Once only a deletion did not reach them
+/// all; a push, a round and a sketch found none.
+///
+/// A plate with a hole of radius 3 through its middle and a slot 2 wide
+/// and 10 long through the same middle: the slot's long sides are each
+/// two pieces, one either side of the hole, named alike. By hand, what
+/// is cut is the hole and the slot less what they share; a circle of
+/// radius 3 has 9 acos(1/3) - sqrt 8 beyond a line 1 from its centre, so
+/// hole and slot together are 20 and two of those. Each piece of a side
+/// is 5 - sqrt 8 long.
+#[test]
+fn a_face_in_numbered_pieces_answers_to_its_name() {
+    let pi = std::f64::consts::PI;
+    let root8 = 8.0f64.sqrt();
+    let beyond = 9.0 * mogambo_math::scalar::acos(1.0 / 3.0) - root8;
+    let mut rng = Rng::new(0x004E_554D);
+    let (mut right, mut refused) = (0, Vec::new());
+    for case in 0..10 {
+        let w = 40.0 + rng.index(20) as f64;
+        let d = 40.0 + rng.index(20) as f64;
+        let h = 5.0 + rng.index(5) as f64;
+        let p = 0.5 + 0.5 * rng.index(3) as f64;
+        let (cx, cy) = (w / 2.0, d / 2.0);
+        let base = format!(
+            "{}{}sketch through on xy {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slit {{\n  sketch = through\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+            plate(w, d, h, rng.next_u64(), None, None),
+            bore_at(cx, cy, 3.0, h),
+            cx - 1.0,
+            cy - 5.0,
+            cx + 1.0,
+            cy - 5.0,
+            cx + 1.0,
+            cy + 5.0,
+            cx - 1.0,
+            cy + 5.0
+        );
+        let cut = w * d * h - (20.0 + 2.0 * beyond) * h;
+        let piece = 5.0 - root8;
+        // A round of radius 0.5 along the top of both pieces. Each runs
+        // from the slot's end to the hole, whose wall it meets on a
+        // slant: s out from the side, the plate starts where the hole's
+        // circle is, sqrt(9 - (1 + s)^2) from the middle, and the round
+        // takes 0.5 - sqrt(0.25 - (0.5 - s)^2) off the top there.
+        let rho = 0.5;
+        let n = 2000;
+        let step = rho / f64::from(n);
+        let off = |s: f64| {
+            (5.0 - (9.0 - (1.0 + s) * (1.0 + s)).sqrt())
+                * (rho - (rho * rho - (rho - s) * (rho - s)).max(0.0).sqrt())
+        };
+        let mut sum = off(0.0) + off(rho);
+        for k in 1..n {
+            sum += off(f64::from(k) * step) * if k % 2 == 1 { 4.0 } else { 2.0 };
+        }
+        let rounded = 2.0 * sum * step / 3.0;
+        // A second plate, with a groove of radius 2 half round along
+        // the whole of its top, down the middle: the top is two pieces,
+        // named alike, and the groove's wall stands square to them where
+        // they meet. The groove takes half a cylinder, 2 pi d.
+        let grooved = format!(
+            "{}sketch round on plane(origin: ({cx}, 0, {h}), normal: (0, 1, 0), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle c centre o radius 2\n}}\n\nextrude groove {{\n  sketch = round\n  distance = {d}\n  operation = cut\n  body = plate\n}}\n\n",
+            plate(w, d, h, rng.next_u64(), None, None)
+        );
+        let trough = w * d * h - 2.0 * pi * d;
+        let cases: [(&str, String, Option<f64>); 7] = [
+            (
+                // Both pieces rise by p, and the groove's sides with
+                // them, straight up.
+                "a top in two numbered pieces, pushed up",
+                format!("{grooved}push up {{\n  face = end(plate)\n  distance = {p}\n}}\n\n"),
+                Some(trough + (w - 4.0) * d * p),
+            ),
+            (
+                // The long edge of each piece, where it meets the
+                // plate's sides that run beside the groove.
+                "a top in two numbered pieces, rounded along both its long edges",
+                format!(
+                    "{grooved}fillet soft {{\n  body = plate\n  edges = all(edge(end(plate), side(plate, l2)), edge(end(plate), side(plate, l4)))\n  radius = {rho}\n}}\n\n"
+                ),
+                Some(trough - 2.0 * (1.0 - pi / 4.0) * rho * rho * d),
+            ),
+            (
+                // A boss of radius 1 and height 2 on one piece, drawn in
+                // the top's own coordinates, which are the profile's.
+                "a top in two numbered pieces, drawn on",
+                format!(
+                    "{grooved}sketch mark on end(plate) {{\n  point o at (3, {})\n  circle k centre o radius 1\n}}\n\nextrude peg {{\n  sketch = mark\n  distance = 2\n  operation = join\n  body = plate\n}}\n\n",
+                    d / 2.0
+                ),
+                Some(trough + 2.0 * pi),
+            ),
+            (
+                // Each piece ends at the groove's wall, which is round
+                // and comes to it on a slant at the mouth.
+                "a top in two numbered pieces, rounded along its short edges",
+                format!(
+                    "{grooved}fillet soft {{\n  body = plate\n  edges = edge(end(plate), side(plate, l1))\n  radius = {rho}\n}}\n\n"
+                ),
+                None,
+            ),
+            (
+                // The hole's wall meets each piece of the slot's side on
+                // a slant: there is no plane to carry it on in.
+                "a slot's side in two numbered pieces beside a hole, pushed in",
+                format!("{base}push wider {{\n  face = side(slit, qr)\n  distance = -{p}\n}}\n\n"),
+                None,
+            ),
+            (
+                // A peg of radius 0.5 standing 1 out of one piece, into
+                // the slot. The side's own sketch has its origin at q, x
+                // along the side and y down the plate: (1, h / 2) is 1
+                // along from the slot's end and half way down, on the
+                // piece that end of the hole.
+                "a slot's side in two numbered pieces beside a hole, drawn on",
+                format!(
+                    "{base}sketch mark on side(slit, qr) {{\n  point o at (1, {})\n  circle k centre o radius 0.5\n}}\n\nextrude peg {{\n  sketch = mark\n  distance = 1\n  operation = join\n  body = plate\n}}\n\n",
+                    h / 2.0
+                ),
+                Some(cut + pi * 0.25),
+            ),
+            (
+                // Each piece's top edge ends at the hole's wall, which
+                // is round: run on to it, the round would take what is
+                // worked out above, and stopping square at the edge's
+                // end it would leave a sliver. It is refused.
+                "a slot's side in two numbered pieces beside a hole, rounded along its top",
+                format!(
+                    "{base}fillet soft {{\n  body = plate\n  edges = edge(side(slit, qr), end(plate))\n  radius = {rho}\n}}\n\n"
+                ),
+                None,
+            ),
+        ];
+        let _ = (cut - rounded, piece);
+        for (what, text, want) in cases {
+            match (volume_of(&text), want) {
+                (Ok(got), Some(want)) => {
+                    assert!(
+                        (got - want).abs() <= 1e-9 * want,
+                        "{case}, {what}: {got}, not {want}\n{text}"
+                    );
+                    right += 1;
+                }
+                (Ok(got), None) => panic!("{case}, {what}: built, {got}\n{text}"),
+                (Err(why), Some(_)) => panic!("{case}, {what}: refused: {why}\n{text}"),
+                (Err(why), None) => refused.push(format!("{what}: {why}")),
+            }
+        }
+    }
+    println!(
+        "a face in numbered pieces: {right} right, {} refused, of 70",
+        refused.len()
+    );
+    refused.sort();
+    refused.dedup();
+    for r in &refused {
+        println!("  refused: {r}");
+    }
+    assert_eq!((right, refused.len()), (40, 3), "{refused:?}");
+    assert!(
+        refused.iter().all(|r| {
+            r.contains("which is not flat and square to it")
+                || r.contains("is round and does not stand square to")
+        }),
+        "{refused:?}"
+    );
+}

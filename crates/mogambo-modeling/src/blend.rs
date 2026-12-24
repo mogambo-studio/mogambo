@@ -59,6 +59,9 @@ pub enum BlendError {
     /// The blends of two edges overlap on the face between them: the two
     /// edges and the face.
     Overlap(String, String, String),
+    /// A straight edge ends on a face that is not flat and square to it:
+    /// the edge and the face.
+    End(String, String),
 }
 
 impl fmt::Display for BlendError {
@@ -83,6 +86,10 @@ impl fmt::Display for BlendError {
             Self::Overlap(a, b, face) => write!(
                 f,
                 "the blends of edges {a} and {b} would overlap on face {face}, which lies between them; use a smaller size"
+            ),
+            Self::End(edge, face) => write!(
+                f,
+                "edge {edge} ends on face {face}, which is not flat and square to it: a blend is carried to such an end, or to a corner a ball rounds, and no other yet"
             ),
         }
     }
@@ -501,6 +508,39 @@ pub fn blend(
                 let along = (end - start)
                     .normalized()
                     .ok_or_else(|| BlendError::Unsupported(name.clone()))?;
+                // The tool ends square at each end of the edge, which
+                // is the blend's end only where the face the edge runs
+                // into is flat and square to it. Where that face slants
+                // or is round, the corner goes on past the square end or
+                // stops short of it, and the tool would leave a sliver
+                // unblended or cut into what lies beyond.
+                for v in [edge.start(), edge.end()] {
+                    if stops_short(e, v).is_some() {
+                        continue;
+                    }
+                    for other in body.edge_ids() {
+                        let o = body.edge(other);
+                        if other == e || (o.start() != v && o.end() != v) {
+                            continue;
+                        }
+                        for &c in o.coedges() {
+                            let g = body.loop_(body.coedge(c).owner()).face();
+                            if beside.contains(&g) {
+                                continue;
+                            }
+                            let square = match body.surface(body.face(g).surface()) {
+                                Surface::Plane(p) => p.frame().z().cross(along).norm() <= 1e-9,
+                                _ => false,
+                            };
+                            if !square {
+                                return Err(BlendError::End(
+                                    name.clone(),
+                                    body.names().text(body.face(g).name()).to_owned(),
+                                ));
+                            }
+                        }
+                    }
+                }
                 // A radius short of each corner a ball rounds.
                 let start = match stops_short(e, edge.start()) {
                     Some(d) => start + along * d,

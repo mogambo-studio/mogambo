@@ -440,7 +440,7 @@ mirror made is `of(<mirror>, <face>)`, by the face of the feature it
 reflects, and a copied body's face is `of(<copy>, <face>)`, by the
 original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
-one gains it. Edges handled so far are straight edges between flat faces,
+one gains it. Edges handled so far are straight edges between flat faces, each ending on a flat face square to it or at a corner a ball rounds (an edge that runs into a slanting or a round face is refused, since a blend stopped square there would leave a sliver or cut into what lies beyond),
 and circles where a flat face meets a cylinder square to it, such as the
 rim of a hole. Where three filleted edges meet at a convex corner, at any
 angles, as on a box or a prism, the corner is the exact sphere a rolling
@@ -479,7 +479,7 @@ reason.
 A push moves a face of the body as it stands, whatever features made it:
 the faces round it carry on, or are cut back: walls square to it, flat or
 round, run straight on, and flat faces that lean are carried on in their
-own planes, so the face grows or shrinks as it goes. The wall of a round
+own planes, so the face grows or shrinks as it goes. A round wall that does not stand square to the face has no plane to be carried on in, and a push beside one is refused. The wall of a round
 hole or boss is pushed too, which changes its radius: a boss grows as its
 wall moves out, and a hole, whose wall faces its own axis, narrows. The
 wall must be a whole cylinder ending on flat faces square to it. A flat

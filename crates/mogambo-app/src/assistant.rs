@@ -29,6 +29,10 @@ pub const HEADERS: &[(&str, &str)] = &[
 #[cfg(any(windows, target_os = "linux"))]
 pub const ACCOUNT: &str = "assistant-key";
 
+/// What the service answered: a status and a body, or why none came.
+#[cfg(any(windows, target_os = "linux"))]
+pub type Reply = Result<(u16, String), String>;
+
 /// What a system gives the assistant: a keeper for a key under a name, and
 /// a way to send to the service. Each is the system's own.
 #[cfg(any(windows, target_os = "linux"))]
@@ -41,7 +45,7 @@ pub struct System {
     pub forget: fn(&str) -> Result<(), String>,
     /// Sends a body to an address with a key, and waits for the status
     /// and the reply.
-    pub request: fn(&str, &str, &str) -> Result<(u16, String), String>,
+    pub request: fn(&str, &str, &str) -> Reply,
 }
 
 /// Tries a system's keeper and its sending against a stand-in for the

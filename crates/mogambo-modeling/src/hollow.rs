@@ -717,9 +717,15 @@ pub fn push_face(
         leaned: core::cell::Cell::new(false),
     };
     let (start, end) = (at(near), at(far));
+    if matches!(
+        body.surface(body.face(face).surface()),
+        Surface::Cylinder(_)
+    ) {
+        return push_round(feature, body, face, distance);
+    }
     if !matches!(body.surface(body.face(face).surface()), Surface::Plane(_)) {
         return Err(HollowError::Unsupported(format!(
-            "{} is not flat",
+            "{} is neither flat nor the wall of a round hole or boss",
             start.name(face)
         )));
     }
@@ -1624,6 +1630,107 @@ fn remove_edge_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, H
     let tool = extrude(feature, feature, &sketch, frame, h1 - h0)
         .map_err(|e| HollowError::Tool(format!("along {name}: {e}")))?;
     boolean(body, &tool, BooleanOp::Union)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
+}
+
+/// Moves the wall of a round hole or boss, cylinder face `face`, out of
+/// the body by `distance`, or in if it is negative: a boss grows or
+/// shrinks, and a hole, whose wall faces its own axis, narrows or widens.
+/// The wall must be a whole cylinder that ends on flat faces square to
+/// its axis. The ring added or cut is named after `feature`.
+fn push_round(
+    feature: &str,
+    body: &Body,
+    face: FaceId,
+    distance: f64,
+) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let proud = 1000.0 * tol.resolution();
+    let work = Work {
+        body,
+        thickness: proud,
+        proud,
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let run = chain(&work, face)?
+        .filter(|run| {
+            let [piece] = &run.pieces[..] else {
+                return false;
+            };
+            (piece.ends[0][1] - piece.ends[1][1]).abs() <= tol.resolution()
+        })
+        .ok_or_else(|| {
+            HollowError::Unsupported(format!(
+                "{name} is not the whole wall of a round hole or boss, a cylinder that ends on flat faces square to it"
+            ))
+        })?;
+    let [low, high] = run.pieces[0].ends;
+    let (radius, rise) = (low[1], high[0] - low[0]);
+    // The body lies outside the wall, round a hole, or inside it, in a
+    // boss: going up the wall, the way out is towards the axis or away.
+    let hole = (rise > 0.0) == run.left;
+    let moved = if hole {
+        radius - distance
+    } else {
+        radius + distance
+    };
+    if moved <= proud {
+        return Err(HollowError::Unsupported(format!(
+            "pushed {distance}, {name} would close up, its radius being {radius}: delete it instead"
+        )));
+    }
+    // The ring between where the wall is and where it is to be. What is
+    // added reaches a little into the body, radially and past an end that
+    // is an inside corner, and ends level with a face it carries on; what
+    // is cut stands a little clear, and ends level at an inside corner,
+    // where the face it stops at stays.
+    let adds = distance > 0.0;
+    let (inner, outer) = if moved > radius {
+        (radius - proud, moved)
+    } else {
+        (moved, radius + proud)
+    };
+    let up = if rise > 0.0 { 1.0 } else { -1.0 };
+    let reach = |end: usize| if run.inside[end] == adds { proud } else { 0.0 };
+    let (from, to) = (low[0] - up * reach(0), high[0] + up * reach(1));
+    let section = [[inner, from], [outer, from], [outer, to], [inner, to]];
+    let frame = Frame3::new(run.origin, run.across.cross(run.axis), run.across)
+        .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    let mut sketch = Sketch::new(tol);
+    for (i, p) in section.iter().enumerate() {
+        sketch
+            .add_point(&format!("q{i}"), p[0], p[1])
+            .map_err(fail)?;
+    }
+    for i in 0..4 {
+        sketch
+            .add_line(
+                &format!("s{i}"),
+                &format!("q{i}"),
+                &format!("q{}", (i + 1) % 4),
+            )
+            .map_err(fail)?;
+    }
+    let tool = revolve(
+        feature,
+        feature,
+        &sketch,
+        frame,
+        [0.0, 0.0],
+        [0.0, 1.0],
+        360.0,
+    )
+    .map_err(|e| HollowError::Tool(format!("round {name}: {e}")))?;
+    let op = if adds {
+        BooleanOp::Union
+    } else {
+        BooleanOp::Subtract
+    };
+    boolean(body, &tool, op)
         .map_err(HollowError::Boolean)?
         .ok_or(HollowError::TooThick)
 }

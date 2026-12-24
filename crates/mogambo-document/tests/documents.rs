@@ -2086,13 +2086,18 @@ fn faces_pushed_out_and_in() {
     let r = build(&text);
     assert!(r.error.is_none(), "wedge: {:?}", r.error);
     assert!(r.is_ok(), "wedge: {:?}", r.expectations);
-    // A round face is not pushed yet, and says so.
+    // A rod's round wall pushed out by 2: by hand a rod of radius 12,
+    // still 12 long, with its three faces.
+    let pi = std::f64::consts::PI;
     let text = format!(
-        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n{}",
-        push("side(rod, c)", 2.0)
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n{}expect volume(rod) = {} within 0.0000001 %\nexpect area(rod) = {} within 0.0000001 %\nexpect faces(rod) = 3\n",
+        push("side(rod, c)", 2.0),
+        pi * 144.0 * 12.0,
+        2.0 * pi * 144.0 + 2.0 * pi * 12.0 * 12.0
     );
-    let e = build(&text).error.unwrap();
-    assert!(e.message.contains("not flat"), "{}", e.message);
+    let r = build(&text);
+    assert!(r.error.is_none(), "rod: {:?}", r.error);
+    assert!(r.is_ok(), "rod: {:?}", r.expectations);
 }
 
 #[test]
@@ -2459,7 +2464,7 @@ fn faces_are_named_by_a_point_on_them() {
     }
     // On a body made here too, and on a round face: a rod of radius 10, 12
     // long, hollowed to walls of 2 and opened at the end found at its
-    // middle; and its round wall, found by a point on it, is not flat.
+    // middle; and its round wall, found by a point on it.
     let rod = format!(
         "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n"
     );
@@ -2470,15 +2475,16 @@ fn faces_are_named_by_a_point_on_them() {
     assert!(r.error.is_none(), "rod: {:?}", r.error);
     assert!(r.is_ok(), "rod: {:?}", r.expectations);
     // Its round wall is found by a point on it, on its seam or off it,
-    // or written to two places only, and is not flat.
+    // or written to two places only: pushed out by 1 it is, by hand, a
+    // rod of radius 11, which pushing either end would not give.
     for at in ["10, 0, 6", "0, 10, 6", "-6, 8, 3", "7.07, 7.07, 6"] {
-        let text = format!("{rod}push out {{\n  face = at(rod, {at})\n  distance = 1\n}}\n");
-        let e = build(&text).error.unwrap();
-        assert!(
-            e.message.contains("rod:side(base:c) is not flat"),
-            "{at}: {}",
-            e.message
+        let text = format!(
+            "{rod}push out {{\n  face = at(rod, {at})\n  distance = 1\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\n",
+            pi * 121.0 * 12.0
         );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{at}: {:?}", r.error);
+        assert!(r.is_ok(), "{at}: {:?}", r.expectations);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2515,7 +2521,7 @@ fn a_point_finds_a_face_of_a_freeform_body() {
         .error
         .unwrap();
         assert!(
-            e.message.contains("barrel:") && e.message.contains("is not flat"),
+            e.message.contains("barrel:") && e.message.contains("is neither flat nor"),
             "{at}: {}",
             e.message
         );
@@ -2695,4 +2701,84 @@ fn pieces_of_one_round_wall_are_one_face() {
     let r = build(&drilled);
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
+}
+
+#[test]
+fn pushing_the_wall_of_a_round_hole_or_boss() {
+    // A 40 by 30 by 10 plate, 12 000 and 3 800, with at its middle a hole
+    // of radius 3 through it, or a hole of radius 3 that is 6 deep, or a
+    // boss of radius 3 that is 8 high; its wall pushed out of the body by
+    // 1 or in by 1. A hole's wall faces its axis, so out narrows it to 2
+    // and in widens it to 4; a boss grows to 4 or shrinks to 2. By hand,
+    // with r the new radius: through, 12 000 - 10 pi r^2 and
+    // 3 800 - 2 pi r^2 + 20 pi r; blind, 12 000 - 6 pi r^2 and
+    // 3 800 + 12 pi r; boss, 12 000 + 8 pi r^2 and 3 800 + 16 pi r.
+    let pi = std::f64::consts::PI;
+    let plate = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude plate {\n  sketch = base\n  distance = 10\n}\n\nsketch spot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point o at (20, 15)\n  circle c centre o radius 3\n}\n\n";
+    let round = |distance: &str, operation: &str| {
+        format!(
+            "extrude round {{\n  sketch = spot\n  distance = {distance}\n  operation = {operation}\n  body = plate\n}}\n\n"
+        )
+    };
+    type Sum = fn(f64) -> f64;
+    let cases: [(&str, String, &str, bool, Sum, Sum, u32); 3] = [
+        (
+            "a hole through",
+            round("-10", "cut"),
+            "side(round, c)",
+            true,
+            |r| 12000.0 - 10.0 * PI * r * r,
+            |r| 3800.0 - 2.0 * PI * r * r + 20.0 * PI * r,
+            7,
+        ),
+        (
+            "a blind hole",
+            round("-6", "cut"),
+            "at(plate, 20, 18, 7)",
+            true,
+            |r| 12000.0 - 6.0 * PI * r * r,
+            |r| 3800.0 + 12.0 * PI * r,
+            8,
+        ),
+        (
+            "a boss",
+            round("8", "join"),
+            "at(plate, 20, 18, 14)",
+            false,
+            |r| 12000.0 + 8.0 * PI * r * r,
+            |r| 3800.0 + 16.0 * PI * r,
+            8,
+        ),
+    ];
+    const PI: f64 = std::f64::consts::PI;
+    assert_eq!(pi, PI);
+    for (what, feature, face, hole, volume, area, faces) in cases {
+        for distance in [1.0, -1.0] {
+            let r = if hole { 3.0 - distance } else { 3.0 + distance };
+            let text = format!(
+                "{HEAD}{plate}{feature}push moved {{\n  face = {face}\n  distance = {distance}\n}}\n\nexpect volume(plate) = {} within 0.0000001 %\nexpect area(plate) = {} within 0.0000001 %\nexpect faces(plate) = {faces}\n",
+                volume(r),
+                area(r)
+            );
+            let built = build(&text);
+            assert!(
+                built.error.is_none(),
+                "{what} by {distance}: {:?}",
+                built.error
+            );
+            assert!(
+                built.is_ok(),
+                "{what} by {distance}: {:?}",
+                built.expectations
+            );
+        }
+    }
+    // Pushed out by its whole radius a hole would close, and says so.
+    let e = build(&format!(
+        "{HEAD}{plate}{}push moved {{\n  face = side(round, c)\n  distance = 3\n}}\n",
+        round("-10", "cut")
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("would close up"), "{}", e.message);
 }

@@ -162,7 +162,10 @@ top; or a round along an edge, by its own face.
 moves a flat face out of its body by a distance, or in if it is negative,
 whatever features made the body. The faces round it carry on or are cut
 back, straight where they stand square to it and in their own planes where
-they lean. The face where it now is, is `taller:cap.end`.
+they lean. The face where it now is, is `taller:cap.end`. The wall of a
+round hole or boss, a whole cylinder ending on flat faces square to it, is
+pushed too: its radius changes, a boss growing and a hole narrowing as the
+wall moves out.
 
 `{"op": "body.shell", "id": "h", "body": "block", "thickness": 2, "open": ["block:cap.end"]}`
 hollows a body as it stands, whatever features made it, leaving walls

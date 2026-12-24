@@ -1902,7 +1902,7 @@ impl Engine {
                         format!("a face cannot be pushed by {d}")
                     }
                     mogambo_modeling::HollowError::Unsupported(what) => format!(
-                        "{what}: a flat face is pushed so far when the faces round it stand square to it"
+                        "{what}: what is pushed so far is a flat face, or the whole wall of a round hole or boss"
                     ),
                     mogambo_modeling::HollowError::TooThick => {
                         String::from("nothing of the body would be left")

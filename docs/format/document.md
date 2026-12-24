@@ -246,9 +246,11 @@ delete <name> {
                                                # taken away
 
 push <name> {
-  face = <face>                                # a flat face, moved out of
-  distance = <length>                          # its body, or in if negative;
-}                                              # where it now is: end(<name>)
+  face = <face>                                # a flat face, or the wall of
+  distance = <length>                          # a round hole or boss, moved
+}                                              # out of its body, or in if
+                                               # negative; a flat face where
+                                               # it now is: end(<name>)
 
 split <name> {
   body = <body>                                # cut in two at a plane
@@ -397,9 +399,12 @@ reason.
 A push moves a face of the body as it stands, whatever features made it:
 the faces round it carry on, or are cut back: walls square to it, flat or
 round, run straight on, and flat faces that lean are carried on in their
-own planes, so the face grows or shrinks as it goes. So far for a flat
-face; a push that would shrink one of its edges to nothing is refused with
-the reason.
+own planes, so the face grows or shrinks as it goes. The wall of a round
+hole or boss is pushed too, which changes its radius: a boss grows as its
+wall moves out, and a hole, whose wall faces its own axis, narrows. The
+wall must be a whole cylinder ending on flat faces square to it. A push
+that would shrink an edge of a flat face to nothing, or close a hole, is
+refused with the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

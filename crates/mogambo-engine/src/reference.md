@@ -135,6 +135,12 @@ bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
 given. It is for looking at what was built, not for measuring.
 
+`{"op": "body.shell", "id": "h", "body": "block", "thickness": 2, "open": ["block:cap.end"]}`
+hollows a body as it stands, whatever features made it, leaving walls
+`thickness` thick behind every face but those named in `open`, which are
+removed. So far for bodies whose faces are all flat and whose inside
+corners are square steps.
+
 `{"op": "body.split", "id": "top", "body": "block", "origin": [0, 0, 4], "normal": [0, 0, 1]}`
 cuts a body in two at a plane: the part on the side the normal points to
 becomes the body `top`, and the rest stays `block`. The cut face is

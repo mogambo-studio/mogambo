@@ -83,6 +83,8 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// The feature's body hollowed, face by face.
+    Hollow { thickness: f64, open: Vec<String> },
     /// The feature's body cut at the plane through `origin` with unit
     /// `normal`: the part ahead of it becomes a new body.
     Split { origin: Point3, normal: Vec3 },
@@ -176,6 +178,7 @@ impl Engine {
             | Command::BodyMove { .. }
             | Command::BodyCopy { .. }
             | Command::BodySplit { .. }
+            | Command::BodyShell { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }

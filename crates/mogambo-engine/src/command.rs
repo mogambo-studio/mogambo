@@ -241,6 +241,19 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Hollows a body as it stands, whatever features made it, leaving
+    /// walls `thickness` thick behind every face but those opened.
+    BodyShell {
+        /// Identifier for the new feature.
+        id: String,
+        /// The body hollowed.
+        body: String,
+        /// The walls' thickness.
+        thickness: f64,
+        /// Faces removed, by name; every piece that answers to a name goes.
+        open: Vec<String>,
+    },
+
     /// Cuts a body in two at a plane. The part on the side the normal
     /// points to becomes a new body; the rest stays the body it was.
     BodySplit {

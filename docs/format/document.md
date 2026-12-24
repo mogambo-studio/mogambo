@@ -240,6 +240,13 @@ shell <name> {
                                                # less than a whole turn
 }
 
+shell <name> {
+  body = <body>                                # the body as it stands,
+                                               # whatever features made it
+  thickness = <length>
+  open = <face> | all(<face>, ...) | none      # optional, none by default
+}
+
 mirror <name> {
   feature = <feature>                          # one that joins, cuts or intersects
   across = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
@@ -294,6 +301,12 @@ and circles where a flat face meets a cylinder square to it, such as the
 rim of a hole. Where three filleted edges meet at a convex corner, at any
 angles, as on a box or a prism, the corner is the exact sphere a rolling
 ball leaves; at other corners each edge is cut on its own.
+
+A shell of a `feature` hollows the body by that feature's own profile, so
+what later features added stays solid; a shell of a `body` works from the
+body's faces as they are, bosses, pockets and all, and its walls meet in
+mitres. The second is so far for bodies whose faces are all flat and whose
+inside corners are square steps; others are refused with the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

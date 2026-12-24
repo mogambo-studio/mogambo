@@ -208,3 +208,13 @@ less the ball. Its tip is inside the ball, so the pyramid is made without
 it, as a loft between two triangles: no new kind of solid was needed. A
 prism on a triangle and one on a hexagon round at their corners to the
 volumes worked out by hand.
+
+Shells of a body as it stands begin the same way, from what the booleans
+already do. Behind each face that is kept, a slab as thick as the wall is
+taken from a copy of the body; what is left of the copy is the hollow, and
+the hollow is cut from the body. A slab is its face's outline swept back,
+carried on under a neighbouring wall where two meet wider than a right
+angle, and by the wall's thickness past a square step, so that walls meet
+in mitres as offset faces would. This asks nothing new of the kernel for
+flat faces. Round faces need slabs that are tubes and caps, and are next;
+an offset of freeform faces is a later, larger piece.

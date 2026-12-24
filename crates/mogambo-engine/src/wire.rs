@@ -331,6 +331,12 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "body.shell" => Self::BodyShell {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                thickness: f.req("thickness", number)?,
+                open: f.opt("open", strings)?.unwrap_or_default(),
+            },
             "body.split" => Self::BodySplit {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

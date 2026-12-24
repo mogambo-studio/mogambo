@@ -1427,3 +1427,107 @@ expect faces(prism) = 38
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn shells_of_bodies_changed_by_later_features() {
+    // A 40 by 30 by 20 box with a 10 square boss 5 high on its top, or a
+    // 10 square pocket 5 deep in it, hollowed to walls of 2. By hand: the
+    // hollow of the box is 36 by 26 by 16; the boss adds a 6 square core 5
+    // high to it; the pocket's walls and floor take a 14 square block 5
+    // high from it. Opening the bottom carries the hollow 2 further down.
+    let rect = |name: &str, plane: &str, x: f64, y: f64, w: f64, d: f64| {
+        format!(
+            "sketch {name} on {plane} {{\n  point a at ({x}, {y})\n  point b at ({}, {y})\n  point c at ({}, {})\n  point d at ({x}, {})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\n",
+            x + w,
+            x + w,
+            y + d,
+            y + d
+        )
+    };
+    let top = "plane(origin: (0, 0, 20), normal: (0, 0, 1), x: (1, 0, 0))";
+    let base = format!(
+        "{HEAD}{}extrude box {{\n  sketch = base\n  distance = 20\n}}\n\n{}",
+        rect("base", "xy", 0.0, 0.0, 40.0, 30.0),
+        rect("mark", top, 15.0, 10.0, 10.0, 10.0)
+    );
+    let boss =
+        "extrude boss {\n  sketch = mark\n  distance = 5\n  operation = join\n  body = box\n}\n\n";
+    let pocket = "extrude pocket {\n  sketch = mark\n  distance = -5\n  operation = cut\n  body = box\n}\n\n";
+    for (feature, open, outer, inner) in [
+        ("", "", 24000.0, 36.0 * 26.0 * 16.0),
+        (boss, "", 24500.0, 36.0 * 26.0 * 16.0 + 36.0 * 5.0),
+        (pocket, "", 23500.0, 36.0 * 26.0 * 16.0 - 14.0 * 14.0 * 5.0),
+        (
+            boss,
+            "  open = start(box)\n",
+            24500.0,
+            36.0 * 26.0 * 18.0 + 36.0 * 5.0,
+        ),
+    ] {
+        let text = format!(
+            "{base}{feature}shell hollow {{\n  body = box\n  thickness = 2\n{open}}}\n\nexpect volume(box) = {}\n",
+            outer - inner
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{feature}{open}: {:?}", r.error);
+        assert!(r.is_ok(), "{feature}{open}: {:?}", r.expectations);
+    }
+}
+
+#[test]
+fn shells_of_prisms_with_slanted_walls_and_what_is_refused() {
+    // Prisms on an equilateral triangle of side 40 and on a regular hexagon
+    // of side 20, 12 high, hollowed to walls of 2: the hollow is the
+    // outline moved in by 2, 8 high. Walls meet at 60 and at 120 degrees.
+    let root3 = 3.0_f64.sqrt();
+    let h = 20.0 * root3 / 2.0;
+    let triangle = format!(
+        "  point p1 at (0, 0)\n  point p2 at (40, 0)\n  point p3 at (20, {})\n  line s1 from p1 to p2\n  line s2 from p2 to p3\n  line s3 from p3 to p1\n",
+        20.0 * root3
+    );
+    let hexagon = format!(
+        "  point p1 at (20, 0)\n  point p2 at (10, {h})\n  point p3 at (-10, {h})\n  point p4 at (-20, 0)\n  point p5 at (-10, -{h})\n  point p6 at (10, -{h})\n  line s1 from p1 to p2\n  line s2 from p2 to p3\n  line s3 from p3 to p4\n  line s4 from p4 to p5\n  line s5 from p5 to p6\n  line s6 from p6 to p1\n"
+    );
+    let tri_in = 40.0 - 2.0 * root3 * 2.0;
+    let hex_in = 20.0 - 2.0 * 2.0 / root3;
+    for (outline, outer, inner) in [
+        (
+            &triangle,
+            root3 / 4.0 * 1600.0,
+            root3 / 4.0 * tri_in * tri_in,
+        ),
+        (
+            &hexagon,
+            3.0 * root3 / 2.0 * 400.0,
+            3.0 * root3 / 2.0 * hex_in * hex_in,
+        ),
+    ] {
+        let text = format!(
+            "{HEAD}sketch base on xy {{\n{outline}}}\n\nextrude prism {{\n  sketch = base\n  distance = 12\n}}\n\nshell hollow {{\n  body = prism\n  thickness = 2\n}}\n\nexpect volume(prism) = {} within 0.0000001 %\n",
+            outer * 12.0 - inner * 8.0
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.is_ok(), "{:?}", r.expectations);
+    }
+    // A round body is refused, with the reason.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nshell hollow {{\n  body = rod\n  thickness = 2\n}}\n"
+    );
+    let e = build(&text).error.unwrap();
+    assert!(
+        e.message.contains("all their faces are flat"),
+        "{}",
+        e.message
+    );
+    // Walls thicker than half the body leave nothing to hollow.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n{triangle}}}\n\nextrude prism {{\n  sketch = base\n  distance = 3\n}}\n\nshell hollow {{\n  body = prism\n  thickness = 2\n}}\n"
+    );
+    let e = build(&text).error.unwrap();
+    assert!(
+        e.message.contains("nothing left to hollow"),
+        "{}",
+        e.message
+    );
+}

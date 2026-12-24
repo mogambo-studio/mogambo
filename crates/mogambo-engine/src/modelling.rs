@@ -354,6 +354,34 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::BodyShell {
+                id,
+                body,
+                thickness,
+                open,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Hollow {
+                        thickness: finite(*thickness, "thickness")?,
+                        open: open.clone(),
+                    },
+                    operation: Operation::Cut,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[body];
+                Ok(Outcome::BodyCreated {
+                    body: body.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::BodySplit {
                 id,
                 body,
@@ -1471,6 +1499,7 @@ impl Engine {
             | Shape::Combine { .. }
             | Shape::Copy { .. }
             | Shape::Split { .. }
+            | Shape::Hollow { .. }
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
@@ -1494,6 +1523,41 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Hollow { thickness, open } = shape {
+            let target = body.as_deref().expect("a shell acts on a body");
+            let current = self.body(target)?;
+            let names = current.names();
+            let mut faces = Vec::new();
+            for wanted in open {
+                let found: Vec<_> = names
+                    .lookup(wanted)
+                    .map(|r| {
+                        current
+                            .face_ids()
+                            .filter(|&f| names.matches(current.face(f).name(), r).is_some())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if found.is_empty() {
+                    return Err(CommandError::new(
+                        ErrorCode::UnknownEntity,
+                        format!("feature \"{id}\": no face of \"{target}\" is called {wanted}"),
+                    ));
+                }
+                faces.extend(found);
+            }
+            let hollowed =
+                mogambo_modeling::hollow(id, current, *thickness, &faces).map_err(|e| {
+                    let code = match e {
+                        mogambo_modeling::HollowError::Unsupported(_) => ErrorCode::Unsupported,
+                        mogambo_modeling::HollowError::BadThickness(_) => ErrorCode::InvalidValue,
+                        _ => ErrorCode::FeatureFailed,
+                    };
+                    CommandError::new(code, format!("feature \"{id}\": {e}"))
+                })?;
+            self.state.bodies.insert(target.to_owned(), hollowed);
             return Ok(());
         }
         if let Shape::Split { origin, normal } = shape {

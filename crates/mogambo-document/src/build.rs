@@ -1018,7 +1018,7 @@ impl Builder {
             ],
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
-            "shell" => &["feature", "thickness", "open"],
+            "shell" => &["feature", "body", "thickness", "open"],
             "combine" => &["body", "with", "operation", "keep"],
             "move" => &["body", "along", "distance", "around", "angle"],
             "copy" => &["body"],
@@ -1239,6 +1239,33 @@ impl Builder {
                     countersink: both("countersink_diameter", "countersink_angle", true)?,
                 },
                 body,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
+        if f.op == "shell" && args.contains_key("body") {
+            if let Some((_, p)) = args.get("feature") {
+                return Err(invalid(*p, "a shell takes `feature` or `body`, not both"));
+            }
+            let (body, _) = word("body")?.expect("checked above");
+            let (t, tp) = args
+                .get("thickness")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`shell` needs `thickness = ...`"))?;
+            // None, one face, or all(<face>, <face>, ...).
+            let open = match args.get("open") {
+                None => Vec::new(),
+                Some((Expr::Name(n), _)) if n == "none" => Vec::new(),
+                Some((Expr::Call { name, args: a }, p)) if name == "all" => {
+                    a.iter().map(|e| self.face_ref(e, *p)).collect::<R<_>>()?
+                }
+                Some((e, p)) => vec![self.face_ref(e, *p)?],
+            };
+            let command = Command::BodyShell {
+                id: f.id.clone(),
+                body,
+                thickness: self.length(t, tp)?,
+                open,
             };
             self.exec(&command, pos)?;
             return Ok(());

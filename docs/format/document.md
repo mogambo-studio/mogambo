@@ -192,7 +192,8 @@ loft <name> {
 
 hole <name> {
   sketch = <sketch>                            # its points no curve uses
-                                               # place the holes
+                                               # place the holes, which go
+                                               # into the body from there
   body = <body>                                # the body cut
   diameter = <length>                          # or size = M6 (ISO metric):
   fit = clearance | tapped                     # with size; clearance by default

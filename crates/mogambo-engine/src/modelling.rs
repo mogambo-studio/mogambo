@@ -1053,8 +1053,10 @@ impl Engine {
     }
 
     /// The solid a hole feature cuts: at each point of the sketch no curve
-    /// uses, its section turned about the sketch's normal, going in against
-    /// it. Each hole's faces are named after its point.
+    /// uses, its section turned about the sketch's normal, going into the
+    /// bodies: against the normal, as from a face, or along it when every
+    /// body lies on that side of the sketch. Each hole's faces are named
+    /// after its point.
     fn hole_tool(
         &self,
         id: &str,
@@ -1095,12 +1097,19 @@ impl Engine {
                 "its sketch has no point, apart from those curves use, to place a hole at",
             )));
         }
+        // Which way the bodies lie, and how far through them it is.
+        let through = |sign: f64| {
+            self.extrude_extent(id, plane, sign, &crate::command::Extent::ThroughAll)
+                .map(|(_, d)| d.abs())
+        };
+        let (along, through) = match (through(-1.0), through(1.0)) {
+            (Ok(d), _) => (false, Ok(d)),
+            (Err(_), Ok(d)) => (true, Ok(d)),
+            (Err(e), Err(_)) => (false, Err(e)),
+        };
         let depth = match spec.depth {
             Some(d) => d,
-            None => self
-                .extrude_extent(id, plane, -1.0, &crate::command::Extent::ThroughAll)?
-                .1
-                .abs(),
+            None => through?,
         };
         // The section in (radius, height), height up the sketch's normal,
         // standing a little proud of the sketch plane.
@@ -1131,8 +1140,9 @@ impl Engine {
         for (point, x, y) in &places {
             let centre = plane.to_world(*x, *y, 0.0);
             // A plane through the hole's axis: radius along the sketch's y,
-            // height along its normal.
-            let frame = Frame3::new(centre, plane.x(), plane.y()).expect("the sketch's own axes");
+            // height along its normal, or against it to go in along it.
+            let up = if along { -plane.y() } else { plane.y() };
+            let frame = Frame3::new(centre, plane.x(), up).expect("the sketch's own axes");
             let mut profile = mogambo_sketch::Sketch::new(self.tolerance);
             let fail = |e: mogambo_sketch::SketchError| failed(e.to_string());
             for (k, p) in section.iter().enumerate() {

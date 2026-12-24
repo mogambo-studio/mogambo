@@ -1079,3 +1079,41 @@ fn interference_between_bodies_is_measured() {
         .unwrap();
     assert!(e.message.contains("two bodies"), "{}", e.message);
 }
+
+#[test]
+fn holes_go_into_the_body_from_either_side() {
+    // A plate 60 by 30 by 10 on the origin planes: holes placed on the
+    // plane under it go up into it, as holes placed on its top go down.
+    let plate = "sketch base on xy {
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 30)
+  point d at (0, 30)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}
+
+extrude plate {
+  sketch = base
+  distance = 10
+}
+
+";
+    let pi = std::f64::consts::PI;
+    for on in [
+        "xy",
+        "plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0))",
+    ] {
+        for (depth, removed) in [("", pi * 9.0 * 10.0), ("  depth = 4\n", pi * 9.0 * 4.0)] {
+            let text = format!(
+                "{HEAD}{plate}sketch spots on {on} {{\n  point p at (30, 15)\n}}\n\nhole h {{\n  sketch = spots\n  body = plate\n  diameter = 6\n{depth}}}\n\nexpect volume(plate) = {} within 0.000001\n",
+                18000.0 - removed
+            );
+            let r = build(&text);
+            assert!(r.error.is_none(), "{:?}\n{text}", r.error);
+            assert!(r.is_ok(), "{:?}\n{text}", r.expectations);
+        }
+    }
+}

@@ -1,0 +1,130 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "s"
+    },
+    {
+      "sketch": "s",
+      "degrees_of_freedom": 6,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "axis",
+          "free": 4
+        },
+        {
+          "id": "b",
+          "free": 2
+        },
+        {
+          "id": "base",
+          "free": 4
+        },
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "slope",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "part",
+      "faces": 2,
+      "edges": 2,
+      "vertices": 2
+    },
+    {
+      "volume": 301.5928947446202,
+      "area": 301.5928947446203,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        -3.728807266296281e-16,
+        1.9999999999999947,
+        -5.37996305527178e-16
+      ],
+      "inertia": [
+        [
+          2352.424579008012,
+          -7.538666617913885e-14,
+          9.652105789339648e-14
+        ],
+        [
+          -7.538666617913885e-14,
+          3257.203263241898,
+          3.196564824625227e-12
+        ],
+        [
+          9.652105789339648e-14,
+          3.196564824625227e-12,
+          2352.424579008012
+        ]
+      ]
+    },
+    {
+      "file": "pointed.step",
+      "bytes": 2699,
+      "checksum": "03068663250f4d6f"
+    },
+    {
+      "file": "pointed.stl",
+      "triangles": 108,
+      "bytes": 5484,
+      "checksum": "2bec6d64983b7433"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "s": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "a": [
+            0.0,
+            0.0
+          ],
+          "b": [
+            6.0,
+            0.0
+          ],
+          "c": [
+            0.0,
+            8.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "part": {
+        "faces": 2,
+        "edges": 2,
+        "vertices": 2
+      }
+    }
+  }
+}

@@ -347,6 +347,28 @@ HAND = {
         [(2 * pi * 30 * 305, 2 * pi * 30 * round_spline(10))],
         1e-12,
     ),
+    "pointed": (
+        # A cone to its tip: 6 across at the base's radius, 8 high, so 10
+        # along its slope. A third of the base times the height, and the
+        # slope's pi r l with the base.
+        [(pi * 36 * 8 / 3, pi * 6 * 10 + pi * 36)],
+        1e-12,
+    ),
+    "spindle": (
+        # The open spline through (0,0), (3,3), (0,6), turned about the
+        # line joining its ends: it comes to a point at each. Its first
+        # half is x = 3 f(t) at y = 3t, and its second the mirror of it.
+        # A slice is a disc of radius 3f: twice pi times 9 times 3 times
+        # the integral of f^2, which is 17/35. In area, twice 2 pi times
+        # the spline's distance from the axis summed along its length.
+        [
+            (
+                2 * pi * 9 * 3 * 17 / 35,
+                2 * 2 * pi * simpson(lambda t: 3 * spline_f(t) * sqrt(9 + (3 * spline_df(t)) ** 2)),
+            )
+        ],
+        1e-9,
+    ),
     "crossed": (
         # A block 40 each way, bored 12 through from top to bottom, and
         # then 12 through from side to side, the two bores crossing at its

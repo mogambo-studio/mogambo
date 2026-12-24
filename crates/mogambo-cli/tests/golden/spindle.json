@@ -1,0 +1,80 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "s",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "s",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "a",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "b",
+          "at": [
+            3,
+            3
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "c",
+          "at": [
+            0,
+            6
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "ca",
+          "from": "c",
+          "to": "a"
+        },
+        {
+          "kind": "spline",
+          "id": "bulge",
+          "through": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "op": "feature.revolve",
+      "id": "part",
+      "sketch": "s",
+      "axis": "y"
+    },
+    {
+      "op": "measure.mass",
+      "body": "part"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "part"
+      ],
+      "file": "spindle.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "part"
+      ],
+      "file": "spindle.stl"
+    }
+  ]
+}

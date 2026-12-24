@@ -1,0 +1,83 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "s",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "s",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "a",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "b",
+          "at": [
+            6,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "c",
+          "at": [
+            0,
+            8
+          ]
+        },
+        {
+          "kind": "line",
+          "id": "base",
+          "from": "a",
+          "to": "b"
+        },
+        {
+          "kind": "line",
+          "id": "slope",
+          "from": "b",
+          "to": "c"
+        },
+        {
+          "kind": "line",
+          "id": "axis",
+          "from": "c",
+          "to": "a"
+        }
+      ]
+    },
+    {
+      "op": "feature.revolve",
+      "id": "part",
+      "sketch": "s",
+      "axis": "y"
+    },
+    {
+      "op": "measure.mass",
+      "body": "part"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "part"
+      ],
+      "file": "pointed.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "part"
+      ],
+      "file": "pointed.stl"
+    }
+  ]
+}

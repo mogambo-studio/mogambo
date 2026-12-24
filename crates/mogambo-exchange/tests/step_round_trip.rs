@@ -17,6 +17,11 @@ fn rod(id: &str, frame: Frame3, r: f64, len: f64) -> Body {
 }
 
 fn round_trip(b: &Body) {
+    round_trip_to(b, 1e-9);
+}
+
+/// As `round_trip`, the volume and area held to `part` of themselves.
+fn round_trip_to(b: &Body, part: f64) {
     let text = String::from_utf8(to_step("part", &[("part", b)], 1.0).unwrap()).unwrap();
     let back = from_step(&text, "part", &Tolerance::default()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(back.len(), 1);
@@ -25,13 +30,13 @@ fn round_trip(b: &Body) {
         mass_properties(&back[0]).unwrap(),
     );
     assert!(
-        (m0.volume - m1.volume).abs() <= 1e-9 * m0.volume,
+        (m0.volume - m1.volume).abs() <= part * m0.volume,
         "{} vs {}",
         m0.volume,
         m1.volume
     );
     assert!(
-        (m0.area - m1.area).abs() <= 1e-9 * m0.area,
+        (m0.area - m1.area).abs() <= part * m0.area,
         "{} vs {}",
         m0.area,
         m1.area
@@ -273,5 +278,123 @@ fn a_sphere_with_no_boundary_reads_as_a_whole_sphere() {
             .unwrap_or_else(|e| panic!("{e}\n{face}"));
         let v = mass_properties(&back[0]).unwrap().volume;
         assert!((v - want).abs() <= 1e-9 * want, "{v} vs {want}");
+    }
+}
+
+/// Bodies that come to a point, where a face's boundary has a vertex and
+/// no edge: a cone to its tip, a ball, a dome, and two from splines that
+/// end on the axis, one at both ends and one behind a flat base. Each
+/// reads back as the same solid, and a cut through each does too, whose
+/// cap keeps the point and whose rest has lost it.
+#[test]
+fn bodies_that_come_to_a_point_read_back() {
+    type Draw = fn(&mut Sketch);
+    let profiles: [(&str, Draw); 5] = [
+        ("cone", |sk| {
+            for (p, x, y) in [("a", 0.0, 0.0), ("b", 3.0, 0.0), ("c", 0.0, 4.0)] {
+                sk.add_point(p, x, y).unwrap();
+            }
+            for (l, p, q) in [("l1", "a", "b"), ("l2", "b", "c"), ("l3", "c", "a")] {
+                sk.add_line(l, p, q).unwrap();
+            }
+        }),
+        ("ball", |sk| {
+            for (p, x, y) in [("o", 0.0, 0.0), ("s", 0.0, -3.0), ("n", 0.0, 3.0)] {
+                sk.add_point(p, x, y).unwrap();
+            }
+            sk.add_arc("round", "o", "s", "n").unwrap();
+            sk.add_line("axis", "n", "s").unwrap();
+        }),
+        ("dome", |sk| {
+            for (p, x, y) in [("o", 0.0, 0.0), ("e", 3.0, 0.0), ("n", 0.0, 3.0)] {
+                sk.add_point(p, x, y).unwrap();
+            }
+            sk.add_line("base", "o", "e").unwrap();
+            sk.add_arc("round", "o", "e", "n").unwrap();
+            sk.add_line("axis", "n", "o").unwrap();
+        }),
+        ("spindle", |sk| {
+            for (p, x, y) in [("a", 0.0, 0.0), ("b", 3.0, 3.0), ("c", 0.0, 6.0)] {
+                sk.add_point(p, x, y).unwrap();
+            }
+            sk.add_spline("s", &["a", "b", "c"], false).unwrap();
+            sk.add_line("l", "c", "a").unwrap();
+        }),
+        ("bullet", |sk| {
+            for (p, x, y) in [
+                ("a", 0.0, 0.0),
+                ("b", 3.0, 0.0),
+                ("c", 2.0, 5.0),
+                ("d", 0.0, 8.0),
+            ] {
+                sk.add_point(p, x, y).unwrap();
+            }
+            sk.add_line("base", "a", "b").unwrap();
+            sk.add_spline("s", &["b", "c", "d"], false).unwrap();
+            sk.add_line("l", "d", "a").unwrap();
+        }),
+    ];
+    for (what, draw) in profiles {
+        let mut sk = Sketch::new(Tolerance::default());
+        draw(&mut sk);
+        let frame = Frame3::new(Point3::new(1.0, 2.0, 3.0), Vec3::Z, Vec3::X).unwrap();
+        let body = revolve("part", "s", &sk, frame, [0.0, 0.0], [0.0, 1.0], 360.0)
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        round_trip(&body);
+        for op in [BooleanOp::Intersect, BooleanOp::Subtract] {
+            let top = match what {
+                "ball" | "dome" => 3.0,
+                "cone" => 4.0,
+                "spindle" => 6.0,
+                _ => 8.0,
+            };
+            // The sketch's y runs along the world's y here: a box over
+            // everything above a level one below the point.
+            let mut sq = Sketch::new(Tolerance::default());
+            for (p, x, y) in [
+                ("p1", -9.0, -9.0),
+                ("p2", 9.0, -9.0),
+                ("p3", 9.0, 9.0),
+                ("p4", -9.0, 9.0),
+            ] {
+                sq.add_point(p, x, y).unwrap();
+            }
+            for (l, p, q) in [
+                ("l1", "p1", "p2"),
+                ("l2", "p2", "p3"),
+                ("l3", "p3", "p4"),
+                ("l4", "p4", "p1"),
+            ] {
+                sq.add_line(l, p, q).unwrap();
+            }
+            let level =
+                Frame3::new(Point3::new(1.0, 2.0 + top - 1.0, 3.0), Vec3::Y, Vec3::X).unwrap();
+            let slab = extrude("slab", "q", &sq, level, 5.0).unwrap();
+            let piece = boolean(&body, &slab, op)
+                .unwrap_or_else(|e| panic!("{what} {op:?}: {e}"))
+                .unwrap_or_else(|| panic!("{what} {op:?}: nothing"));
+            // Cut from a spline's surface the edge is traced, which
+            // leaves a volume good to a part in ten million (record
+            // 0017), as built and as read back alike; from a cone or a
+            // ball it is a circle, and exact.
+            let traced = matches!(what, "spindle" | "bullet");
+            round_trip_to(&piece, if traced { 1e-7 } else { 1e-9 });
+            if what == "spindle" && op == BooleanOp::Intersect {
+                // By hand: the spline's last third of a half is
+                // x = 3 f(t) at y = 6 - 3t, t from 0 to 1/3, with
+                // f = 1.5 t - 0.5 t^3; the cap is pi times 9 times 3
+                // times the integral of f^2, which is
+                // 0.75 t^3 - 0.3 t^5 + t^7 / 28.
+                let t: f64 = 1.0 / 3.0;
+                let (t3, t5) = (t * t * t, t * t * t * t * t);
+                let by_hand =
+                    27.0 * std::f64::consts::PI * (0.75 * t3 - 0.3 * t5 + t5 * t * t / 28.0);
+                let got = mass_properties(&piece).unwrap().volume;
+                assert!(
+                    (got - by_hand).abs() <= 1e-7 * by_hand,
+                    "the spindle's cap: {got} and not {by_hand}"
+                );
+            }
+        }
     }
 }

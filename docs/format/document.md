@@ -137,6 +137,16 @@ radius <curve> = <length>        diameter <curve> = <length>
 angle <a> <b> = <angle>
 ```
 
+A driven dimension measures the sketch as solved instead of setting it, and
+its name can be used in every expression after the sketch, as a parameter's
+can:
+
+```
+driven <name>: distance <a> <b>
+driven <name>: radius <curve>            driven <name>: diameter <curve>
+driven <name>: angle <line> <line>       driven <name>: point_line_distance <p> <line>
+```
+
 ## Features
 
 ```

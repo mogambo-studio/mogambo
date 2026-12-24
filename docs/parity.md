@@ -27,7 +27,7 @@ fillet corners, shells of changed bodies, direct editing.
 | Interactive sketching in the application | 2 | partial: sketches started on a plane, lines, rectangles, circles and arcs drawn by hand, constraints and dimensions added from the chosen curves, points dragged and solved, curves trimmed between crossings and offset as joined chains, every edit undoable; buttons for extrude, cut, revolve, hole, shell and fillet write their statements with defaults to edit; patterns, lofts and sweeps are still typed |
 | Sketch constraints and dimensions, with diagnostics | 1 | done |
 | Sketch splines, ellipses, slots, text, offsets, trim and extend | 2 | partial: trim and offset of lines, circles and arcs; splines, ellipses, slots, text and extend planned |
-| Driven (reference) dimensions, equations, global variables | 2 | planned |
+| Driven (reference) dimensions, equations, global variables | 2 | done in documents: parameters with units and expressions throughout, and driven dimensions measured from a solved sketch and usable by name; not yet shown in the application's sketcher |
 | Extrude: new, join, cut, intersect | 1 | done |
 | Extrude end conditions: through all, up to face, mid-plane, draft | 2 | partial: blind, mid-plane, through all and up to a flat parallel face; draft of profiles without holes, exact; up to curved or slanted faces and drafted holes next |
 | Revolve | 1 | done |

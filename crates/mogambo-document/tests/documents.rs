@@ -985,3 +985,57 @@ fn every_example_builds_and_meets_its_expectations() {
         );
     }
 }
+
+#[test]
+fn driven_dimensions_measure_the_solved_sketch() {
+    // A right triangle with legs 30 and 40 set by dimensions: its
+    // hypotenuse is driven, 50, and sets how far the triangle is extruded.
+    let text = format!(
+        "{HEAD}sketch tri on xy {{
+  point a at (0, 0)
+  point b at (28, 1)
+  point c at (1, 38)
+  line base from a to b
+  line upright from a to c
+  line slope from b to c
+  fixed a at (0, 0)
+  horizontal base
+  vertical upright
+  distance a b = 30
+  distance a c = 40
+  driven hyp: distance b c
+  driven corner: angle base upright
+  driven drop: point_line_distance a slope
+}}
+
+extrude wedge {{
+  sketch = tri
+  distance = hyp / 10
+}}
+
+expect volume(wedge) = 3000
+"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // Its other measures: a right angle, and the height on the hypotenuse.
+    let more = text.replace("distance = hyp / 10", "distance = corner / 90 deg * drop");
+    let r = build(&more.replace("= 3000", "= 14400"));
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let written = mogambo_document::format(&text).unwrap();
+    assert!(
+        written.contains("  driven hyp: distance b c\n"),
+        "{written}"
+    );
+    // A name is taken once, and what is measured must exist.
+    let e = build(&text.replace("driven corner", "driven hyp"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("defined already"), "{}", e.message);
+    let e = build(&text.replace("distance b c", "radius base"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("does not have"), "{}", e.message);
+}

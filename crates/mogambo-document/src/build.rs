@@ -657,9 +657,11 @@ impl Builder {
         )?;
         let mut entities = Vec::new();
         let mut constraints = Vec::new();
+        let mut driven = Vec::new();
         for l in &s.lines {
             let p = l.pos;
             match &l.stmt {
+                SketchStmt::Driven { id, kind, refs } => driven.push((id, kind, refs, p)),
                 SketchStmt::Point { id, at } => entities.push(EntitySpec::Point {
                     id: id.clone(),
                     at: [self.length(&at[0], p)?, self.length(&at[1], p)?],
@@ -714,6 +716,68 @@ impl Builder {
             },
             pos,
         )?;
+        // Driven dimensions: measured from the sketch as solved, and known
+        // by name from here on, as parameters are.
+        if !driven.is_empty() {
+            let snapshot = self.engine.snapshot();
+            let solved = snapshot
+                .sketches
+                .get(&s.id)
+                .ok_or_else(|| invalid(pos, "the sketch was not solved"))?;
+            let ends = |line: &str| -> Option<([f64; 2], [f64; 2])> {
+                s.lines.iter().find_map(|l| match &l.stmt {
+                    SketchStmt::Line { id, from, to } if id == line => {
+                        Some((*solved.points.get(from)?, *solved.points.get(to)?))
+                    }
+                    _ => None,
+                })
+            };
+            for (id, kind, refs, p) in driven {
+                if self.params.contains_key(id) {
+                    return Err(invalid(p, format!("`{id}` is defined already")));
+                }
+                let point = |name: &String| solved.points.get(name).copied();
+                let refs: Vec<&String> = refs.iter().collect();
+                let measured = match (kind.as_str(), &refs[..]) {
+                    ("distance", [a, b]) => point(a).zip(point(b)).map(|(a, b)| {
+                        (
+                            scalar::sqrt(
+                                (b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]),
+                            ),
+                            LENGTH,
+                        )
+                    }),
+                    ("radius", [c]) => solved.radii.get(*c).map(|&r| (r, LENGTH)),
+                    ("diameter", [c]) => solved.radii.get(*c).map(|&r| (2.0 * r, LENGTH)),
+                    ("point_line_distance", [a, l]) => {
+                        point(a).zip(ends(l)).map(|(a, (p0, p1))| {
+                            let (dx, dy) = (p1[0] - p0[0], p1[1] - p0[1]);
+                            let cross = dx * (a[1] - p0[1]) - dy * (a[0] - p0[0]);
+                            (cross.abs() / scalar::sqrt(dx * dx + dy * dy), LENGTH)
+                        })
+                    }
+                    ("angle", [l1, l2]) => ends(l1).zip(ends(l2)).map(|((a0, a1), (b0, b1))| {
+                        let (ux, uy) = (a1[0] - a0[0], a1[1] - a0[1]);
+                        let (vx, vy) = (b1[0] - b0[0], b1[1] - b0[1]);
+                        let angle = scalar::atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                        (angle.abs() * 180.0 / scalar::PI, ANGLE)
+                    }),
+                    _ => {
+                        return Err(invalid(
+                            p,
+                            "a driven dimension is distance <point> <point>, radius <circle>, diameter <circle>, angle <line> <line> or point_line_distance <point> <line>",
+                        ));
+                    }
+                };
+                let (v, dim) = measured.ok_or_else(|| {
+                    invalid(
+                        p,
+                        format!("`{id}` measures something the sketch does not have"),
+                    )
+                })?;
+                self.params.insert(id.clone(), Q { v, dim });
+            }
+        }
         Ok(())
     }
 

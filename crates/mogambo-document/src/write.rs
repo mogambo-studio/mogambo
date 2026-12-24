@@ -124,6 +124,9 @@ fn sketch_line(out: &mut String, l: &Line) {
         SketchStmt::Line { id, from, to } => {
             let _ = write!(out, "line {id} from {from} to {to}");
         }
+        SketchStmt::Driven { id, kind, refs } => {
+            let _ = write!(out, "driven {id}: {kind} {}", refs.join(" "));
+        }
         SketchStmt::Circle {
             id,
             centre,

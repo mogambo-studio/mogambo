@@ -196,6 +196,17 @@ pub enum SketchStmt {
         /// End point.
         to: String,
     },
+    /// `driven <name>: <kind> <refs>`: a dimension that is measured from
+    /// the solved sketch rather than set, and can be used by name after it.
+    Driven {
+        /// The name its value takes.
+        id: String,
+        /// What is measured: `distance`, `radius`, `diameter`, `angle` or
+        /// `point_line_distance`.
+        kind: String,
+        /// The entities measured.
+        refs: Vec<String>,
+    },
     /// `[id:] kind refs... [at (x, y)] [about l] [= value]`
     Constraint {
         /// Identifier, if given.
@@ -780,6 +791,17 @@ impl Parser {
                     from,
                     to,
                 })
+            }
+            "driven" => {
+                let id = self.ident("the driven dimension's name")?;
+                self.punct(':')?;
+                let kind = self.ident("what to measure")?;
+                let mut refs = Vec::new();
+                while let Tok::Ident(s) = self.peek().clone() {
+                    self.next();
+                    refs.push(s);
+                }
+                Ok(SketchStmt::Driven { id, kind, refs })
             }
             _ => {
                 // A constraint, named if the first word is followed by `:`.

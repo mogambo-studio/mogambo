@@ -1426,6 +1426,19 @@ impl Work {
                 {
                     continue;
                 }
+                // A ring closes on itself both ways round, and a face of
+                // it needs an edge each way to be drawn flat: two halves
+                // of a ring that meet along whole circles stay two faces,
+                // or the face they made would close the second way with
+                // nothing to open it.
+                let whole_circle =
+                    self.start_vertex((e, Sense::Same)) == self.end_vertex((e, Sense::Same));
+                if a.face != b.face
+                    && whole_circle
+                    && matches!(self.faces[a.face].surface, Surface::Torus(_))
+                {
+                    continue;
+                }
                 sets.join(k1, k2);
                 // A seam stays: it is what lets a loop around a closed
                 // surface close in the surface's parameters.

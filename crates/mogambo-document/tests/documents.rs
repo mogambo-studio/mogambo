@@ -2162,3 +2162,46 @@ fn a_join_does_not_depend_on_where_a_round_face_s_seam_falls() {
         assert!(r.is_ok(), "{x}: {:?}", r.expectations);
     }
 }
+
+#[test]
+fn joins_of_cones_balls_and_rings_do_not_depend_on_their_seams() {
+    // Each is two pieces of one round surface, joined where they meet, the
+    // second drawn on a plane turned about the axis so that its seam falls
+    // elsewhere. By hand: a cone from radius 20 to 10 over 30; a ball of
+    // radius 10; a ring of radius 20 and section radius 5.
+    let pi = std::f64::consts::PI;
+    let through = |x: &str, n: &str| format!("plane(origin: (0, 0, 0), normal: {n}, x: {x})");
+    // Planes through the z axis, their y along it: one as drawn, one turned.
+    let planes = [
+        through("(1, 0, 0)", "(0, -1, 0)"),
+        through("(0.6, 0.8, 0)", "(0.8, -0.6, 0)"),
+        through("(0, 1, 0)", "(1, 0, 0)"),
+    ];
+    for second in &planes {
+        let first = &planes[0];
+        let ball = format!(
+            "{HEAD}sketch upper on {first} {{\n  point o at (0, 0)\n  point a at (10, 0)\n  point b at (0, 10)\n  line oa from o to a\n  arc top centre o from a to b\n  line bo from b to o\n}}\n\nrevolve ball {{\n  sketch = upper\n  axis = y\n}}\n\nsketch lower on {second} {{\n  point o at (0, 0)\n  point a at (10, 0)\n  point c at (0, -10)\n  line oc from o to c\n  arc under centre o from c to a\n  line ao from a to o\n}}\n\nrevolve rest {{\n  sketch = lower\n  axis = y\n  operation = join\n  body = ball\n}}\n\nexpect volume(ball) = {} within 0.0000001 %\nexpect area(ball) = {} within 0.0000001 %\n",
+            4.0 / 3.0 * pi * 1000.0,
+            4.0 * pi * 100.0
+        );
+        let ring = format!(
+            "{HEAD}sketch upper on {first} {{\n  point c at (20, 0)\n  point p at (25, 0)\n  point q at (15, 0)\n  arc over centre c from p to q\n  line qp from q to p\n}}\n\nrevolve ring {{\n  sketch = upper\n  axis = y\n}}\n\nsketch lower on {second} {{\n  point c at (20, 0)\n  point p at (25, 0)\n  point q at (15, 0)\n  arc under centre c from q to p\n  line pq from p to q\n}}\n\nrevolve rest {{\n  sketch = lower\n  axis = y\n  operation = join\n  body = ring\n}}\n\nexpect volume(ring) = {} within 0.0000001 %\nexpect area(ring) = {} within 0.0000001 %\n",
+            2.0 * pi * pi * 20.0 * 25.0,
+            4.0 * pi * pi * 20.0 * 5.0
+        );
+        for (what, text) in [("ball", &ball), ("ring", &ring)] {
+            let r = build(text);
+            assert!(r.error.is_none(), "{what} on {second}: {:?}", r.error);
+            assert!(r.is_ok(), "{what} on {second}: {:?}", r.expectations);
+        }
+    }
+    for x in ["(1, 0, 0)", "(0.6, 0.8, 0)", "(0, 1, 0)", "(-1, 0, 0)"] {
+        let cone = format!(
+            "{HEAD}sketch wide on xy {{\n  point o at (0, 0)\n  circle rim centre o radius 20\n}}\n\nsketch middle on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nloft cone {{\n  sketch = wide\n  to = middle\n}}\n\nsketch again on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nsketch narrow on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 10\n}}\n\nloft rest {{\n  sketch = again\n  to = narrow\n  operation = join\n  body = cone\n}}\n\nexpect volume(cone) = {} within 0.0000001 %\n",
+            pi * 30.0 / 3.0 * (400.0 + 200.0 + 100.0)
+        );
+        let r = build(&cone);
+        assert!(r.error.is_none(), "cone turned to {x}: {:?}", r.error);
+        assert!(r.is_ok(), "cone turned to {x}: {:?}", r.expectations);
+    }
+}

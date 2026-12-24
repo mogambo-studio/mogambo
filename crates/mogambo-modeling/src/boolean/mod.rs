@@ -100,6 +100,71 @@ impl From<NameError> for BooleanError {
     }
 }
 
+/// Where a point lies relative to a face of a solid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnFace {
+    /// Within the face, clear of its edges.
+    Inside,
+    /// On one of the face's edges, to within the resolution.
+    Edge,
+    /// On the face's surface carried on, but beyond its edges.
+    Outside,
+}
+
+/// Where `p` lies relative to face `face` of `body`, exactly: `p` is
+/// dropped onto the face's surface, and the point it lands on is placed
+/// against the face's own edges, drawn in the surface's parameters as the
+/// booleans draw them. Returns how far `p` was from the surface as well. A
+/// point within ten resolutions of an edge is on it (record 0006).
+pub fn point_on_face(
+    body: &Body,
+    face: mogambo_topology::FaceId,
+    p: Point3,
+) -> Result<(f64, OnFace), BooleanError> {
+    let res = body.tolerance().resolution();
+    let f = body.face(face);
+    let surface = body.surface(f.surface());
+    let name = || body.names().text(f.name()).to_owned();
+    let loops: Vec<Vec<Use<'_>>> = f
+        .loops()
+        .iter()
+        .map(|&l| {
+            body.loop_(l)
+                .coedges()
+                .iter()
+                .map(|&c| {
+                    let coedge = body.coedge(c);
+                    let edge = body.edge(coedge.edge());
+                    let [t0, t1] = edge.interval();
+                    Use {
+                        curve: body.curve(edge.curve()),
+                        t0,
+                        t1,
+                        start: body.vertex(body.coedge_start(c)).point(),
+                        end: body.vertex(body.coedge_end(c)).point(),
+                        sense: coedge.sense(),
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let outer = if f.sense() == Sense::Same { 1.0 } else { -1.0 };
+    let domain =
+        Domain::new(surface, &loops, res, outer).ok_or_else(|| BooleanError::Unsupported {
+            a: name(),
+            b: String::from("its own boundary"),
+            what: "a face bounded by curves not handled yet",
+        })?;
+    let (u, v) = surface.closest_parameters(p);
+    let landed = surface.point(u, v);
+    let place = match domain.contains(landed, 10.0 * res) {
+        Containment::Inside => OnFace::Inside,
+        Containment::Boundary => OnFace::Edge,
+        Containment::Outside => OnFace::Outside,
+    };
+    Ok((landed.distance(p), place))
+}
+
 /// Combines two solids. `Ok(None)` means the result is empty.
 pub fn boolean(a: &Body, b: &Body, op: BooleanOp) -> Result<Option<Body>, BooleanError> {
     if a.kind() != BodyKind::Solid || b.kind() != BodyKind::Solid {

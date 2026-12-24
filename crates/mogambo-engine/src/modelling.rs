@@ -946,62 +946,63 @@ impl Engine {
     }
 
     /// The name of the face of `body` that the point `at` lies on. The
-    /// point may be a few hundredths of a millimetre off the face, but
-    /// must be inside it: on an edge it lies on two faces, and neither is
-    /// chosen for it.
+    /// point is placed against the faces exactly: it must be within ten
+    /// resolutions of a face's surface, and inside the face. On an edge it
+    /// lies on two faces, and neither is chosen for it.
     pub fn face_at(&self, body: &str, at: [f64; 3]) -> Result<String, CommandError> {
+        use mogambo_modeling::OnFace;
         let solid = self.body(body)?;
         let p = crate::engine::finite_point(Point3::from_array(at), "at")?;
-        let options = MeshOptions::for_tolerance(&self.tolerance);
-        let near = 3.0 * options.chord;
-        let parts = tessellate_parts(solid, &options).map_err(|e| {
-            CommandError::new(
-                ErrorCode::FeatureFailed,
-                format!("the faces of \"{body}\" could not be found: {e}"),
-            )
-        })?;
+        let near = 10.0 * self.tolerance.resolution();
         let name = |f| solid.names().text(solid.face(f).name()).to_owned();
-        let mut on: Vec<String> = Vec::new();
+        let mut inside: Vec<String> = Vec::new();
+        let mut edges: Vec<String> = Vec::new();
         let mut nearest: Option<(f64, String)> = None;
-        for (face, triangles) in &parts.faces {
-            let surface = solid.surface(solid.face(*face).surface());
-            let (u, v) = surface.closest_parameters(p);
-            let off = surface.point(u, v).distance(p);
-            // Within the face's outline: near its triangles, which keep
-            // within a chord of it.
-            let reach = parts.mesh.triangles[triangles.clone()]
-                .iter()
-                .map(|t| {
-                    let [a, b, c] = t.map(|i| parts.mesh.positions[i as usize]);
-                    to_triangle(p, a, b, c)
-                })
-                .fold(f64::INFINITY, f64::min);
-            if off <= near && reach <= near {
-                on.push(name(*face));
-            }
-            if nearest.as_ref().is_none_or(|(d, _)| reach < *d) {
-                nearest = Some((reach, name(*face)));
+        for face in solid.face_ids() {
+            let (off, place) = mogambo_modeling::point_on_face(solid, face, p).map_err(|e| {
+                CommandError::new(
+                    ErrorCode::Unsupported,
+                    format!("{} cannot be tried for the point: {e}", name(face)),
+                )
+            })?;
+            match place {
+                OnFace::Inside if off <= near => inside.push(name(face)),
+                OnFace::Edge if off <= near => edges.push(name(face)),
+                OnFace::Inside | OnFace::Edge => {
+                    if nearest.as_ref().is_none_or(|(d, _)| off < *d) {
+                        nearest = Some((off, name(face)));
+                    }
+                }
+                OnFace::Outside => {}
             }
         }
-        match &on[..] {
-            [one] => Ok(one.clone()),
-            [] => Err(CommandError::new(
+        let place = format!("({}, {}, {})", at[0], at[1], at[2]);
+        match (&inside[..], &edges[..]) {
+            ([one], _) => Ok(one.clone()),
+            // On an edge of one face and of no other: the face's own seam,
+            // which is no edge of the solid.
+            ([], [seamed]) => Ok(seamed.clone()),
+            ([], []) => Err(CommandError::new(
                 ErrorCode::UnknownEntity,
                 match nearest {
                     Some((d, n)) => format!(
-                        "no face of \"{body}\" is at ({}, {}, {}); the nearest, {n}, is {d} away",
-                        at[0], at[1], at[2]
+                        "no face of \"{body}\" is at {place}; the nearest under it, {n}, is {d} away"
                     ),
-                    None => format!("\"{body}\" has no faces"),
+                    None => format!("no face of \"{body}\" is at {place}"),
                 },
             )),
-            several => Err(CommandError::new(
+            ([], on) => Err(CommandError::new(
                 ErrorCode::InvalidValue,
                 format!(
-                    "({}, {}, {}) is where {} meet; give a point inside one face",
-                    at[0],
-                    at[1],
-                    at[2],
+                    "{place} is on an edge, where {} meet; give a point inside one face",
+                    on.join(" and ")
+                ),
+            )
+            .with_involved(on.to_vec())),
+            (several, _) => Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!(
+                    "{place} is where {} meet; give a point inside one face",
                     several.join(" and ")
                 ),
             )
@@ -2627,44 +2628,6 @@ fn extrude_error(feature: &str, e: ExtrudeError) -> CommandError {
             format!("feature \"{feature}\": {other}"),
         ),
     }
-}
-
-/// How far the point `p` is from the triangle `a`, `b`, `c`.
-fn to_triangle(p: Point3, a: Point3, b: Point3, c: Point3) -> f64 {
-    // The closest point of the triangle, region by region (Ericson,
-    // Real-Time Collision Detection, 5.1.5).
-    let (ab, ac, ap) = (b - a, c - a, p - a);
-    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return p.distance(a);
-    }
-    let bp = p - b;
-    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
-    if d3 >= 0.0 && d4 <= d3 {
-        return p.distance(b);
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        return p.distance(a + ab * (d1 / (d1 - d3)));
-    }
-    let cp = p - c;
-    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
-    if d6 >= 0.0 && d5 <= d6 {
-        return p.distance(c);
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        return p.distance(a + ac * (d2 / (d2 - d6)));
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
-        return p.distance(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
-    }
-    let sum = va + vb + vc;
-    if sum == 0.0 {
-        return p.distance(a);
-    }
-    p.distance(a + ab * (vb / sum) + ac * (vc / sum))
 }
 
 #[cfg(test)]

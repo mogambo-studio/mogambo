@@ -2417,10 +2417,24 @@ fn faces_are_named_by_a_point_on_them() {
         assert!(r.error.is_none(), "{what}: {:?}", r.error);
         assert!(r.is_ok(), "{what}: {:?}", r.expectations);
     }
-    // A point off the solid finds no face; one on an edge lies on two.
+    // The test is exact: a point a thousandth in from an edge is on its
+    // face, a point off the solid finds none, even a thousandth off, and
+    // one on an edge lies on two.
+    let near_edge = format!(
+        "{cube}{}expect volume(cube) = 1500\n",
+        push("up", "9.999, 5, 10", 5.0)
+    );
+    let r = build_in(&near_edge, &files, &|_| Vec::new());
+    assert!(
+        r.error.is_none() && r.is_ok(),
+        "{:?} {:?}",
+        r.error,
+        r.expectations
+    );
     for (at, why) in [
         ("5, 5, 12", "no face"),
         ("5, 5, 5", "no face"),
+        ("5, 5, 10.001", "no face"),
         ("10, 5, 10", "meet"),
     ] {
         let e = build_in(&format!("{cube}{}", push("up", at, 5.0)), &files, &|_| {
@@ -2442,11 +2456,16 @@ fn faces_are_named_by_a_point_on_them() {
     ));
     assert!(r.error.is_none(), "rod: {:?}", r.error);
     assert!(r.is_ok(), "rod: {:?}", r.expectations);
-    let e = build(&format!(
-        "{rod}push out {{\n  face = at(rod, 10, 0, 6)\n  distance = 1\n}}\n"
-    ))
-    .error
-    .unwrap();
-    assert!(e.message.contains("not flat"), "{}", e.message);
+    // Its round wall is found by a point on it, on its seam or off it,
+    // and is not flat.
+    for at in ["10, 0, 6", "0, 10, 6", "-6, 8, 3"] {
+        let text = format!("{rod}push out {{\n  face = at(rod, {at})\n  distance = 1\n}}\n");
+        let e = build(&text).error.unwrap();
+        assert!(
+            e.message.contains("rod:side(base:c) is not flat"),
+            "{at}: {}",
+            e.message
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

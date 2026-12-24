@@ -116,9 +116,12 @@ its own. The number holds for that file; a file written out again by
 another system may list its faces in another order. A face of any body,
 imported or made here, is also `at(<body>, <x>, <y>, <z>)`: the face that
 point lies on, as the body stands where the name is used. That holds
-however the file orders its faces. The point may be a few hundredths of a
-millimetre off the face but must be inside it; one off the body, or on an
-edge where two faces meet, is an error that says which.
+however the file orders its faces. The point is placed exactly, against
+the face's own surface and edges and not against any drawing of it: it
+must lie on the face to within the document's resolution, so write a
+point on a round face to five or more places. A point off the body, or
+on an edge where two faces meet, is an error that says which; a point
+just inside an edge is on its face.
 
 ## Sketches
 

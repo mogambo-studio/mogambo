@@ -435,3 +435,179 @@ fn a_face_neither_on_another_nor_clear_of_it_is_refused() {
         );
     }
 }
+
+/// A solid of revolution about the y axis of the sketch plane, from an
+/// outline given as corners joined by lines, or with `round` an arc about
+/// the origin from the first corner to the second and lines for the rest.
+fn turned(id: &str, corners: &[[f64; 2]], round: bool) -> Body {
+    let mut sk = Sketch::new(Tolerance::default());
+    sk.add_point("o", 0.0, 0.0).unwrap();
+    for (k, c) in corners.iter().enumerate() {
+        sk.add_point(&format!("p{k}"), c[0], c[1]).unwrap();
+    }
+    let n = corners.len();
+    for k in 0..n {
+        let (a, b) = (format!("p{k}"), format!("p{}", (k + 1) % n));
+        if round && k == 0 {
+            sk.add_arc("round", "o", &a, &b).unwrap();
+        } else {
+            sk.add_line(&format!("l{k}"), &a, &b).unwrap();
+        }
+    }
+    mogambo_modeling::revolve(id, "s", &sk, Frame3::WORLD, [0.0, 0.0], [0.0, 1.0], 360.0).unwrap()
+}
+
+/// Bodies that come to a point: a cone to its tip, a ball with its two
+/// poles, a dome with one. There the surface's own coordinates give out,
+/// one of them meaning nothing, and that is where modellers trip. Each is
+/// measured, meshed, and cut: across, nearer and nearer the point; down
+/// through the point by a rod thinner and thinner; and lengthwise through
+/// it. Every figure is a closed form.
+#[test]
+fn poles_and_apexes() {
+    use mogambo_modeling::{MeshOptions, tessellate};
+    let mut tally = Tally::default();
+    // A cone of radius 3 and height 4 on the y axis, tip up; a ball of
+    // radius 5 about the origin; a dome of radius 5 on the plane y = 0.
+    let cone = turned("a", &[[0.0, 0.0], [3.0, 0.0], [0.0, 4.0]], false);
+    let ball = turned("a", &[[0.0, -5.0], [0.0, 5.0]], true);
+    let dome = turned("a", &[[5.0, 0.0], [0.0, 5.0], [0.0, 0.0]], true);
+    let (cone_v, ball_v) = (PI * 9.0 * 4.0 / 3.0, 4.0 / 3.0 * PI * 125.0);
+    let dome_v = ball_v / 2.0;
+    for (name, body, volume) in [
+        ("cone", &cone, cone_v),
+        ("ball", &ball, ball_v),
+        ("dome", &dome, dome_v),
+    ] {
+        let mp = mass_properties(body).unwrap();
+        assert!(
+            (mp.volume - volume).abs() <= 1e-12 * volume,
+            "{name}: {}",
+            mp.volume
+        );
+        // Meshed: closed, and holding the volume to what flat triangles
+        // on a round face can.
+        let options = MeshOptions::for_tolerance(body.tolerance());
+        let mesh = tessellate(body, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(mesh.is_closed(), "{name}: the mesh is open");
+        assert!(
+            (mesh.volume() - volume).abs() <= 2.0 * options.chord * mp.area,
+            "{name}: meshed to {}",
+            mesh.volume()
+        );
+    }
+    // The cap a flat cut takes off the top, `under` below the point.
+    let cone_cap = |under: f64| PI * (0.75 * under) * (0.75 * under) * under / 3.0;
+    let ball_cap = |under: f64| PI * under * under * (15.0 - under) / 3.0;
+    for under in [1.0_f64, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 0.0, -1e-5, -1e-3] {
+        // Within the resolution of the point, a cut across is at it.
+        let small = under.abs() <= 1e-4;
+        for (name, body, volume, top, cap) in [
+            ("cone", &cone, cone_v, 4.0, cone_cap(under.max(0.0))),
+            ("ball", &ball, ball_v, 5.0, ball_cap(under.max(0.0))),
+            ("dome", &dome, dome_v, 5.0, ball_cap(under.max(0.0))),
+        ] {
+            let slab = cuboid("b", [-10.0, -10.0, -10.0], [10.0, top - under, 10.0]);
+            let what = format!("{name} cut across {under} under its point");
+            let also: &[f64] = if small { &[0.0] } else { &[] };
+            let whole: &[f64] = if small { &[volume] } else { &[] };
+            tally.boolean(
+                &format!("{what}, the cap"),
+                body,
+                &slab,
+                BooleanOp::Subtract,
+                cap,
+                also,
+            );
+            tally.boolean(
+                &format!("{what}, the rest"),
+                body,
+                &slab,
+                BooleanOp::Intersect,
+                volume - cap,
+                whole,
+            );
+        }
+    }
+    // A rod of radius `r` down the axis, through the point. In the cone
+    // it is a cylinder up to where the cone is as wide, and a small cone
+    // above. In the ball it is the ball less what is left when a hole is
+    // drilled through it: 4 pi / 3 (R^3 - (R^2 - r^2)^(3/2)), written so
+    // that a thin rod does not lose its digits.
+    for r in [1.0, 1e-1, 1e-2, 1e-3] {
+        let pin = rod("b", Point3::new(0.0, -20.0, 0.0), Vec3::Y, r, 40.0);
+        let in_cone = PI * r * r * 4.0 * (1.0 - r / 3.0) + PI * r * r * (4.0 * r / 3.0) / 3.0;
+        let s = scalar::sqrt(25.0 - r * r);
+        let in_ball = 4.0 * PI / 3.0 * (r * r / (5.0 + s)) * (25.0 + 5.0 * s + s * s);
+        for (name, body, volume, common) in [
+            ("cone", &cone, cone_v, in_cone),
+            ("ball", &ball, ball_v, in_ball),
+            ("dome", &dome, dome_v, in_ball / 2.0),
+        ] {
+            let what = format!("{name} with a rod of radius {r} down through its point");
+            tally.boolean(
+                &format!("{what}, common"),
+                body,
+                &pin,
+                BooleanOp::Intersect,
+                common,
+                &[],
+            );
+            tally.boolean(
+                &format!("{what}, drilled"),
+                body,
+                &pin,
+                BooleanOp::Subtract,
+                volume - common,
+                &[],
+            );
+        }
+    }
+    // Cut lengthwise, by a block whose face holds the axis: half of each.
+    // And for the ball and the dome, by one whose face is `c` to the side:
+    // pi (2 R^3 / 3 + R^2 c - c^3 / 3) of a ball lies on the near side.
+    let half = cuboid("b", [-10.0, -10.0, -10.0], [0.0, 10.0, 10.0]);
+    for (name, body, volume) in [
+        ("cone", &cone, cone_v),
+        ("ball", &ball, ball_v),
+        ("dome", &dome, dome_v),
+    ] {
+        tally.boolean(
+            &format!("{name} halved through its point"),
+            body,
+            &half,
+            BooleanOp::Intersect,
+            volume / 2.0,
+            &[],
+        );
+        tally.boolean(
+            &format!("{name} less half through its point"),
+            body,
+            &half,
+            BooleanOp::Subtract,
+            volume / 2.0,
+            &[],
+        );
+    }
+    for c in [1.0, 1e-2, 1e-4, -1e-2] {
+        let side = cuboid("b", [-10.0, -10.0, -10.0], [c, 10.0, 10.0]);
+        let near = PI * (250.0 / 3.0 + 25.0 * c - c * c * c / 3.0);
+        tally.boolean(
+            &format!("ball cut {c} beside its poles"),
+            &ball,
+            &side,
+            BooleanOp::Intersect,
+            near,
+            &[],
+        );
+        tally.boolean(
+            &format!("dome cut {c} beside its pole"),
+            &dome,
+            &side,
+            BooleanOp::Intersect,
+            near / 2.0,
+            &[],
+        );
+    }
+    tally.settle("poles and apexes", 84);
+}

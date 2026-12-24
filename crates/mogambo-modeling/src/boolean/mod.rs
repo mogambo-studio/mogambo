@@ -850,6 +850,19 @@ impl Work {
                     SurfaceSurface::Coincident => continue,
                     SurfaceSurface::Curves(c) => c,
                 };
+                // A circle or an ellipse no wider than what counts as
+                // touching is no curve: the surfaces touch at a point
+                // there, as a plane does that passes a cone's tip by less
+                // than can be told. Kept, it would bound a piece of face
+                // too small to have an inside.
+                let curves: Vec<Curve> = curves
+                    .into_iter()
+                    .filter(|c| match c {
+                        Curve::Circle(k) => k.radius() > 10.0 * res,
+                        Curve::Ellipse(e) => e.major_radius() > 10.0 * res,
+                        _ => true,
+                    })
+                    .collect();
                 // Equal cylinders whose axes cross touch where their two
                 // ellipses cross. Faces that only reach that point at their
                 // boundaries, as fillets at a corner do, are cut as usual;

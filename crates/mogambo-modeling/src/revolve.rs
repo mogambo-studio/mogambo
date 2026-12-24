@@ -29,8 +29,10 @@
 //!
 //! A slanted line or an arc ending on the axis makes the tip of a cone or the
 //! pole of a sphere. A point on the axis where only one swept face meets it
-//! is named `f:pole(k:p)` after its sketch point `p`. Mass properties handle these points; meshing and
-//! booleans do not yet, and say so. A spline ending on the axis is refused.
+//! is named `f:pole(k:p)` after its sketch point `p`. Such bodies are
+//! measured, meshed and cut like any other, which the stress set for poles
+//! and apexes holds them to (`tests/hard.rs`). A spline ending on the axis
+//! is refused.
 
 use core::fmt;
 

@@ -283,6 +283,10 @@ struct Builder {
     engine: Engine,
     /// The sketch each sketch feature swept, for naming its side faces.
     swept: BTreeMap<String, String>,
+    /// The feature each mirror, and each pattern of a feature, repeats.
+    repeats: BTreeMap<String, String>,
+    /// How many places each pattern of a feature has, where it says.
+    places: BTreeMap<String, u32>,
     /// One document unit in millimetres.
     unit_mm: f64,
     /// Reference planes, by name.
@@ -401,6 +405,8 @@ impl Builder {
             healed: Vec::new(),
             engine: Engine::with_unit(unit),
             swept: BTreeMap::new(),
+            repeats: BTreeMap::new(),
+            places: BTreeMap::new(),
             unit_mm: unit.millimetres(),
             planes: BTreeMap::new(),
             params: BTreeMap::new(),
@@ -1320,6 +1326,14 @@ impl Builder {
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
             self.exec(&command, pos)?;
+            if let Some((Expr::Name(source), _)) = args.get("feature") {
+                self.repeats.insert(f.id.clone(), source.clone());
+                if let Command::FeaturePattern { count, .. }
+                | Command::FeaturePatternAlong { count, .. } = &command
+                {
+                    self.places.insert(f.id.clone(), *count);
+                }
+            }
             return Ok(());
         }
         if f.op == "hole" {
@@ -1460,11 +1474,12 @@ impl Builder {
             })?;
             let command = Command::FeatureMirror {
                 id: f.id.clone(),
-                feature,
+                feature: feature.clone(),
                 origin,
                 normal,
             };
             self.exec(&command, pos)?;
+            self.repeats.insert(f.id.clone(), feature);
             return Ok(());
         }
         if f.op == "fillet" || f.op == "chamfer" {
@@ -1722,7 +1737,13 @@ impl Builder {
             let Expr::Name(copy) = &args[0] else {
                 return Err(invalid(p, shape));
             };
-            return Ok(format!("{copy}[1]{{{}}}", self.face_ref(&args[1], p)?));
+            let face = self.face_ref(&args[1], p)?;
+            // A mirror's faces are those of the feature it repeats, made
+            // by the mirror.
+            if let Some(source) = self.repeats.get(copy) {
+                return self.repeated(copy, source, &face, p);
+            }
+            return Ok(format!("{copy}[1]{{{face}}}"));
         }
         // A face of one place of a pattern of a body: the place counted
         // from 1, the original's.
@@ -1736,11 +1757,23 @@ impl Builder {
             }
             let face = self.face_ref(&args[2], p)?;
             // The first place is the original, whose faces keep their names.
-            return Ok(if place == 1.0 {
-                face
-            } else {
-                format!("{pattern}[{place}]{{{face}}}")
-            });
+            if place == 1.0 {
+                return Ok(face);
+            }
+            // A pattern of a feature makes each further place as a feature
+            // of its own, numbered from 1.
+            if let Some(source) = self.repeats.get(pattern) {
+                if let Some(&count) = self.places.get(pattern)
+                    && place > f64::from(count)
+                {
+                    return Err(invalid(
+                        p,
+                        format!("`{pattern}` has {count} places, and no place {place}"),
+                    ));
+                }
+                return self.repeated(&format!("{pattern}.{}", place - 1.0), source, &face, p);
+            }
+            return Ok(format!("{pattern}[{place}]{{{face}}}"));
         }
         let feature = match args.first() {
             Some(Expr::Name(n)) => n.clone(),
@@ -1773,6 +1806,21 @@ impl Builder {
                 Ok(format!("{feature}:side({sketch}:{curve})"))
             }
             _ => Err(invalid(p, shape)),
+        }
+    }
+
+    /// The face that the copy `copy` of the feature `source` made where
+    /// `source` made `face`.
+    fn repeated(&self, copy: &str, source: &str, face: &str, p: Pos) -> R<String> {
+        match face
+            .strip_prefix(source)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            Some(rest) => Ok(format!("{copy}:{rest}")),
+            None => Err(invalid(
+                p,
+                format!("that is not a face `{source}` made, which is the feature repeated here"),
+            )),
         }
     }
 

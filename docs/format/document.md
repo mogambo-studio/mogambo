@@ -430,10 +430,14 @@ features joined into one, lying flush, are `merged(<face>, <face>, ...)`,
 by the faces they were. Where a split cut, the body it made has the face
 `start(<split>)` and the body that stayed has `rest(<split>)`. The inside
 of a wall that a shell of a body left is `of(<shell>, <face>)`, by the
-face it lies behind. A face of one place of a pattern of a body is
-`of(<pattern>, <place>, <face>)`, the places counted from 1, the
-original's. A copied body's face is `of(<copy>, <face>)`, by
-the original's face it is a copy of. A selection
+face it lies behind. A face of one place of a pattern, of a body or of a
+feature, is `of(<pattern>, <place>, <face>)`, by the face of the original
+it repeats, the places counted from 1, the original's: the wall of the
+third hole of a row of holes is `of(row, 3, side(bore, c))`. A place the
+pattern does not have is an error that says how many it has. The face a
+mirror made is `of(<mirror>, <face>)`, by the face of the feature it
+reflects, and a copied body's face is `of(<copy>, <face>)`, by the
+original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the
@@ -520,7 +524,8 @@ every surface keeps its kind; it follows the feature when that changes.
 A pattern repeats a feature's tool and combines each copy with the same
 body in the same way; it follows the feature when that changes. Around a
 full turn the copies are spaced evenly; a smaller `angle` puts the last copy
-at it. Copy `k` is named as a feature `<name>.<k>` would be.
+at it. Its faces are named by their place, `of(<pattern>, <place>,
+<face>)`, as above.
 
 ## Expectations
 

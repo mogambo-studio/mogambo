@@ -300,3 +300,269 @@ fn names_of_faces_that_were_cut_joined_to_or_moved() {
     );
     assert!(right >= 160, "{right} right, where 160 were before");
 }
+
+/// A hole of radius `rho` through a plate `h` thick at (`x`, `y`), cut by
+/// the feature `bore` from the sketch `spot`.
+fn bore_at(x: f64, y: f64, rho: f64, h: f64) -> String {
+    format!(
+        "sketch spot on xy {{\n  point o at ({x}, {y})\n  circle c centre o radius {rho}\n}}\n\nextrude bore {{\n  sketch = spot\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n"
+    )
+}
+
+/// A pin of radius 1 standing at each of `places`, the plate's height,
+/// and what each shares with the plate. A pin in a hole shares nothing
+/// with it; a pin where a hole was filled, or never was, is all inside.
+/// So the answers say which holes are there, and not only how many.
+fn pins(places: &[(f64, f64)], h: f64) -> String {
+    let mut out = String::new();
+    for (j, (x, y)) in places.iter().enumerate() {
+        out += &format!(
+            "sketch at{j} on xy {{\n  point o at ({x}, {y})\n  circle c centre o radius 1\n}}\n\nextrude pin{j} {{\n  sketch = at{j}\n  distance = {h}\n}}\n\n"
+        );
+    }
+    out += "expect volume(plate) = 1 within 100000000 %\n";
+    for j in 0..places.len() {
+        out += &format!("expect interference(plate, pin{j}) = 1 within 100000000 %\n");
+    }
+    out
+}
+
+/// A build's measures in order, or why it failed.
+fn measures_of(text: &str) -> Result<Vec<f64>, String> {
+    let report = build(&format!("{HEAD}{text}"));
+    match report.error {
+        Some(e) => Err(e.message),
+        None => Ok(report
+            .expectations
+            .iter()
+            .map(|e| e.actual.expect("measured"))
+            .collect()),
+    }
+}
+
+/// Holes repeated in a row, round an axis and across a plane, and one of
+/// them then named, by the place it has in the pattern or as the
+/// mirror's, and taken away or rounded at its rim. The name must mean
+/// that hole and no other, whatever else in the document has changed:
+/// pins standing in every hole's place say which holes are left. Where a
+/// pattern has been made too short to have the place, the build must say
+/// the name is gone.
+///
+/// By hand: a hole is pi rho^2 h, a pin pi h. A rim rounded to radius 1
+/// takes, by Pappus, the ring swept by a unit square less a quarter
+/// circle: the square's middle is rho + 1/2 from the axis, the quarter
+/// circle's rho + 1 - 4 / (3 pi), so 2 pi [(rho + 1/2) - (pi / 4)
+/// (rho + 1 - 4 / (3 pi))].
+#[test]
+fn names_through_patterns_and_mirrors() {
+    let pi = std::f64::consts::PI;
+    let mut rng = Rng::new(0x5041_5454);
+    let (mut right, mut gone, mut refused) = (0, 0, Vec::new());
+    let mut check = |what: &str, text: &str, want: &[f64]| match measures_of(text) {
+        Ok(got) => {
+            assert_eq!(got.len(), want.len(), "{what}\n{text}");
+            for (g, w) in got.iter().zip(want) {
+                assert!(
+                    (g - w).abs() <= 1e-9 * w.abs() + 1e-9,
+                    "{what}: measured {got:?}, not {want:?}\n{text}"
+                );
+            }
+            right += 1;
+        }
+        Err(why) => refused.push(format!("{what}: {why}")),
+    };
+    for _ in 0..12 {
+        let h = 5.0 + rng.index(5) as f64;
+        let rho = 2.0 + 0.5 * rng.index(3) as f64;
+        let (hole, pin) = (pi * rho * rho * h, pi * h);
+        let rim = 2.0 * pi * ((rho + 0.5) - (pi / 4.0) * (rho + 1.0 - 4.0 / (3.0 * pi)));
+
+        // A row along x.
+        let (w, d) = (90.0 + rng.index(20) as f64, 40.0 + rng.index(20) as f64);
+        let n = 3 + rng.index(3);
+        let s = 12.0 + rng.index(4) as f64;
+        let (x0, y0) = (10.0, 12.0);
+        let row = |count: usize| {
+            format!(
+                "{}pattern row {{\n  feature = bore\n  count = {count}\n  along = x\n  spacing = {s}\n}}\n\n",
+                bore_at(x0, y0, rho, h)
+            )
+        };
+        let spots: Vec<(f64, f64)> = (0..n).map(|j| (x0 + j as f64 * s, y0)).collect();
+        // What else the document does, before the pattern and after it:
+        // nothing; a corner cut off the far end first; a side pushed out
+        // afterwards; a second row of other holes in between.
+        let corner = format!(
+            "sketch nick on xy {{\n  point p at ({}, {})\n  point q at ({}, {})\n  point r at ({}, {})\n  point s at ({}, {})\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude notch {{\n  sketch = nick\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+            w - 4.0,
+            d - 4.0,
+            w + 1.0,
+            d - 4.0,
+            w + 1.0,
+            d + 1.0,
+            w - 4.0,
+            d + 1.0
+        );
+        let pushed = "push out {\n  face = side(plate, l3)\n  distance = 2\n}\n\n";
+        let other = format!(
+            "sketch dot on xy {{\n  point o at (10, {})\n  circle c centre o radius 1.5\n}}\n\nextrude small {{\n  sketch = dot\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\npattern smalls {{\n  feature = small\n  count = 3\n  along = x\n  spacing = 9\n}}\n\n",
+            d - 12.0
+        );
+        let around: [(&str, String, String, f64); 4] = [
+            ("alone", String::new(), String::new(), w * d * h),
+            (
+                "after a corner was cut off",
+                corner,
+                String::new(),
+                w * d * h - 16.0 * h,
+            ),
+            (
+                "before a side was pushed",
+                String::new(),
+                pushed.to_owned(),
+                w * (d + 2.0) * h,
+            ),
+            (
+                "beside another row",
+                String::new(),
+                other,
+                w * d * h - 3.0 * pi * 2.25 * h,
+            ),
+        ];
+        for (with, before, after, block) in &around {
+            let base = plate(w, d, h, rng.next_u64(), None, None);
+            for k in 1..=n {
+                let mut want = vec![block - (n - 1) as f64 * hole];
+                want.extend((0..n).map(|j| if j + 1 == k { pin } else { 0.0 }));
+                check(
+                    &format!("place {k} of a row of {n}, {with}, taken away"),
+                    &format!(
+                        "{base}{before}{}{after}delete gone {{\n  face = of(row, {k}, side(bore, c))\n}}\n\n{}",
+                        row(n),
+                        pins(&spots, h)
+                    ),
+                    &want,
+                );
+            }
+            // The row made longer by one: every place keeps its hole.
+            let k = 1 + rng.index(n);
+            let longer: Vec<(f64, f64)> = (0..=n).map(|j| (x0 + j as f64 * s, y0)).collect();
+            let mut want = vec![block - n as f64 * hole];
+            want.extend((0..=n).map(|j| if j + 1 == k { pin } else { 0.0 }));
+            check(
+                &format!("place {k} of a row made longer, {with}, taken away"),
+                &format!(
+                    "{base}{before}{}{after}delete gone {{\n  face = of(row, {k}, side(bore, c))\n}}\n\n{}",
+                    row(n + 1),
+                    pins(&longer, h)
+                ),
+                &want,
+            );
+            // Its rim rounded: every hole still there.
+            let mut want = vec![block - n as f64 * hole - rim];
+            want.extend((0..n).map(|_| 0.0));
+            check(
+                &format!("place {k} of a row of {n}, {with}, rounded at its rim"),
+                &format!(
+                    "{base}{before}{}{after}fillet soft {{\n  body = plate\n  edges = edge(of(row, {k}, side(bore, c)), end(plate))\n  radius = 1\n}}\n\n{}",
+                    row(n),
+                    pins(&spots, h)
+                ),
+                &want,
+            );
+        }
+        // The row cut short of the place named: the name is gone, and the
+        // build says so.
+        let base = plate(w, d, h, rng.next_u64(), None, None);
+        let text = format!(
+            "{base}{}delete gone {{\n  face = of(row, {n}, side(bore, c))\n}}\n\n{}",
+            row(n - 1),
+            pins(&spots[..n - 1], h)
+        );
+        match measures_of(&text) {
+            Err(why) if why.contains(&format!("`row` has {} places, and no place {n}", n - 1)) => {
+                gone += 1;
+            }
+            other => panic!("a place past the end of its row: {other:?}\n{text}"),
+        }
+
+        // Round an axis through the plate's middle: place j is the first
+        // turned (j - 1) / n of a turn, anticlockwise seen from above,
+        // which is a positive turn about +z.
+        let side = 70.0 + rng.index(10) as f64;
+        let (cx, cy) = (side / 2.0, side / 2.0);
+        let n = [3, 4, 6][rng.index(3)];
+        let base = plate(side, side, h, rng.next_u64(), None, None);
+        let ring = format!(
+            "{}pattern ring {{\n  feature = bore\n  count = {n}\n  around = axis({cx}, {cy}, 0, 0, 0, 1)\n}}\n\n",
+            bore_at(cx + 15.0, cy, rho, h)
+        );
+        let spots: Vec<(f64, f64)> = (0..n)
+            .map(|j| {
+                let (sin, cos) = mogambo_math::scalar::sin_cos(2.0 * pi * j as f64 / n as f64);
+                (cx + 15.0 * cos, cy + 15.0 * sin)
+            })
+            .collect();
+        for k in 1..=n {
+            let mut want = vec![side * side * h - (n - 1) as f64 * hole];
+            want.extend((0..n).map(|j| if j + 1 == k { pin } else { 0.0 }));
+            check(
+                &format!("place {k} of a ring of {n}, taken away"),
+                &format!(
+                    "{base}{ring}delete gone {{\n  face = of(ring, {k}, side(bore, c))\n}}\n\n{}",
+                    pins(&spots, h)
+                ),
+                &want,
+            );
+        }
+
+        // Across the plane y = d / 2: the mirror's hole is at d - y0.
+        let base = plate(w, d, h, rng.next_u64(), None, None);
+        let mirror = format!(
+            "{}mirror other {{\n  feature = bore\n  across = plane(0, {}, 0, 0, 1, 0)\n}}\n\n",
+            bore_at(x0, y0, rho, h),
+            d / 2.0
+        );
+        let spots = [(x0, y0), (x0, d - y0)];
+        let both = w * d * h - 2.0 * hole;
+        check(
+            "a mirror's hole, taken away",
+            &format!(
+                "{base}{mirror}delete gone {{\n  face = of(other, side(bore, c))\n}}\n\n{}",
+                pins(&spots, h)
+            ),
+            &[both + hole, 0.0, pin],
+        );
+        check(
+            "the hole a mirror repeats, taken away, the mirror's left",
+            &format!(
+                "{base}{mirror}delete gone {{\n  face = side(bore, c)\n}}\n\n{}",
+                pins(&spots, h)
+            ),
+            &[both + hole, pin, 0.0],
+        );
+        check(
+            "a mirror's hole, rounded at its rim, after a side was pushed",
+            &format!(
+                "{base}{mirror}push out {{\n  face = side(plate, l2)\n  distance = 2\n}}\n\nfillet soft {{\n  body = plate\n  edges = edge(of(other, side(bore, c)), end(plate))\n  radius = 1\n}}\n\n{}",
+                pins(&spots, h)
+            ),
+            &[(w + 2.0) * d * h - 2.0 * hole - rim, 0.0, 0.0],
+        );
+    }
+    println!(
+        "names through patterns and mirrors: {right} right, {gone} gone and said so, {} refused, of {}",
+        refused.len(),
+        right + gone + refused.len()
+    );
+    refused.sort();
+    refused.dedup();
+    for r in refused.iter().take(12) {
+        println!("  refused: {r}");
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(
+        right >= 379 && gone == 12,
+        "{right} right and {gone} gone, where 379 and 12 were before"
+    );
+}

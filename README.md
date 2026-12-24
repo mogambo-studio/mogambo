@@ -10,6 +10,15 @@ API, and everything else is a client of that API: the desktop application, the
 command line, Python and remote callers such as AI agents. Anything a person
 can do with the mouse, a program can do with the same command.
 
+| | | |
+|---|---|---|
+| ![An enclosure](docs/images/enclosure.png) | ![A flange](docs/images/flange.png) | ![A wall bracket](docs/images/wall-bracket.png) |
+| [An enclosure](docs/format/examples/enclosure.mog): shelled, rounded with ball corners, drilled | [A flange](docs/format/examples/flange.mog) with a patterned bolt circle | [A wall bracket](docs/format/examples/wall-bracket.mog) with countersunk holes |
+
+Each of these is a short text document, built and checked on every change,
+and drawn by Mogambo itself: `mogambo build enclosure.mog --export
+enclosure.png`.
+
 Stage 1, the headless kernel, is complete: an agent builds a bracket with
 countersunk holes from a text prompt in about 50 ms and exports STEP that
 another kernel reads as a valid solid

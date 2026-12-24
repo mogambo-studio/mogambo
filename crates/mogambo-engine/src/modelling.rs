@@ -539,6 +539,27 @@ impl Engine {
         Some(mogambo_exchange::picture::to_png(&all, width, height))
     }
 
+    /// The face a name refers to: the face of that name, or, once later
+    /// features have split or reshaped it, the first piece that still
+    /// answers to it (record 0007).
+    fn face_referred(
+        &self,
+        name: &str,
+    ) -> Option<(&mogambo_topology::Body, mogambo_topology::FaceId)> {
+        let bodies = || self.state.bodies.values();
+        bodies()
+            .find_map(|b| b.face_named(name).map(|f| (b, f)))
+            .or_else(|| {
+                bodies().find_map(|b| {
+                    let names = b.names();
+                    let wanted = names.lookup(name)?;
+                    b.face_ids()
+                        .find(|&f| names.matches(b.face(f).name(), wanted).is_some())
+                        .map(|f| (b, f))
+                })
+            })
+    }
+
     /// Checks that a plane can be resolved now, without making anything.
     pub fn check_plane(&self, spec: &PlaneSpec) -> Result<(), CommandError> {
         self.plane(spec).map(|_| ())
@@ -552,17 +573,12 @@ impl Engine {
                 Frame3::new(b.origin() + b.z() * d, b.z(), b.x()).expect("a frame's own axes")
             }
             PlaneSpec::Face(name) => {
-                let (body, f) = self
-                    .state
-                    .bodies
-                    .values()
-                    .find_map(|b| b.face_named(name).map(|f| (b, f)))
-                    .ok_or_else(|| {
-                        CommandError::new(
-                            ErrorCode::UnknownEntity,
-                            format!("no face is called {name}"),
-                        )
-                    })?;
+                let (body, f) = self.face_referred(name).ok_or_else(|| {
+                    CommandError::new(
+                        ErrorCode::UnknownEntity,
+                        format!("no face is called {name}"),
+                    )
+                })?;
                 let face = body.face(f);
                 let mogambo_geometry::Surface::Plane(p) = body.surface(face.surface()) else {
                     return Err(CommandError::new(
@@ -1176,11 +1192,7 @@ impl Engine {
                 ))
             }
             Extent::UpTo(face) => {
-                let found = self
-                    .state
-                    .bodies
-                    .values()
-                    .find_map(|b| b.face_named(face).map(|f| (b, f)));
+                let found = self.face_referred(face);
                 let (body, f) = found.ok_or_else(|| failed(format!("no face is called {face}")))?;
                 let mogambo_geometry::Surface::Plane(target) = body.surface(body.face(f).surface())
                 else {

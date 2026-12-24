@@ -1,0 +1,74 @@
+mogambo 0
+units mm
+kernel 1
+
+# An open-topped enclosure for a small circuit board: rounded outside,
+# four M3 mounting holes in the floor and a cable hole in one end.
+param length = 100 mm
+param width = 60 mm
+param height = 30 mm
+param wall = 2 mm
+param round = 3 mm
+param inset = 8 mm  # mounting holes, from the outer walls
+param cable = 9 mm  # cable hole diameter
+
+sketch outline on xy {
+  point a at (0, 0)
+  point b at (length, 0)
+  point c at (length, width)
+  point d at (0, width)
+  line front from a to b
+  line right from b to c
+  line back from c to d
+  line left from d to a
+}
+
+extrude box {
+  sketch = outline
+  distance = height
+}
+
+shell hollow {
+  feature = box
+  thickness = wall
+  open = end
+}
+
+# Round the four upright corners and the rim of the floor; where three
+# rounds meet, the corner is a ball's.
+fillet rounds {
+  body = box
+  edges = all(edges(start(box)), edge(side(box, front), side(box, right)), edge(side(box, right), side(box, back)), edge(side(box, back), side(box, left)), edge(side(box, left), side(box, front)))
+  radius = round
+}
+
+sketch mounts on xy {
+  point m1 at (inset, inset)
+  point m2 at (length - inset, inset)
+  point m3 at (length - inset, width - inset)
+  point m4 at (inset, width - inset)
+}
+
+hole mounting {
+  sketch = mounts
+  body = box
+  size = M3
+  depth = wall + 1
+}
+
+sketch entry on side(box, right) {
+  point o at (width / 2, height / 2)
+  circle rim centre o diameter cable
+}
+
+extrude cable_hole {
+  sketch = entry
+  distance = -(wall + 1)
+  operation = cut
+  body = box
+}
+
+# Measured, to show any change: a shell of 29 472 mm3 less the rounds, the
+# mounting holes and the cable hole.
+expect volume(box) = 28_512.6587 mm3 within 0.0001 %
+expect faces(box) = 32

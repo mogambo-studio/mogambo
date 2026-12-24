@@ -22,14 +22,15 @@ Usage:
 
 `build` builds a document, checks its expectations and writes a JSON report.
 Each --export writes every body to a file whose extension (.step, .stl,
-.3mf) chooses the format, in <dir> or the current directory.
+.3mf, or .png for a picture) chooses the format, in <dir> or the current
+directory.
 
 `fmt` writes a document in canonical form to standard output; --write
 rewrites the file, --check fails if it is not already canonical.
 
 `import` reads the solids of a STEP file, checks them, and reports each
 one's faces, volume and area as JSON. Each --export writes them again, to
-.step, .stl or .3mf.
+.step, .stl or .3mf, or draws them to .png.
 
 `run` executes a command script and writes a JSON report to standard output,
 or to <file> with --output. Use `-` to read the script from standard input.
@@ -197,7 +198,12 @@ fn build_document(args: &[String]) -> Result<ExitCode, String> {
                 file,
                 chord: None,
             },
-            _ => return Err(format!("`{file}`: export to .step, .stl or .3mf")),
+            Some("png") => mogambo_engine::Command::ExportPicture {
+                bodies,
+                file,
+                size: None,
+            },
+            _ => return Err(format!("`{file}`: export to .step, .stl, .3mf or .png")),
         });
     }
     let report = mogambo_document::build_exporting(&source, &after);
@@ -303,7 +309,12 @@ fn import_step(args: &[String]) -> Result<ExitCode, String> {
                 file: file.clone(),
                 chord: None,
             },
-            _ => return Err(format!("`{file}`: export to .step, .stl or .3mf")),
+            Some("png") => Command::ExportPicture {
+                bodies: names.clone(),
+                file: file.clone(),
+                size: None,
+            },
+            _ => return Err(format!("`{file}`: export to .step, .stl, .3mf or .png")),
         };
         if let Err(e) = engine.execute(&command) {
             return fail(e);

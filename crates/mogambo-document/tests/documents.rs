@@ -960,3 +960,28 @@ expect volume(plate) = {} within 0.000001
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn every_example_builds_and_meets_its_expectations() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/format/examples");
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mog"))
+        .collect();
+    names.sort();
+    assert!(names.len() >= 6, "{names:?}");
+    for path in names {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let r = build(&text);
+        assert!(r.error.is_none(), "{}: {:?}", path.display(), r.error);
+        assert!(r.is_ok(), "{}: {:?}", path.display(), r.expectations);
+        // Examples are kept in canonical form.
+        assert_eq!(
+            mogambo_document::format(&text).unwrap(),
+            text,
+            "{} is not formatted",
+            path.display()
+        );
+    }
+}

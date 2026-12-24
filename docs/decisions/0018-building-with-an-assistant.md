@@ -45,15 +45,19 @@ answers with the build's report and the picture. So the assistant works
 exactly as a person at the editor does, every change is one undoable edit
 of the text, and a failed build tells it why.
 
-- **The service is called over plain HTTPS by the web view**, which is the
-  operating system's own: its networking and certificate checks, not ours.
-  No client library is added. The request format is the service's
-  published one, kept in one small module for each service.
-- **The key is kept by the operating system's keychain** (Keychain
-  Services on macOS, Credential Manager on Windows, the Secret Service on
-  Linux), reached from the shell as files and menus are. The page receives
-  it only to make a request, and it is never written to the document, the
-  log or disk by us.
+- **The shell calls the service, not the page.** The page hands the shell
+  the conversation and the document and gets the reply back; the shell
+  makes the HTTPS request with the operating system's own networking
+  (URLSession on macOS, WinHTTP on Windows, libsoup beside WebKitGTK on
+  Linux), so the encryption and certificate checks are the system's, not
+  ours, and no client library is added. The request format is the
+  service's published one, kept in one small module for each service.
+- **The key never reaches the page.** It is kept by the operating system's
+  keychain (Keychain Services on macOS, Credential Manager on Windows, the
+  Secret Service on Linux), read by the shell only to make a request, and
+  held in native memory alone: a script that went wrong in the web view,
+  through a crafted document or a fault in drawing one, would find no key
+  to read. It is never written to the document, the log or disk by us.
 - **One service at first**, called with the person's own key; the module
   boundary lets others follow. The model is the person's choice, with the
   service's current recommended one as the default.
@@ -68,7 +72,9 @@ conversation and no service address is stored in a document.
 ## Consequences
 
 The connector's picture costs a software renderer and a PNG writer, both
-small and ours. The chat panel costs a keychain binding per operating
-system, in the one crate allowed to talk to the system, and a request
-module per service that must follow that service's changes. A person with
+small and ours. The chat panel costs a keychain binding and a networking
+binding per operating system, in the one crate allowed to talk to the
+system, and a request module per service that must follow that service's
+changes. Calling from the shell also means the service need not allow
+requests from a page at all. A person with
 no key loses nothing: the application is whole without the panel.

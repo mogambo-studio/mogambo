@@ -143,12 +143,16 @@ balls, domes and spindles, are joined, cut and intersected in pairs
 (`crates/mogambo-modeling/tests/fuzz_bodies.rs`): a panic fails the run,
 every body answered must measure and mesh, and the answers must keep the
 laws of sets, the volume joined and the volume in common being the two
-volumes together. Two thousand pairs, six thousand operations: 5729
-answered, 271 refused, none panicked. The laws are held to a part in
-ten million of the two volumes, which is what an edge traced where
-curved faces cross allows; pairs placed a hair apart are allowed the
-resolution over their area besides, since which side of a hair a face is
-read on is not theirs to say. Found by it and mended: faces within the
+volumes together. One pair in eight is two rods of one radius whose
+axes cross, or miss by a hair. Two thousand pairs, six thousand
+operations: 5659 answered, 341 refused, none panicked. The laws are held
+in three parts. Where every edge the two can meet in has a closed form,
+boxes with boxes and rods and equal rods crossing, to a part in a
+thousand million of the two volumes: 979 of the pairs. Where one may be
+traced, to a part in ten million, which is what tracing leaves a volume
+good to. And pairs placed a hair apart are allowed the resolution over
+their area besides, since which side of a hair a face is read on is not
+theirs to say. Found by it and mended: faces within the
 resolution of one another, made one face, took whichever surface came
 first, which could be a plane a hair off the edges the face kept. The
 face now keeps the surface its whole boundary lies on, and the largest

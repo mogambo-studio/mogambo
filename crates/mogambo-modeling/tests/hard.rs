@@ -840,3 +840,58 @@ fn equal_cylinders_crossing() {
     }
     tally.settle("equal cylinders crossing", 168);
 }
+
+/// One piece that touches itself at a point is not a solid a part can
+/// be, and is refused saying where. Two cubes corner to corner are two
+/// pieces, and are allowed; here they are also joined the long way
+/// round, by a bar that leaves the first cube's side, goes round, and
+/// enters the second's far side, so that they are one piece which meets
+/// itself at the corner (1, 1, 1).
+#[test]
+fn one_piece_touching_itself_at_a_point_is_refused() {
+    let mut body = cuboid("a", [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+    for (k, (lo, hi)) in [
+        ([0.25, -2.0, 0.25], [0.75, 0.5, 0.75]),
+        ([0.25, -2.0, 0.25], [4.0, -1.5, 0.75]),
+        ([3.5, -2.0, 0.25], [4.0, 1.75, 0.75]),
+        ([3.5, 1.25, 0.25], [4.0, 1.75, 1.75]),
+        ([1.5, 1.25, 1.25], [4.0, 1.75, 1.75]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bar = cuboid(&format!("bar{k}"), lo, hi);
+        body = boolean(&body, &bar, BooleanOp::Union)
+            .unwrap_or_else(|e| panic!("bar {k}: {e}"))
+            .expect("a body");
+    }
+    assert_eq!(body.lump_ids().len(), 1);
+    // By hand: the cube, and five bars half a unit square, each less
+    // the half-unit cube it shares with what came before it.
+    let bars = (0.5 * 2.5 * 0.5 - 0.5 * 0.5 * 0.5)
+        + (3.75 * 0.5 * 0.5 - 0.5 * 0.5 * 0.5)
+        + (0.5 * 3.75 * 0.5 - 0.5 * 0.5 * 0.5)
+        + (0.5 * 0.5 * 1.5 - 0.5 * 0.5 * 0.5)
+        + (2.5 * 0.5 * 0.5 - 0.5 * 0.5 * 0.5);
+    let got = mass_properties(&body).unwrap().volume;
+    assert!(
+        (got - (1.0 + bars)).abs() <= 1e-9,
+        "{got} and not {}",
+        1.0 + bars
+    );
+    let far = cuboid("b", [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]);
+    let why = boolean(&body, &far, BooleanOp::Union)
+        .expect_err("one piece that touches itself")
+        .to_string();
+    assert!(
+        why.contains("touch itself at the point (1, 1, 1)") && why.contains("non-manifold"),
+        "{why}"
+    );
+    // The same two cubes with no bar between them are two pieces that
+    // share the corner, and are allowed.
+    let near = cuboid("a", [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+    let two = boolean(&near, &far, BooleanOp::Union)
+        .unwrap()
+        .expect("a body");
+    assert_eq!((two.lump_ids().len(), two.vertex_ids().len()), (2, 15));
+}

@@ -143,6 +143,63 @@ fn any(id: &str, rng: &mut Rng) -> (Body, String) {
     }
 }
 
+/// Two rods of one radius along two of the axes. Mostly their axes cross,
+/// at a place on the grid, so that their walls touch at two points and
+/// meet in two ellipses that cross each other there; one rod may stop at
+/// the other's axis, as the branch of a tee does. Sometimes one axis is
+/// moved a hair off the other, and the walls all but touch. The last
+/// answer is whether the axes cross exactly.
+fn crossing_rods(rng: &mut Rng) -> ((Body, String), (Body, String), bool) {
+    let axes = [(Vec3::Z, Vec3::X), (Vec3::X, Vec3::Y), (Vec3::Y, Vec3::Z)];
+    let first = rng.index(3);
+    let second = (first + 1 + rng.index(2)) % 3;
+    let radius = [1.0, 2.0, 2.5][rng.index(3)];
+    let grid = |rng: &mut Rng| rng.index(5) as f64 * 2.0;
+    let centre = Point3::new(grid(rng), grid(rng), grid(rng));
+    let exact = rng.index(3) != 0;
+    let make = |id: &str, k: usize, centre: Point3, rng: &mut Rng| {
+        let (axis, x) = axes[k];
+        let back = [0.0, 4.0, 6.0][rng.index(3)];
+        let on = 4.0 + rng.index(3) as f64 * 2.0;
+        let mut sk = Sketch::new(Tolerance::default());
+        sk.add_point("o", 0.0, 0.0).unwrap();
+        sk.add_circle("c", "o", radius).unwrap();
+        let frame = Frame3::new(centre - axis * back, axis, x).unwrap();
+        (
+            extrude(id, "s", &sk, frame, back + on).unwrap(),
+            format!(
+                "a rod of radius {radius} through {centre:?} along {axis:?}, {back} back and {on} on"
+            ),
+        )
+    };
+    let a = make("a", first, centre, rng);
+    let moved = if exact {
+        centre
+    } else {
+        // Off along the direction square to both axes.
+        HAIR.with(|h| h.set(true));
+        let off = [1e-6, -1e-5, 1e-4, -1e-3][rng.index(4)];
+        centre + axes[first].0.cross(axes[second].0) * off
+    };
+    let b = make("b", second, moved, rng);
+    (a, b, exact)
+}
+
+/// A pair of bodies, and whether every edge they can meet in has a
+/// closed form: boxes with boxes and with rods, all square to the axes,
+/// meet in lines and circles, and equal rods whose axes cross in
+/// ellipses. Any other pair may meet in a curve that is traced.
+fn pair(rng: &mut Rng) -> ((Body, String), (Body, String), bool) {
+    if rng.index(8) == 0 {
+        return crossing_rods(rng);
+    }
+    let (a, b) = (any("a", rng), any("b", rng));
+    let flat = |d: &str| d.starts_with("a box");
+    let round = |d: &str| d.starts_with("a rod");
+    let exact = (flat(&a.1) && (flat(&b.1) || round(&b.1))) || (round(&a.1) && flat(&b.1));
+    (a, b, exact)
+}
+
 /// A body answered must measure and mesh; its volume and its area are
 /// returned.
 fn sound(what: &str, body: &Body) -> (f64, f64) {
@@ -160,7 +217,7 @@ fn sound(what: &str, body: &Body) -> (f64, f64) {
 #[test]
 fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
     let mut rng = Rng::new(0x00B0_D1E5);
-    let (mut answered, mut refused) = (0usize, 0usize);
+    let (mut answered, mut refused, mut exact_pairs) = (0usize, 0usize, 0usize);
     // `MOGAMBO_FUZZ_FROM` starts at a later pair, to look at one again.
     let from: usize = std::env::var("MOGAMBO_FUZZ_FROM")
         .ok()
@@ -168,7 +225,7 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
         .unwrap_or(0);
     for case in 0..iterations(150) {
         HAIR.with(|h| h.set(false));
-        let ((a, a_is), (b, b_is)) = (any("a", &mut rng), any("b", &mut rng));
+        let ((a, a_is), (b, b_is), exact) = pair(&mut rng);
         let hair = HAIR.with(std::cell::Cell::get);
         if case < from {
             continue;
@@ -191,20 +248,25 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
                 refused += 1;
             }
         }
-        // What the laws are held to. An edge where two curved faces
-        // cross has no closed form and is traced to a fraction of the
-        // resolution (record 0017), which a volume out to it shows as
-        // about a part in ten million. And two bodies placed a hair apart
-        // may each be read a hair either way over as much as their whole
-        // area, faces within ten resolutions being one face (record
-        // 0013); that is allowed only to pairs that were so placed. A
-        // piece missing or doubled is far outside either.
-        let traced = 1e-7 * (va + vb);
+        // What the laws are held to, in three parts. Where every edge
+        // the two can meet in has a closed form, a part in a thousand
+        // million of the two volumes. Where one may be traced, having
+        // none, a part in ten million, which is what tracing to a
+        // fraction of the resolution leaves a volume good to (record
+        // 0017). And pairs placed a hair apart are allowed the resolution
+        // over their areas besides: faces within ten resolutions are one
+        // face (record 0013), and which side of the hair it is read on
+        // is not theirs to say. A piece missing or doubled is far
+        // outside all three.
+        let own = if exact { 1e-9 } else { 1e-7 } * (va + vb);
         let slack = if hair {
-            traced + 10.0 * a.tolerance().resolution() * (area_a + area_b)
+            own + 10.0 * a.tolerance().resolution() * (area_a + area_b)
         } else {
-            traced
+            own
         };
+        if exact {
+            exact_pairs += 1;
+        }
         if let (Some(joined), Some(common)) = (joined, common) {
             assert!(
                 (joined + common - va - vb).abs() <= slack,
@@ -218,5 +280,7 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
             );
         }
     }
-    println!("generated bodies: {answered} operations answered, {refused} refused, none panicked");
+    println!(
+        "generated bodies: {answered} operations answered, {refused} refused, none panicked; {exact_pairs} pairs held to a part in a thousand million"
+    );
 }

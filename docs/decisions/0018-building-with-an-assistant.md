@@ -54,9 +54,9 @@ of the text, and a failed build tells it why.
   Linux), reached from the shell as files and menus are. The page receives
   it only to make a request, and it is never written to the document, the
   log or disk by us.
-- **The first service is the Claude API**, called with the person's own
-  key; the module boundary lets others follow. The model is the person's
-  choice, with the service's current recommended one as the default.
+- **One service at first**, called with the person's own key; the module
+  boundary lets others follow. The model is the person's choice, with the
+  service's current recommended one as the default.
 - **Nothing is sent until the person sends a message**, and the panel says
   plainly what is sent: the conversation and the document's text.
 

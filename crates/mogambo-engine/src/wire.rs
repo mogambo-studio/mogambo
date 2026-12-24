@@ -456,6 +456,7 @@ impl Command {
             "import.step" => Self::ImportStep {
                 id: f.req("id", string)?,
                 text: f.req("text", string)?,
+                within: f.opt("within", number)?,
             },
             "export.step" => Self::ExportStep {
                 bodies: f.req("bodies", strings)?,
@@ -772,20 +773,26 @@ impl Outcome {
                 ("redundant", names(redundant)),
                 ("rebuilt", names(rebuilt)),
             ]),
-            Self::Imported { bodies } => obj(vec![(
-                "imported",
-                Value::Array(
-                    bodies
-                        .iter()
-                        .map(|(b, f)| {
-                            Value::object([
-                                ("body", Value::from(b.as_str())),
-                                ("faces", Value::from(*f)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            )]),
+            Self::Imported { bodies, healed } => {
+                let mut pairs = vec![(
+                    "imported",
+                    Value::Array(
+                        bodies
+                            .iter()
+                            .map(|(b, f)| {
+                                Value::object([
+                                    ("body", Value::from(b.as_str())),
+                                    ("faces", Value::from(*f)),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                )];
+                if let Some(h) = healed {
+                    pairs.push(("healed", h.to_json()));
+                }
+                obj(pairs)
+            }
             Self::BodyCreated {
                 body,
                 faces,
@@ -953,6 +960,32 @@ impl SketchSnapshot {
         }
         pairs.push(("constraints", self.constraints.into()));
         obj(pairs)
+    }
+}
+
+impl crate::command::Healed {
+    /// As it is written in a result: the counts, the furthest move, and
+    /// each thing moved with how far.
+    pub fn to_json(&self) -> Value {
+        Value::object([
+            ("vertices", Value::from(self.vertices)),
+            ("edges", Value::from(self.edges)),
+            ("furthest", Value::from(self.furthest)),
+            (
+                "moved",
+                Value::Array(
+                    self.moved
+                        .iter()
+                        .map(|(what, by)| {
+                            Value::object([
+                                ("what", Value::from(what.as_str())),
+                                ("by", Value::from(*by)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
     }
 }
 

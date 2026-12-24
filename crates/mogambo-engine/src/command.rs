@@ -466,6 +466,10 @@ pub enum Command {
         id: String,
         /// The file's contents.
         text: String,
+        /// How far a loose vertex or edge may be moved to repair it, in
+        /// the document's unit. Without one, as far as the file states
+        /// its own accuracy to be.
+        within: Option<f64>,
     },
 
     /// Opens a transaction. Transactions nest.
@@ -974,9 +978,25 @@ pub enum Outcome {
     Imported {
         /// The bodies made, with their face counts.
         bodies: Vec<(String, usize)>,
+        /// What had to be repaired to read it, if anything.
+        healed: Option<Healed>,
     },
     /// The command succeeded and has nothing to report.
     Done {},
+}
+
+/// What reading a loose file repaired: its vertices and edges moved to
+/// where its faces meet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Healed {
+    /// Vertices moved.
+    pub vertices: usize,
+    /// Edges made again.
+    pub edges: usize,
+    /// The furthest anything moved, in the document's unit.
+    pub furthest: f64,
+    /// Each thing moved, as the file numbers it, and how far.
+    pub moved: Vec<(String, f64)>,
 }
 
 /// An entity that is not fully defined.

@@ -93,12 +93,27 @@ a length is expected it is one; where an angle is expected it is degrees.
 
 ```
 import <name> from "<file>"
+import <name> from "<file>" within <length>
 ```
 
 brings in the solids of a STEP file as bodies: one solid as the body
 `<name>`, several as `<name>.1`, `<name>.2` and so on in the file's order.
 Lengths are converted to the document's unit, whatever unit the
 file was written in. Features then work on it as on any body.
+
+Files from other systems are often loose: a corner a thousandth off the
+edges that meet there, an edge not quite on its faces. A body here has no
+loose parts, so such a file is healed as it is read. Its surfaces are
+taken as they are; a vertex that is off its faces is moved to where they
+meet, and an edge that is off its faces is made again where its two faces
+meet. Nothing is moved further than `within`, or without it than the
+accuracy the file states for itself; a file that would need more is
+refused, saying what is out and by how far. A build's report lists every
+import that was healed under `healed`, with how many vertices and edges
+moved, the furthest any moved, and each one by its number in the file, and
+the application shows the same beside the build: a part read this way is
+not quite its file, and that is said. A file that was not loose is read
+exactly as written, and nothing is reported.
 
 The file's name is a path inside the folder the document is kept in,
 written with `/`. Nothing else is ever read: a name that is absolute,

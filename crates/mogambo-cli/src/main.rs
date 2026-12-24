@@ -247,9 +247,18 @@ fn import_step(args: &[String]) -> Result<ExitCode, String> {
     let mut input = None;
     let mut exports = Vec::new();
     let mut files_dir: Option<&String> = None;
+    let mut within = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
+            "--within" => {
+                let given = rest.next().ok_or("`--within` needs a distance")?;
+                within = Some(
+                    given
+                        .parse::<f64>()
+                        .map_err(|_| format!("`--within {given}`: not a distance"))?,
+                );
+            }
             "--export" => exports.push(rest.next().ok_or("`--export` needs a file name")?.clone()),
             "--files" => files_dir = Some(rest.next().ok_or("`--files` needs a directory")?),
             _ if input.is_none() => input = Some(arg),
@@ -284,8 +293,13 @@ fn import_step(args: &[String]) -> Result<ExitCode, String> {
         println!("{}", json.to_pretty());
         Ok(ExitCode::from(1))
     };
-    let bodies = match engine.execute(&Command::ImportStep { id: stem, text }) {
-        Ok(Outcome::Imported { bodies }) => bodies,
+    let imported = engine.execute(&Command::ImportStep {
+        id: stem,
+        text,
+        within,
+    });
+    let (bodies, healed) = match imported {
+        Ok(Outcome::Imported { bodies, healed }) => (bodies, healed),
         Ok(_) => unreachable!("an import reports its bodies"),
         Err(e) => return fail(e),
     };
@@ -336,10 +350,14 @@ fn import_step(args: &[String]) -> Result<ExitCode, String> {
         std::fs::write(&path, bytes)
             .map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
     }
-    let json = mogambo_json::Value::object([
+    let mut json = mogambo_json::Value::object([
         ("ok", mogambo_json::Value::from(true)),
         ("bodies", mogambo_json::Value::Array(report)),
     ]);
+    // A loose file was changed to read it: what moved, and how far.
+    if let Some(healed) = healed {
+        json.set("healed", healed.to_json());
+    }
     println!("{}", json.to_pretty());
     Ok(ExitCode::SUCCESS)
 }

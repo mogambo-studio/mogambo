@@ -308,6 +308,8 @@ jobs:
           done
       - name: Read another kernel's STEP files
         run: oracle/bin/python tools/import_oracle.py target/release/mogambo out/oracle
+      - name: Loose STEP files, healed and read by another kernel
+        run: oracle/bin/python tools/loose_oracle.py target/release/mogambo crates/mogambo-exchange/tests/data/plate-two-holes.step out/loose
       - name: Stage 1's done test, timed, read back by another kernel
         run: |
           python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mog out/done

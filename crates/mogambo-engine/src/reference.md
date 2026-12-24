@@ -267,6 +267,12 @@ example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.
   spheres and tori, edges that are lines, circles, ellipses or curves
   Mogambo traced; lengths convert from the file's unit, and names Mogambo
   wrote are kept. Reports `{"imported": [{"body": …, "faces": …}]}`.
+  A loose file, whose vertices and edges are off its faces, is healed:
+  moved to where the faces meet, by no more than `"within": 0.01` (in the
+  document's unit) or, without it, than the accuracy the file states. The
+  result then also has `"healed": {"vertices": n, "edges": n, "furthest":
+  d, "moved": [{"what": "vertex #3", "by": d}, …]}`. A file that would
+  need more is refused with what is out and by how far.
 - `{"op": "export.view", "bodies": ["b"], "file": "b.mview", "chord": 0.01}`
   (`chord` optional): what a viewport needs, in Mogambo's own format: a
   mesh per face with normals from the exact surface, a polyline per edge,

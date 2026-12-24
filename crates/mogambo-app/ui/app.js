@@ -16,7 +16,9 @@ import { Viewport } from "./viewport.js";
  *   curves?: { kind: string, id: string, points: string[] }[], movable?: string[] }} TreeItem
  * @typedef {{ origin: number[], normal: number[], x_axis: number[],
  *   points: Record<string, [number, number]>, radii: Record<string, number> }} SketchInfo
- * @typedef {{ ok: boolean, error?: BuildError, expectations: Expectation[],
+ * @typedef {{ import: string, vertices: number, edges: number, furthest: number,
+ *   moved: { what: string, by: number }[] }} HealedImport
+ * @typedef {{ ok: boolean, error?: BuildError, expectations: Expectation[], healed?: HealedImport[],
  *   document?: { bodies: Record<string, BodyInfo>, sketches: Record<string, SketchInfo> },
  *   view: string | null, ms: number,
  *   tree: TreeItem[] }} BuildReply
@@ -85,6 +87,8 @@ const buildState = $("build-state");
 const errorBox = $("error");
 const bodiesList = $("bodies");
 const expectationsList = $("expectations");
+const healedList = $("healed");
+const healedTitle = $("healed-title");
 const treeList = $("tree");
 /** @type {string | null} */
 let selected = null;
@@ -272,6 +276,23 @@ function showReport(reply) {
       const li = row(`${x.measure} of ${x.body}`, x.actual === null ? "not measured" : `${fmt(x.actual)} (want ${fmt(x.expected)})`);
       li.className = x.met ? "met" : "unmet";
       return li;
+    }),
+  );
+  // A part read from a loose file was changed to read it: say so, and
+  // what moved and how far.
+  const healed = reply.healed ?? [];
+  healedTitle.hidden = healed.length === 0;
+  healedList.hidden = healed.length === 0;
+  healedList.replaceChildren(
+    ...healed.flatMap((h) => {
+      const count = (/** @type {number} */ n, /** @type {string} */ one, /** @type {string} */ many) =>
+        `${n} ${n === 1 ? one : many}`;
+      const head = row(
+        h.import,
+        `${count(h.vertices, "vertex", "vertices")}, ${count(h.edges, "edge", "edges")} moved, by up to ${fmt(h.furthest)}`,
+      );
+      head.className = "unmet";
+      return [head, ...h.moved.map((m) => row(`  ${m.what}`, fmt(m.by)))];
     }),
   );
 }

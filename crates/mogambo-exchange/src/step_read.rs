@@ -38,7 +38,7 @@ use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar};
 use mogambo_topology::{Body, BodyBuilder, BodyKind, EdgeId, NameId, Sense, VertexId};
 
 /// What reading a file had to repair.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Healing {
     /// Vertices moved to where their faces meet.
     pub vertices: usize,
@@ -46,6 +46,9 @@ pub struct Healing {
     pub edges: usize,
     /// The furthest anything was moved, in the document's unit.
     pub furthest: f64,
+    /// Each thing moved, as the file numbers it (`vertex #3`, `edge
+    /// #17`), and how far, in the order they were read.
+    pub moved: Vec<(String, f64)>,
 }
 
 /// Why a file could not be read.
@@ -1012,6 +1015,7 @@ fn edge_curve(
             if !vertices.contains_key(n) {
                 moved.vertices += 1;
                 moved.furthest = moved.furthest.max(far);
+                moved.moved.push((format!("vertex #{n}"), far));
             }
             point = healed;
         }
@@ -1093,10 +1097,12 @@ fn edge_curve(
         curve = healed;
         moved.edges += 1;
         moved.furthest = moved.furthest.max(far);
+        moved.moved.push((format!("edge #{number}"), far));
     }
     healing.vertices += moved.vertices;
     healing.edges += moved.edges;
     healing.furthest = healing.furthest.max(moved.furthest);
+    healing.moved.extend(moved.moved);
     let (start, end, ps, pe) = if reversed {
         (v2, v1, p2, p1)
     } else {

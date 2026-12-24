@@ -31,8 +31,8 @@ mod wire;
 
 pub use command::{
     AxisSpec, BlendSpec, Command, ConstraintKind, ConstraintSpec, EdgeQuery, EntitySpec, Extent,
-    FreeEntity, HoleSpec, METRIC_HOLES, NamedAxis, NamedPlane, Operation, Outcome, PatternLayout,
-    PlaneSpec, TransformSpec,
+    FreeEntity, Healed, HoleSpec, METRIC_HOLES, NamedAxis, NamedPlane, Operation, Outcome,
+    PatternLayout, PlaneSpec, TransformSpec,
 };
 pub use engine::{BodySnapshot, DocumentSnapshot, Engine, SketchSnapshot};
 pub use error::{CommandError, ErrorCode};

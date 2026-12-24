@@ -75,8 +75,11 @@ fn write_item(out: &mut String, item: &Item) {
             let _ = write!(out, "param {name} = {}", expr(value));
             end(out, &item.note);
         }
-        ItemKind::Import { name, file } => {
+        ItemKind::Import { name, file, within } => {
             let _ = write!(out, "import {name} from \"{file}\"");
+            if let Some(within) = within {
+                let _ = write!(out, " within {}", expr(within));
+            }
             end(out, &item.note);
         }
         ItemKind::Plane { name, base, offset } => {

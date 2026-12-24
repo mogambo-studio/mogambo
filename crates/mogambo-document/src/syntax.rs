@@ -99,6 +99,9 @@ pub enum ItemKind {
         name: String,
         /// The file's name, a path inside the document's folder.
         file: String,
+        /// How far a loose vertex or edge of the file may be moved to
+        /// repair it; without one, as far as the file says it is accurate.
+        within: Option<Expr>,
     },
     /// `plane <name> = <plane>` or `plane <name> = offset(<plane>, <length>)`:
     /// a reference plane, for sketches to lie on.
@@ -695,7 +698,13 @@ impl Parser {
                             ));
                         }
                     };
-                    (ItemKind::Import { name, file }, self.end_line()?)
+                    let within = if matches!(self.peek(), Tok::Ident(s) if s == "within") {
+                        self.next();
+                        Some(self.expr()?)
+                    } else {
+                        None
+                    };
+                    (ItemKind::Import { name, file, within }, self.end_line()?)
                 }
                 "plane" => {
                     let name = self.ident("the plane's name")?;

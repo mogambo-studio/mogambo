@@ -68,6 +68,20 @@ pub struct BuildReport {
     pub document: Option<DocumentSnapshot>,
     /// Files exported, by name.
     pub files: BTreeMap<String, Vec<u8>>,
+    /// The imports whose files had to be repaired to be read, and what
+    /// was moved in each: a part read this way is not quite the file.
+    pub healed: Vec<HealedImport>,
+}
+
+/// An import whose file was loose and was healed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HealedImport {
+    /// Where the `import` is written.
+    pub pos: Pos,
+    /// Its name.
+    pub name: String,
+    /// What was moved.
+    pub healed: mogambo_engine::Healed,
 }
 
 impl BuildReport {
@@ -98,6 +112,22 @@ impl BuildReport {
                 err.push(("involved", Value::from(e.involved.clone())));
             }
             pairs.push(("error", Value::object(err)));
+        }
+        if !self.healed.is_empty() {
+            pairs.push((
+                "healed",
+                Value::Array(
+                    self.healed
+                        .iter()
+                        .map(|h| {
+                            let mut v = h.healed.to_json();
+                            v.set("import", Value::from(h.name.as_str()));
+                            v.set("at", pos(h.pos));
+                            v
+                        })
+                        .collect(),
+                ),
+            ));
         }
         pairs.push((
             "expectations",
@@ -161,6 +191,7 @@ pub fn build_in(
         expectations: Vec::new(),
         document: None,
         files: BTreeMap::new(),
+        healed: Vec::new(),
     };
     let doc = match parse(source) {
         Ok(d) => d,
@@ -185,6 +216,7 @@ pub fn build_in(
     let result = b.run(&doc, after);
     report.document = Some(b.engine.snapshot());
     report.files = b.engine.files().clone();
+    report.healed = core::mem::take(&mut b.healed);
     match result {
         Ok(expectations) => report.expectations = expectations,
         Err(e) => report.error = Some(e),
@@ -258,6 +290,8 @@ struct Builder {
     params: BTreeMap<String, Q>,
     /// Where imported files are read from.
     files: Files,
+    /// The imports whose files were healed, as they are read.
+    healed: Vec<HealedImport>,
 }
 
 fn err(pos: Pos, code: &str, message: impl Into<String>) -> BuildError {
@@ -364,6 +398,7 @@ impl Builder {
         })?;
         Ok(Self {
             files,
+            healed: Vec::new(),
             engine: Engine::with_unit(unit),
             swept: BTreeMap::new(),
             unit_mm: unit.millimetres(),
@@ -380,7 +415,7 @@ impl Builder {
         let mut expects = Vec::new();
         for item in &doc.items {
             match &item.kind {
-                ItemKind::Import { name, file } => {
+                ItemKind::Import { name, file, within } => {
                     let text = self
                         .files
                         .read(file)
@@ -388,8 +423,22 @@ impl Builder {
                     let command = Command::ImportStep {
                         id: name.clone(),
                         text,
+                        within: within
+                            .as_ref()
+                            .map(|w| self.length(w, item.pos))
+                            .transpose()?,
                     };
-                    self.exec(&command, item.pos)?;
+                    if let Outcome::Imported {
+                        healed: Some(healed),
+                        ..
+                    } = self.exec(&command, item.pos)?
+                    {
+                        self.healed.push(HealedImport {
+                            pos: item.pos,
+                            name: name.clone(),
+                            healed,
+                        });
+                    }
                 }
                 ItemKind::Plane { name, base, offset } => {
                     if matches!(name.as_str(), "xy" | "yz" | "zx") || self.planes.contains_key(name)

@@ -435,15 +435,35 @@ impl Engine {
                 };
                 self.add_feature(id, sketch, shape, *operation, body.as_deref())
             }
-            Command::ImportStep { id, text } => {
+            Command::ImportStep { id, text, within } => {
                 self.fresh_id(id)?;
-                let read = mogambo_exchange::step_read::from_step(text, id, &self.tolerance)
-                    .map_err(|e| {
-                        CommandError::new(
-                            ErrorCode::InvalidValue,
-                            format!("the STEP file could not be read: {e}"),
-                        )
-                    })?;
+                if let Some(w) = within
+                    && !(w.is_finite() && *w >= 0.0)
+                {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "the distance a file is healed within must be a length, not negative",
+                    ));
+                }
+                let (read, healing) = mogambo_exchange::step_read::from_step_within(
+                    text,
+                    id,
+                    &self.tolerance,
+                    *within,
+                )
+                .map_err(|e| {
+                    CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("the STEP file could not be read: {e}"),
+                    )
+                })?;
+                let healed =
+                    (healing.vertices + healing.edges > 0).then(|| crate::command::Healed {
+                        vertices: healing.vertices,
+                        edges: healing.edges,
+                        furthest: healing.furthest,
+                        moved: healing.moved.clone(),
+                    });
                 let bodies: Vec<(String, mogambo_topology::Body)> = if read.len() == 1 {
                     vec![(id.clone(), read.into_iter().next().expect("one body"))]
                 } else {
@@ -473,7 +493,10 @@ impl Engine {
                 };
                 self.build(&feature)?;
                 self.state.features.push(feature);
-                Ok(Outcome::Imported { bodies: summary })
+                Ok(Outcome::Imported {
+                    bodies: summary,
+                    healed,
+                })
             }
             Command::FeatureBlend {
                 id,

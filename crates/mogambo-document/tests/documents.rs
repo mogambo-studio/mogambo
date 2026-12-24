@@ -3337,3 +3337,79 @@ fn a_spline_s_ends_are_given_directions() {
         e.message
     );
 }
+
+#[test]
+fn a_loose_file_is_healed_within_what_the_document_says() {
+    use mogambo_document::{Files, build_in};
+    let dir = scratch("loose");
+    // The plate with two holes, one flat side of it written a thousandth
+    // inside its own edges.
+    let line = "#35=CARTESIAN_POINT('',(0.0,0.0,0.0));";
+    assert_eq!(PLATE_TWO_HOLES.matches(line).count(), 1);
+    let loose = PLATE_TWO_HOLES.replace(line, "#35=CARTESIAN_POINT('',(0.0,0.001,0.0));");
+    std::fs::write(dir.join("plate.step"), loose).unwrap();
+    let files = Files::in_folder(&dir);
+    let pi = std::f64::consts::PI;
+    // As the file says of itself, a hundred-thousandth, it is refused.
+    let r = build_in(
+        &format!("{HEAD}import plate from \"plate.step\"\n"),
+        &files,
+        &|_| Vec::new(),
+    );
+    let e = r.error.expect("a loose file read as it stands");
+    assert!(
+        e.message.contains("0.001 from the surface"),
+        "{}",
+        e.message
+    );
+    // Healed within a hundredth, the surfaces are the truth: the plate is
+    // a thousandth narrower along its 40 by 10 side, the holes untouched.
+    // The side's four corners and four edges moved, a thousandth each.
+    let text = format!(
+        "{HEAD}import plate from \"plate.step\" within 0.01 mm\n\nexpect volume(plate) = {} within 0.0000001 %\nexpect faces(plate) = 8\n",
+        12000.0 - 0.4 - 130.0 * pi
+    );
+    let r = build_in(&text, &files, &|_| Vec::new());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(
+        mogambo_document::format(&text)
+            .unwrap()
+            .replace("kernel 1\n\n", "kernel 1\n"),
+        text
+    );
+    let [healed] = &r.healed[..] else {
+        panic!("{:?}", r.healed);
+    };
+    assert_eq!(healed.name, "plate");
+    assert_eq!((healed.healed.vertices, healed.healed.edges), (4, 4));
+    assert!((healed.healed.furthest - 0.001).abs() < 1e-12);
+    assert_eq!(healed.healed.moved.len(), 8);
+    assert!(healed.healed.moved.iter().all(|(what, by)| {
+        (what.starts_with("vertex #") || what.starts_with("edge #")) && (by - 0.001).abs() < 1e-12
+    }));
+    let json = r.to_json().to_compact();
+    assert!(json.contains("\"healed\""), "{json}");
+    assert!(json.contains("\"import\":\"plate\""), "{json}");
+    // Within less than it is out by, it is refused, with both distances.
+    let r = build_in(
+        &format!("{HEAD}import plate from \"plate.step\" within 0.0005 mm\n"),
+        &files,
+        &|_| Vec::new(),
+    );
+    let e = r.error.expect("out by more than allowed");
+    assert!(
+        e.message.contains("healed only within 0.0005"),
+        "{}",
+        e.message
+    );
+    // A file that is not loose reports nothing healed.
+    std::fs::write(dir.join("plate.step"), PLATE_TWO_HOLES).unwrap();
+    let r = build_in(
+        &format!("{HEAD}import plate from \"plate.step\" within 0.01 mm\n"),
+        &files,
+        &|_| Vec::new(),
+    );
+    assert!(r.error.is_none() && r.healed.is_empty());
+    assert!(!r.to_json().to_compact().contains("healed"));
+}

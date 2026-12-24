@@ -164,6 +164,7 @@ impl Engine {
             | Command::FeatureShell { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
+            | Command::MeasureInterference { .. }
             | Command::ExportStl { .. }
             | Command::ExportPicture { .. }
             | Command::Export3mf { .. }

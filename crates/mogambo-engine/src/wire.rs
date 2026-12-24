@@ -352,6 +352,10 @@ impl Command {
                 edges: f.req("edges", edge_queries)?,
                 blend: BlendSpec::Chamfer(f.req("distance", number)?),
             },
+            "measure.interference" => Self::MeasureInterference {
+                a: f.req("a", string)?,
+                b: f.req("b", string)?,
+            },
             "measure.mass" => Self::MeasureMass {
                 body: f.req("body", string)?,
             },
@@ -705,6 +709,7 @@ impl Outcome {
                 ("edges", (*edges).into()),
                 ("vertices", (*vertices).into()),
             ]),
+            Self::Interference { volume } => obj(vec![("volume", (*volume).into())]),
             Self::Mass {
                 volume,
                 area,

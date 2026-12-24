@@ -1039,3 +1039,43 @@ expect volume(wedge) = 3000
         .unwrap();
     assert!(e.message.contains("does not have"), "{}", e.message);
 }
+
+#[test]
+fn interference_between_bodies_is_measured() {
+    // A 20 cube and a 10 cube: apart, touching, and overlapping by a slab
+    // 10 by 10 by 4.
+    let cube = |name: &str, x: f64, side: f64| {
+        format!(
+            "sketch {name}_s on xy {{\n  point a at ({x}, 0)\n  point b at ({}, 0)\n  point c at ({}, {side})\n  point d at ({x}, {side})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = {side}\n}}\n\n",
+            x + side,
+            x + side
+        )
+    };
+    for (x, overlap) in [(30.0, 0.0), (20.0, 0.0), (16.0, 400.0)] {
+        let text = format!(
+            "{HEAD}{}{}expect interference(big, small) = {overlap}\n",
+            cube("big", 0.0, 20.0),
+            cube("small", x, 10.0)
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{x}: {:?}", r.error);
+        assert!(r.is_ok(), "{x}: {:?}", r.expectations);
+        let written = mogambo_document::format(&text).unwrap();
+        assert!(
+            written.contains("expect interference(big, small) = "),
+            "{written}"
+        );
+    }
+    // A clash is caught: these overlap, so expecting none fails.
+    let text = format!(
+        "{HEAD}{}{}expect interference(big, small) = 0\n",
+        cube("big", 0.0, 20.0),
+        cube("small", 16.0, 10.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none() && !r.is_ok());
+    let e = build(&text.replace("interference(big, small)", "interference(big)"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("two bodies"), "{}", e.message);
+}

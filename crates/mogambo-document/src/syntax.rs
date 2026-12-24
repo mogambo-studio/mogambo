@@ -257,10 +257,12 @@ pub struct Arg {
 pub struct Expect {
     /// Identifier, if given.
     pub id: Option<String>,
-    /// What is measured: `volume`, `area` or `faces`.
+    /// What is measured: `volume`, `area`, `faces` or `interference`.
     pub measure: String,
     /// The body measured.
     pub body: String,
+    /// A second body, for measures of two such as `interference`.
+    pub other: Option<String>,
     /// The expected value.
     pub value: Expr,
     /// The tolerance, if any.
@@ -894,6 +896,13 @@ impl Parser {
         };
         self.punct('(')?;
         let body = self.ident("a body")?;
+        // A second body, for measures of two: interference(a, b).
+        let other = if *self.peek() == Tok::Punct(',') {
+            self.next();
+            Some(self.ident("a second body")?)
+        } else {
+            None
+        };
         self.punct(')')?;
         self.punct('=')?;
         let value = self.expr()?;
@@ -912,6 +921,7 @@ impl Parser {
             id,
             measure,
             body,
+            other,
             value,
             within,
         })

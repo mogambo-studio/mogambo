@@ -194,7 +194,11 @@ fn expectation(out: &mut String, e: &Expect) {
     if let Some(id) = &e.id {
         let _ = write!(out, "{id}: ");
     }
-    let _ = write!(out, "{}({}) = {}", e.measure, e.body, expr(&e.value));
+    let bodies = match &e.other {
+        Some(other) => format!("{}, {other}", e.body),
+        None => e.body.clone(),
+    };
+    let _ = write!(out, "{}({bodies}) = {}", e.measure, expr(&e.value));
     if let Some(t) = &e.within {
         let _ = write!(
             out,

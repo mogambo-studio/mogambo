@@ -48,7 +48,7 @@ fillet corners, shells of changed bodies, direct editing.
 | Weldments and structural members | 5 | planned |
 | Mould tools: parting lines, cores and cavities | 5 | planned |
 | Mass properties | 1 | done |
-| Measure, section views, interference checks | 2 | partial: distance, mass |
+| Measure, section views, interference checks | 2 | partial: distance, mass, driven dimensions, and the interference of two bodies as a command and as an expectation; section views and measuring in the viewport next |
 
 ## Assemblies
 

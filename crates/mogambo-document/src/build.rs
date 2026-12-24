@@ -1490,13 +1490,28 @@ impl Builder {
                 1e-9,
             ),
             "faces" => (NONE, 0.0),
+            // Clear means zero, which a relative allowance cannot give
+            // room: a cubic resolution is allowed instead, below.
+            "interference" => (
+                Dim::Known {
+                    length: 3,
+                    angle: 0,
+                },
+                0.0,
+            ),
             other => {
                 return Err(invalid(
                     pos,
-                    format!("cannot expect `{other}`; use volume, area or faces"),
+                    format!("cannot expect `{other}`; use volume, area, faces or interference"),
                 ));
             }
         };
+        if (e.measure == "interference") != e.other.is_some() {
+            return Err(invalid(
+                pos,
+                "interference takes two bodies, interference(a, b); the other measures take one",
+            ));
+        }
         let expected = self.as_dim(&e.value, pos, want_dim)?;
         let allowed = match &e.within {
             None => relative_default * expected.abs(),
@@ -1505,7 +1520,19 @@ impl Builder {
             }
             Some(t) => self.as_dim(&t.amount, pos, want_dim)?.abs(),
         };
+        let allowed = if e.measure == "interference" && e.within.is_none() {
+            1e-6
+        } else {
+            allowed
+        };
         let actual = match e.measure.as_str() {
+            "interference" => match self.engine.execute(&Command::MeasureInterference {
+                a: e.body.clone(),
+                b: e.other.clone().unwrap_or_default(),
+            }) {
+                Ok(Outcome::Interference { volume }) => Some(volume),
+                _ => None,
+            },
             "faces" => self
                 .engine
                 .snapshot()

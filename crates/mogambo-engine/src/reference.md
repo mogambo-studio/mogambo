@@ -127,6 +127,9 @@ ISO 273 medium) or `"tapped"` (the tap drill). `"depth"` makes it blind;
 without it the hole goes through every body. `"counterbore": [diameter,
 depth]` or `"countersink": [diameter, angle in degrees]` shape its mouth.
 
+`{"op": "measure.interference", "a": "lid", "b": "box"}` answers with the
+`volume` the two bodies share: zero if they are apart or only touch.
+
 `{"op": "export.picture", "bodies": ["b"], "file": "b.png"}` draws the
 bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless

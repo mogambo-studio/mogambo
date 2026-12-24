@@ -316,7 +316,11 @@ at it. Copy `k` is named as a feature `<name>.<k>` would be.
 expect [<name>:] volume(<body>) = <volume> [within <tolerance>]
 expect [<name>:] area(<body>) = <area> [within <tolerance>]
 expect [<name>:] faces(<body>) = <count>
+expect [<name>:] interference(<body>, <body>) = <volume> [within <tolerance>]
 ```
+
+`interference` is the volume two bodies share: `= 0` says they are clear of
+each other, and bodies that only touch share none.
 
 A tolerance is an amount of the same kind (`within 0.5 mm3`) or a
 percentage of the expected value (`within 0.1 %`). Without one, volume and

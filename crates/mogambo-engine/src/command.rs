@@ -241,6 +241,15 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Measures how much two solid bodies overlap: the volume they share,
+    /// zero if they are apart or only touch. Does not change the document.
+    MeasureInterference {
+        /// One body.
+        a: String,
+        /// The other.
+        b: String,
+    },
+
     /// Measures the volume, area, centroid and inertia of a solid body,
     /// taking its density as one. Does not change the document.
     MeasureMass {
@@ -777,6 +786,11 @@ pub enum Outcome {
         /// Inertia tensor about the centroid along the world axes, for unit
         /// density, as three rows.
         inertia: [[f64; 3]; 3],
+    },
+    /// The overlap of two bodies was measured.
+    Interference {
+        /// The volume both bodies occupy, in cubic document units.
+        volume: f64,
     },
     /// A file was written.
     Exported {

@@ -354,6 +354,35 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::MeasureInterference { a, b } => {
+                let get = |id: &String| {
+                    self.state.bodies.get(id).ok_or_else(|| {
+                        unknown(id, "body", self.state.bodies.keys().map(String::as_str))
+                    })
+                };
+                let (first, second) = (get(a)?, get(b)?);
+                let failed = |why: String| {
+                    CommandError::new(
+                        ErrorCode::NotMeasurable,
+                        format!("the overlap of \"{a}\" and \"{b}\" could not be found: {why}"),
+                    )
+                };
+                let common = mogambo_modeling::boolean(
+                    first,
+                    second,
+                    mogambo_modeling::BooleanOp::Intersect,
+                )
+                .map_err(|e| failed(e.to_string()))?;
+                let volume = match common {
+                    None => 0.0,
+                    Some(c) => {
+                        mass_properties(&c)
+                            .map_err(|e| failed(e.to_string()))?
+                            .volume
+                    }
+                };
+                Ok(Outcome::Interference { volume })
+            }
             Command::MeasureMass { body } => {
                 let b = self.state.bodies.get(body).ok_or_else(|| {
                     unknown(body, "body", self.state.bodies.keys().map(String::as_str))

@@ -108,7 +108,8 @@ fillet corners, shells of changed bodies, direct editing.
 | Command API with structured errors | 0 | done |
 | Scripts | 0 | done |
 | Python | 1 | done |
-| Agent interface (MCP) | 1 | done |
+| Agent interface (MCP) | 1 | done; every build answers with a picture of the model |
+| Assistant in the application, with the person's own key | 2 | partial: macOS; the key in the keychain, requests made by the shell, changes as undoable edits; not yet tried against the live service; Windows and Linux next |
 | Batch variation of designs | 4 | planned |
 
 ## Manufacturing and analysis

@@ -61,6 +61,23 @@
       <button data-feature="shell" title="Hollow the body, open at its end">Shell</button>
       <button data-feature="fillet" title="Round the edges of a face: click the face first">Fillet</button>
     </nav>
+    <aside id="assistant" aria-label="Assistant">
+      <header>
+        <button id="assistant-toggle" aria-expanded="false" title="Describe a part and have it built in the document">Assistant</button>
+        <span class="spacer"></span>
+        <button id="assistant-new" title="Start a new conversation" hidden>New</button>
+        <button id="assistant-key" title="Set or remove the key of your account with the assistant's service" hidden>Key…</button>
+      </header>
+      <div id="assistant-body" hidden>
+        <ol id="assistant-log" aria-live="polite"></ol>
+        <textarea id="assistant-input" rows="3" aria-label="What to build or change"
+                  placeholder="Describe what to build or change…"></textarea>
+        <footer>
+          <small>Sends what you write, this conversation and the document to the assistant's service, with your key.</small>
+          <button id="assistant-send" title="Send (⌘↩)">Send</button>
+        </footer>
+      </div>
+    </aside>
     <nav id="view-buttons" aria-label="Views">
       <button data-view="fit" title="Fit all (⌘0)">Fit</button>
       <button data-view="front" title="Front (⌘1)">Front</button>

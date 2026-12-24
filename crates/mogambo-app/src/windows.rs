@@ -722,7 +722,8 @@ fn message_received(_: P, args: P) -> HResult {
                 unsafe { crate::windows::post_quit(window) };
             }
             Action::Menu(item) => command(&item),
-            Action::Retitle => {}
+            // No assistant on this system yet: the application never asks.
+            Action::Retitle | Action::AssistantRequest(_) | Action::AssistantKey => {}
         }
     }
     S_OK

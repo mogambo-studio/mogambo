@@ -114,6 +114,17 @@ from it; **Shell** hollows the body, and **Fillet** rounds the edges of a
 face you click. Every tool writes statements into the document, so the
 text stays the model and Undo takes any edit back.
 
+### Building with an assistant
+
+The **Assistant** panel, at the bottom right of the view, builds what you
+describe: it sends what you write, the conversation and the document to an
+assistant's service, which answers by rewriting the document, and each of
+its changes is an edit you can undo. It uses your own account with that
+service: **Key…** asks for your API key in a secure field and keeps it in
+your keychain, and the key is used only by the application itself to make
+those requests. Nothing is sent until you send a message. The panel is on
+macOS so far.
+
 ## From Python
 
 The `python` directory holds the `mogambo` package: `mogambo.Document`

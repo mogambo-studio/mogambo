@@ -49,7 +49,15 @@ pub enum Action {
     /// Run a menu command, for shells whose web view takes the keyboard
     /// shortcuts before the menus see them.
     Menu(String),
+    /// Send this body to the assistant's service with the person's key,
+    /// and bring the reply to [`App::assistant_reply`] (record 0018).
+    AssistantRequest(String),
+    /// Ask the person for the assistant's key, and keep it.
+    AssistantKey,
 }
+
+/// True where the shell can keep a key and call the assistant's service.
+const ASSISTANT: bool = cfg!(target_os = "macos");
 
 /// The application's state.
 pub struct App {
@@ -62,6 +70,10 @@ pub struct App {
     snapshot: Option<PathBuf>,
     /// A sketch or feature to choose once the model is built.
     select: Option<String>,
+    /// The conversation with the assistant, and whether a turn is under
+    /// way.
+    chat: crate::assistant::Chat,
+    chatting: bool,
 }
 
 impl App {
@@ -82,6 +94,8 @@ impl App {
             generation: 0,
             snapshot,
             select: None,
+            chat: crate::assistant::Chat::new(crate::assistant::DEFAULT_MODEL),
+            chatting: false,
         })
     }
 
@@ -214,6 +228,40 @@ impl App {
                         }
                         Err(e) => Value::object([("error", Value::from(e))]),
                     },
+                    "assistantSay" => {
+                        let text = req.get("text").and_then(Value::as_str).unwrap_or("").trim();
+                        if !ASSISTANT {
+                            Value::object([(
+                                "error",
+                                Value::from("The assistant is not available on this system yet."),
+                            )])
+                        } else if self.chatting {
+                            Value::object([(
+                                "error",
+                                Value::from("The assistant is still working."),
+                            )])
+                        } else if text.is_empty() {
+                            Value::object([("error", Value::from("Write what you want first."))])
+                        } else {
+                            self.chatting = true;
+                            let body = self.chat.say(text, &self.source);
+                            actions.push(Action::AssistantRequest(body));
+                            Value::object([("working", Value::from(true))])
+                        }
+                    }
+                    "assistantKey" => {
+                        if ASSISTANT {
+                            actions.push(Action::AssistantKey);
+                        }
+                        Value::object(Vec::<(&str, Value)>::new())
+                    }
+                    "assistantNew" => {
+                        if !self.chatting {
+                            self.chat =
+                                crate::assistant::Chat::new(crate::assistant::DEFAULT_MODEL);
+                        }
+                        Value::object(Vec::<(&str, Value)>::new())
+                    }
                     "featureAdd" => {
                         let text = |k: &str| req.get(k).and_then(Value::as_str);
                         let request = crate::features::Request {
@@ -272,6 +320,61 @@ impl App {
             Err(e) => Value::object([("error", Value::from(e.to_string()))]),
         };
         (reply.to_compact(), actions)
+    }
+
+    /// Takes the service's reply to an assistant request: its status and
+    /// body, or why none came. Builds what the assistant asks for, in the
+    /// document. Returns the event to show the page, and a request to send
+    /// if the turn goes on.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn assistant_reply(&mut self, reply: Result<(u16, &str), &str>) -> (Value, Vec<Action>) {
+        use crate::assistant::{Built, Next};
+        let Self { chat, source, .. } = self;
+        let mut changed = false;
+        let next = chat.hear(reply, &mut |text| {
+            *source = text.to_owned();
+            changed = true;
+            // Built with a picture of every body, for the assistant to see.
+            let mut report = mogambo_document::build_then(text, &|bodies| {
+                if bodies.is_empty() {
+                    return Vec::new();
+                }
+                vec![mogambo_engine::Command::ExportPicture {
+                    bodies: bodies.to_vec(),
+                    file: String::from("preview.png"),
+                    size: None,
+                }]
+            });
+            let picture = report.files.remove("preview.png");
+            Built {
+                failed: !report.is_ok(),
+                report: report.to_json().to_compact(),
+                picture,
+            }
+        });
+        let mut event = Value::object([("event", Value::from("assistant"))]);
+        if changed {
+            event.set("source", Value::from(self.source.as_str()));
+        }
+        let mut actions = Vec::new();
+        if changed {
+            actions.push(Action::Retitle);
+        }
+        match next {
+            Next::Request(body) => {
+                event.set("working", Value::from(true));
+                actions.push(Action::AssistantRequest(body));
+            }
+            Next::Say(text) => {
+                self.chatting = false;
+                event.set("say", Value::from(text));
+            }
+            Next::Failed(why) => {
+                self.chatting = false;
+                event.set("error", Value::from(why));
+            }
+        }
+        (event, actions)
     }
 
     /// What the interface needs on start or after a file is opened.

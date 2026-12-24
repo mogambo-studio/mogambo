@@ -15,6 +15,9 @@
 )]
 
 mod app;
+// Used where a shell can keep a key and call the service: macOS so far.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod assistant;
 mod features;
 #[cfg(target_os = "linux")]
 mod linux;

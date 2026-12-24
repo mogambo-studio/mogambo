@@ -9,6 +9,7 @@
 //! state lives in a thread-local cell that is never borrowed across a
 //! call that can run the event loop, such as a modal panel.
 
+mod assistant;
 mod objc;
 
 use core::ffi::c_void;
@@ -630,5 +631,41 @@ extern "C" fn did_receive(_: Id, _: Sel, _: Id, message: Id) {
     });
     if actions.contains(&Action::Quit) {
         quit();
+    }
+    assist(actions);
+}
+
+/// Carries out what a request or a reply asked of the assistant: asks for
+/// the key, or sends a request and brings its reply back to the
+/// application, which may ask for another.
+fn assist(actions: Vec<Action>) {
+    for action in actions {
+        match action {
+            Action::AssistantKey => {
+                // A modal panel: the shell's state is not borrowed here.
+                let told = assistant::ask_for_key();
+                let event = Value::object([
+                    ("event", Value::from("assistant")),
+                    ("note", Value::from(told)),
+                ]);
+                with(|s| post(s.webview, &event.to_compact()));
+            }
+            Action::AssistantRequest(body) => assistant::send(&body, |reply| {
+                let reply = match &reply {
+                    Ok((status, body)) => Ok((*status, body.as_str())),
+                    Err(why) => Err(why.as_str()),
+                };
+                let actions = with(|s| {
+                    let (event, actions) = s.app.assistant_reply(reply);
+                    post(s.webview, &event.to_compact());
+                    if actions.contains(&Action::Retitle) {
+                        retitle(s);
+                    }
+                    actions
+                });
+                assist(actions);
+            }),
+            _ => {}
+        }
     }
 }

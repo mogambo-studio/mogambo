@@ -793,6 +793,94 @@ viewport.onFaceClick = (/** @type {{ face: string | null, body: string | null }}
   hover.textContent = face ? `Chosen: ${face} · Fillet rounds its edges` : "";
 };
 
+/**
+ * The assistant's panel: what the person writes goes to the shell, which
+ * sends it with their key; the shell answers with what was said and, when
+ * the assistant built something, the document's new text.
+ */
+const assistant = {
+  body: $("assistant-body"),
+  log: $("assistant-log"),
+  input: /** @type {HTMLTextAreaElement} */ ($("assistant-input")),
+  sendButton: /** @type {HTMLButtonElement} */ ($("assistant-send")),
+  toggle: $("assistant-toggle"),
+  working: false,
+
+  /** @param {string} kind @param {string} text */
+  add(kind, text) {
+    const li = document.createElement("li");
+    li.className = kind;
+    li.textContent = text;
+    this.log.append(li);
+    this.log.scrollTop = this.log.scrollHeight;
+    return li;
+  },
+
+  /** @param {boolean} on */
+  busy(on) {
+    this.working = on;
+    this.sendButton.disabled = on;
+    this.log.querySelector("li.note.working")?.remove();
+    if (on) {
+      this.add("note working", "Working…");
+    }
+  },
+
+  /** @param {boolean} open */
+  show(open) {
+    this.body.hidden = !open;
+    this.toggle.setAttribute("aria-expanded", String(open));
+    $("assistant-new").hidden = !open;
+    $("assistant-key").hidden = !open;
+    if (open) this.input.focus();
+  },
+
+  async send() {
+    const text = this.input.value.trim();
+    if (!text || this.working) return;
+    const reply = await request("assistantSay", { text });
+    if (reply.error) {
+      this.add("failed", reply.error);
+      return;
+    }
+    this.add("you", text);
+    this.input.value = "";
+    this.busy(true);
+  },
+
+  /** @param {{ source?: string, say?: string, error?: string, note?: string, working?: boolean }} message */
+  receive(message) {
+    if (typeof message.source === "string") {
+      // What the assistant built, as an edit Undo takes back.
+      replaceSource(message.source);
+      build();
+    }
+    if (message.note) this.add("note", message.note);
+    if (message.working) {
+      this.busy(true);
+      this.add("note", "Built; checking the result…");
+      return;
+    }
+    if (message.say || message.error) this.busy(false);
+    if (message.say) this.add("it", message.say);
+    if (message.error) this.add("failed", message.error);
+  },
+};
+assistant.toggle.addEventListener("click", () => assistant.show(assistant.body.hidden));
+assistant.sendButton.addEventListener("click", () => assistant.send());
+assistant.input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    assistant.send();
+  }
+});
+$("assistant-key").addEventListener("click", () => request("assistantKey"));
+$("assistant-new").addEventListener("click", async () => {
+  if (assistant.working) return;
+  await request("assistantNew");
+  assistant.log.replaceChildren();
+});
+
 // The value field makes its own edits, so its typing stays out of the undo
 // history: Undo after a dimension then takes back the dimension, not the
 // keys typed into a field that has gone.
@@ -937,6 +1025,9 @@ function receive(message) {
     return;
   }
   switch (message.event) {
+    case "assistant":
+      assistant.receive(message);
+      break;
     case "document":
       source.value = message.source;
       snapshotWanted = Boolean(message.snapshot);

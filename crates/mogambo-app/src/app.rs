@@ -646,6 +646,19 @@ impl App {
                             .and_then(Value::as_f64)
                             .ok_or("a slot needs a width")?,
                     ),
+                    "spline" => {
+                        let places = req
+                            .get("at")
+                            .and_then(Value::as_array)
+                            .ok_or("a spline needs its places")?;
+                        Shape::Spline(
+                            places
+                                .iter()
+                                .map(|v| place(Some(v)))
+                                .collect::<Result<_, _>>()?,
+                            req.get("closed").and_then(Value::as_bool).unwrap_or(false),
+                        )
+                    }
                     other => return Err(format!("no drawing tool is called \"{other}\"")),
                 };
                 let (source, points) = crate::sketching::draw(&self.source, &sketch, &shape)?;

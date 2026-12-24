@@ -31,6 +31,8 @@ pub enum Shape {
     Arc(At, At, At),
     /// A straight slot: two centres and the radius of its round ends.
     Slot(At, At, f64),
+    /// A spline through places in order, closed if true.
+    Spline(Vec<At>, bool),
 }
 
 /// The kinds of constraint the interface may add.
@@ -310,6 +312,38 @@ pub fn draw(source: &str, sketch: &str, shape: &Shape) -> Result<(String, Vec<St
             }
             added.push(format!("equal_radius {near} {far}"));
             vec![pa, pb]
+        }
+        Shape::Spline(places, closed) => {
+            let least = if *closed { 3 } else { 2 };
+            if places.len() < least {
+                return Err(format!(
+                    "{} spline needs {least} places or more",
+                    if *closed { "a closed" } else { "a" }
+                ));
+            }
+            let mut ps: Vec<String> = Vec::new();
+            for at in places {
+                let p = place(at, &mut added, &mut namer)?;
+                if ps.contains(&p) {
+                    return Err(format!(
+                        "a spline passes through each point once, and {p} twice"
+                    ));
+                }
+                // The words that end a spline's list of points.
+                if matches!(p.as_str(), "closed" | "start" | "end") {
+                    return Err(format!(
+                        "a point named {p} cannot be on a spline; give it another name"
+                    ));
+                }
+                ps.push(p);
+            }
+            let n = namer.next("s");
+            added.push(format!(
+                "spline {n} through {}{}",
+                ps.join(" "),
+                if *closed { " closed" } else { "" }
+            ));
+            ps
         }
         Shape::Arc(c, a, b) => {
             // A new end point goes on the circle the start sets.
@@ -597,6 +631,59 @@ mod tests {
         let out = delete(&src, "s", &["a".into()]).unwrap();
         assert!(out.contains("point b") && !out.contains("line"), "{out}");
         builds(&out);
+    }
+
+    #[test]
+    fn a_spline_goes_through_the_places_clicked() {
+        let doc = "mogambo 0\nunits mm\nkernel 1\n\nsketch s on xy {\n}\n";
+        // Closed, through the corners of a square 10 out: by hand it
+        // encloses 61 r^2 / 20 = 305, so 1525 extruded by 5.
+        let corners = vec![
+            At::New(10.0, 0.0),
+            At::New(0.0, 10.0),
+            At::New(-10.0, 0.0),
+            At::New(0.0, -10.0),
+        ];
+        let (source, points) = draw(doc, "s", &Shape::Spline(corners, true)).unwrap();
+        assert_eq!(points, ["p1", "p2", "p3", "p4"]);
+        assert!(
+            source.contains("spline s1 through p1 p2 p3 p4 closed"),
+            "{source}"
+        );
+        let text = format!(
+            "{source}\nextrude e {{\n  sketch = s\n  distance = 5\n}}\n\nexpect volume(e) = 1525 within 0.0000001 %\n"
+        );
+        let report = mogambo_document::build(&text);
+        assert!(report.error.is_none(), "{:?}", report.error);
+        assert!(report.is_ok(), "{:?}", report.expectations);
+        // Open, from a point already there to new places.
+        let doc = "mogambo 0\nunits mm\nkernel 1\n\nsketch s on xy {\n  point a at (0, 0)\n}\n";
+        let places = vec![At::Point("a".into()), At::New(5.0, 5.0), At::New(10.0, 0.0)];
+        let (source, points) = draw(doc, "s", &Shape::Spline(places, false)).unwrap();
+        assert_eq!(points, ["a", "p1", "p2"]);
+        assert!(source.contains("spline s1 through a p1 p2\n"), "{source}");
+        // Too few places, or one twice.
+        let one = Shape::Spline(vec![At::New(0.0, 0.0)], false);
+        assert!(
+            draw(doc, "s", &one)
+                .unwrap_err()
+                .contains("2 places or more")
+        );
+        let two = Shape::Spline(vec![At::New(0.0, 0.0), At::New(1.0, 0.0)], true);
+        assert!(
+            draw(doc, "s", &two)
+                .unwrap_err()
+                .contains("3 places or more")
+        );
+        let twice = Shape::Spline(
+            vec![
+                At::Point("a".into()),
+                At::New(1.0, 0.0),
+                At::Point("a".into()),
+            ],
+            false,
+        );
+        assert!(draw(doc, "s", &twice).unwrap_err().contains("a twice"));
     }
 
     #[test]

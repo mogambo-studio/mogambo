@@ -195,6 +195,10 @@ async function build() {
               const [px, py] = viewport.sketchToCanvas(p);
               sketcher.click(p, viewport.sketchHit(px, py), false);
             }
+            // A spline left open is ended as Enter would end it.
+            if (sketcher.tool === "spline") {
+              await sketcher.finishSpline(false);
+            }
             edited = true;
             // If the edit is refused nothing builds again: the snapshot is
             // then taken as things stand, with the refusal in the status.
@@ -353,6 +357,63 @@ const offsetButton = /** @type {HTMLButtonElement} */ ($("sketch-offset"));
 const CLICKS = /** @type {Record<string, number>} */ ({ line: 2, rectangle: 2, circle: 2, arc: 3, slot: 3 });
 
 /**
+ * The smooth curve through `pts` as it will be drawn: the cubic spline
+ * that does not bend at its ends, walked by the distances between the
+ * points, sixteen steps to each. The engine makes the real one; this is
+ * the tool's preview.
+ * @param {[number, number][]} pts @returns {[number, number][]}
+ */
+function splineWalk(pts) {
+  const p = pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-9);
+  const n = p.length;
+  if (n < 3) {
+    return p;
+  }
+  /** @type {number[]} */
+  const h = [];
+  for (let i = 0; i + 1 < n; i++) {
+    h.push(Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]));
+  }
+  // The second derivative at each point, nothing at the two ends.
+  const bend = [0, 1].map((axis) => {
+    const x = new Array(n).fill(0);
+    const cp = new Array(n).fill(0);
+    let pivot = 1;
+    for (let i = 1; i < n - 1; i++) {
+      const b = 2 * (h[i - 1] + h[i]);
+      const r = 6 * ((p[i + 1][axis] - p[i][axis]) / h[i] - (p[i][axis] - p[i - 1][axis]) / h[i - 1]);
+      if (i === 1) {
+        pivot = b;
+        x[i] = r / pivot;
+      } else {
+        cp[i] = h[i - 1] / pivot;
+        pivot = b - h[i - 1] * cp[i];
+        x[i] = (r - h[i - 1] * x[i - 1]) / pivot;
+      }
+    }
+    for (let i = n - 3; i >= 1; i--) {
+      x[i] -= cp[i + 1] * x[i + 1];
+    }
+    return x;
+  });
+  /** @type {[number, number][]} */
+  const out = [];
+  for (let i = 0; i + 1 < n; i++) {
+    for (let k = 0; k < 16; k++) {
+      const b = k / 16;
+      const a = 1 - b;
+      const at = (/** @type {number} */ axis) =>
+        a * p[i][axis] +
+        b * p[i + 1][axis] +
+        (((a * a * a - a) * bend[axis][i] + (b * b * b - b) * bend[axis][i + 1]) * h[i] * h[i]) / 6;
+      out.push([at(0), at(1)]);
+    }
+  }
+  out.push(p[n - 1]);
+  return out;
+}
+
+/**
  * Half a slot's width: how far `q` is from the line through its centres.
  * @param {[number, number]} a @param {[number, number]} b @param {[number, number]} q
  */
@@ -433,6 +494,8 @@ const sketcher = {
             ? "Extend: click a line near the end to carry on to the next curve · Esc to stop"
             : tool === "slot"
               ? "Slot: click its two centres, then its width · Esc to stop"
+              : tool === "spline"
+                ? "Spline: click its points · click the first again to close it · Enter or a second click on the last to end it · Esc to stop"
               : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
     this.update();
   },
@@ -488,6 +551,29 @@ const sketcher = {
       }
       return;
     }
+    if (this.tool === "spline") {
+      // As many places as wanted: a click on the first again closes the
+      // curve, and a second click on the last ends it there.
+      const place = hit.point ?? p;
+      const here = this.where(place);
+      const near = (/** @type {Place} */ other) => {
+        const there = this.where(other);
+        if (!here || !there) return false;
+        const [ax, ay] = viewport.sketchToCanvas(here);
+        const [bx, by] = viewport.sketchToCanvas(there);
+        return Math.hypot(ax - bx, ay - by) < 6;
+      };
+      const n = this.clicks.length;
+      if (n > 0 && near(this.clicks[n - 1])) {
+        this.finishSpline(false);
+      } else if (n >= 3 && near(this.clicks[0])) {
+        this.finishSpline(true);
+      } else {
+        this.clicks.push(place);
+        this.update();
+      }
+      return;
+    }
     this.clicks.push(hit.point ?? p);
     if (this.clicks.length >= CLICKS[this.tool]) {
       const at = this.clicks;
@@ -503,6 +589,17 @@ const sketcher = {
     if (this.tool !== "select" && this.clicks.length > 0) {
       this.update();
     }
+  },
+
+  /** Ends the spline being drawn through the places clicked so far.
+   * @param {boolean} closed */
+  async finishSpline(closed) {
+    const at = this.clicks;
+    this.clicks = [];
+    if (this.tool === "spline" && at.length >= (closed ? 3 : 2)) {
+      await this.edit("sketchDraw", { sketch: this.sketch, kind: "spline", at, closed });
+    }
+    this.update();
   },
 
   /** Makes the current tool's shape from its places.
@@ -754,6 +851,8 @@ const sketcher = {
       return out;
     };
     switch (this.tool) {
+      case "spline":
+        return [splineWalk([.../** @type {[number, number][]} */ (pts), q])];
       case "line":
         return [[a, q]];
       case "rectangle":
@@ -1055,7 +1154,7 @@ newSketch.addEventListener("change", async () => {
 });
 
 /** @type {Record<string, string>} */
-const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", s: "slot", t: "trim", e: "extend" };
+const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", s: "slot", p: "spline", t: "trim", e: "extend" };
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && measure.on) {
     measure.toggle();
@@ -1068,6 +1167,8 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     sketcher.escape();
+  } else if (e.key === "Enter" && sketcher.tool === "spline") {
+    sketcher.finishSpline(false);
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
     sketcher.remove();

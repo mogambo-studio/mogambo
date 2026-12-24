@@ -27,6 +27,7 @@ each point in time stays readable.
 | [0015](0015-no-avoidable-dependencies.md) | No avoidable dependencies | Accepted |
 | [0016](0016-the-application-shell-and-viewport.md) | The application shell and viewport | Accepted |
 | [0017](0017-freeform-surfaces.md) | Freeform surfaces, offsets, sweeps and lofts | Accepted |
+| [0018](0018-building-with-an-assistant.md) | Building with an assistant: the connector's picture, a chat with the person's own key | Accepted |
 
 ## Open questions
 

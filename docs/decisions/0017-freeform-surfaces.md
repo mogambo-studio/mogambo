@@ -218,6 +218,11 @@ angle, and by the wall's thickness past a square step, so that walls meet
 in mitres as offset faces would. This asks nothing new of the kernel for
 flat faces. A whole round hole or boss gets a tube for its slab, outside a
 hole's wall and inside a boss's, and a flat face's slab has circles where
-the face does. Part cylinders such as fillets, cones and balls need slabs
-of their own kinds, and are next; an offset of freeform faces is a later,
-larger piece.
+the face does. A round along an edge gets the part of such a tube that
+lies behind it, and a ball's corner the part of a ball's shell between the
+planes of its edges, made as the corner tool is, from a loft and a ball.
+Where faces run on smoothly a slab goes a little way under its neighbour,
+so that no slab ends along an edge of the body, and the slabs are taken in
+an order that keeps each one's ends where others have already cut. Cones,
+and flat faces whose outlines mix straight edges and arcs, are next; an
+offset of freeform faces is a later, larger piece.

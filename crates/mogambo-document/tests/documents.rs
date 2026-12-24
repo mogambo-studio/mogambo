@@ -1642,3 +1642,53 @@ fn shells_of_bodies_with_round_holes_and_bosses() {
     assert!(r.error.is_none(), "rod: {:?}", r.error);
     assert!(r.is_ok(), "rod: {:?}", r.expectations);
 }
+
+#[test]
+fn shells_of_bodies_with_rounds_and_ball_corners() {
+    // A 40 by 30 by 20 box with rounds of radius 5, hollowed to walls of
+    // 2. By hand: the hollow is the box moved in by the wall, its rounds
+    // smaller by it.
+    let pi = std::f64::consts::PI;
+    let boxed = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude box {\n  sketch = base\n  distance = 20\n}\n\n";
+    // One upright edge rounded, open above and below: a frame whose
+    // section is the outline less the outline moved in.
+    let outline = |l: f64, w: f64, r: f64| l * w - (1.0 - pi / 4.0) * r * r;
+    let text = format!(
+        "{HEAD}{boxed}fillet round {{\n  body = box\n  edges = edge(side(box, ab), side(box, bc))\n  radius = 5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n  open = all(end(box), start(box))\n}}\n\nexpect volume(box) = {} within 0.0000001 %\n",
+        (outline(40.0, 30.0, 5.0) - outline(36.0, 26.0, 3.0)) * 20.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "one round: {:?}", r.error);
+    assert!(r.is_ok(), "one round: {:?}", r.expectations);
+    // All four upright edges and the rim of the floor rounded, with a
+    // ball at each lower corner, open above: a tray. A box so rounded,
+    // l by w by h with radius r: above the round's height its outline
+    // with four rounded corners; below, the floor's rim rounded too.
+    let tray = |l: f64, w: f64, h: f64, r: f64| {
+        (h - r) * (l * w - (4.0 - pi) * r * r)
+            + (l - 2.0 * r) * (w - 2.0 * r) * r
+            + (l + w - 4.0 * r) * pi * r * r / 2.0
+            + 2.0 * pi * r * r * r / 3.0
+    };
+    let text = format!(
+        "{HEAD}{boxed}fillet rounds {{\n  body = box\n  edges = all(edges(start(box)), edge(side(box, ab), side(box, bc)), edge(side(box, bc), side(box, cd)), edge(side(box, cd), side(box, da)), edge(side(box, da), side(box, ab)))\n  radius = 5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n  open = end(box)\n}}\n\nexpect volume(box) = {} within 0.0000001 %\n",
+        tray(40.0, 30.0, 20.0, 5.0) - tray(36.0, 26.0, 18.0, 3.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "tray: {:?}", r.error);
+    assert!(r.is_ok(), "tray: {:?}", r.expectations);
+    // The reference enclosure's shape, made the other way about: rounded
+    // first, radius 3, then hollowed as it stands to walls of 2, so that
+    // the inside is rounded too; then four holes of 3.4 through the floor
+    // and one of 9 through an end wall.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (100, 0)\n  point c at (100, 60)\n  point d at (0, 60)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude box {{\n  sketch = base\n  distance = 30\n}}\n\nfillet rounds {{\n  body = box\n  edges = all(edges(start(box)), edge(side(box, ab), side(box, bc)), edge(side(box, bc), side(box, cd)), edge(side(box, cd), side(box, da)), edge(side(box, da), side(box, ab)))\n  radius = 3\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n  open = end(box)\n}}\n\nsketch mounts on xy {{\n  point m1 at (8, 8)\n  point m2 at (92, 8)\n  point m3 at (92, 52)\n  point m4 at (8, 52)\n}}\n\nhole mounting {{\n  sketch = mounts\n  body = box\n  size = M3\n  depth = 3\n}}\n\nsketch entry on side(box, bc) {{\n  point o at (30, 15)\n  circle rim centre o diameter 9\n}}\n\nextrude cable {{\n  sketch = entry\n  distance = -3\n  operation = cut\n  body = box\n}}\n\nexpect volume(box) = {} within 0.0000001 %\n",
+        tray(100.0, 60.0, 30.0, 3.0)
+            - tray(96.0, 56.0, 28.0, 1.0)
+            - 4.0 * pi * 1.7 * 1.7 * 2.0
+            - pi * 4.5 * 4.5 * 2.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "enclosure: {:?}", r.error);
+    assert!(r.is_ok(), "enclosure: {:?}", r.expectations);
+}

@@ -33,6 +33,16 @@ def crossing(a, big):
     return integral(lambda y: 2 * sqrt(max(a * a - y * y, 0.0)) * sqrt(big * big - y * y), -a, a)
 
 
+def round_ellipse(a, b):
+    """The length round an ellipse, by the Gauss-Kummer series."""
+    h = ((a - b) / (a + b)) ** 2
+    total = term = 1.0
+    for n in range(1, 80):
+        term *= ((2 * n - 3) / (2 * n)) ** 2 * h
+        total += term
+    return pi * (a + b) * total
+
+
 def frustum(r1, r2, h):
     return pi * h / 3 * (r1 * r1 + r1 * r2 + r2 * r2)
 
@@ -198,6 +208,21 @@ HAND = {
         [
             (600 * 10, 2 * 600 + 40 * 10 + 20 * 10 + 2 * 10 * sqrt(500)),
             (800 * 10, 2 * 800 + 40 * 10 + 2 * 10 * sqrt(2000)),
+        ],
+        1e-12,
+    ),
+    "elliptical": (
+        # An ellipse of radii 20 and 10, turned 30 degrees, extruded by 5:
+        # pi a b h, and its two ends with the length round it times 5.
+        # Then a slot through it that is an ellipse of radii 12 and 3 about
+        # the same centre and turned the same, so wholly inside it: less
+        # the slot, and with the slot's wall for its two ends.
+        [
+            (pi * 200 * 5, 2 * pi * 200 + 5 * round_ellipse(20, 10)),
+            (
+                pi * (200 - 36) * 5,
+                2 * pi * (200 - 36) + 5 * (round_ellipse(20, 10) + round_ellipse(12, 3)),
+            ),
         ],
         1e-12,
     ),

@@ -1,0 +1,112 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "base",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "base",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "ellipse",
+          "id": "e",
+          "center": "o",
+          "major": 20,
+          "minor": 10,
+          "angle": 30
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "egg",
+      "sketch": "base",
+      "distance": 5
+    },
+    {
+      "op": "measure.mass",
+      "body": "egg"
+    },
+    {
+      "op": "sketch.create",
+      "id": "top",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          5
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          1,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "top",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            3,
+            4
+          ]
+        },
+        {
+          "kind": "ellipse",
+          "id": "e",
+          "center": "o",
+          "major": 12,
+          "minor": 3,
+          "angle": 30
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "slot",
+      "sketch": "top",
+      "distance": -5,
+      "operation": "cut",
+      "body": "egg"
+    },
+    {
+      "op": "measure.mass",
+      "body": "egg"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "egg"
+      ],
+      "file": "elliptical.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "egg"
+      ],
+      "file": "elliptical.stl"
+    }
+  ]
+}

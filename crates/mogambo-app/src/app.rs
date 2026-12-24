@@ -70,6 +70,8 @@ pub struct App {
     snapshot: Option<PathBuf>,
     /// A sketch or feature to choose once the model is built.
     select: Option<String>,
+    /// View commands to run once the model shows, for snapshots.
+    views: Vec<String>,
     /// The conversation with the assistant, and whether a turn is under
     /// way.
     chat: crate::assistant::Chat,
@@ -94,6 +96,7 @@ impl App {
             generation: 0,
             snapshot,
             select: None,
+            views: Vec::new(),
             chat: crate::assistant::Chat::new(crate::assistant::DEFAULT_MODEL),
             chatting: false,
         })
@@ -103,6 +106,13 @@ impl App {
     /// person had: for snapshots of the sketcher.
     pub fn selecting(mut self, select: Option<String>) -> Self {
         self.select = select;
+        self
+    }
+
+    /// Runs view commands once the model shows, as if the person had
+    /// pressed the buttons: for snapshots of views and sections.
+    pub fn viewing(mut self, views: Vec<String>) -> Self {
+        self.views = views;
         self
     }
 
@@ -303,6 +313,11 @@ impl App {
                         match (&self.snapshot, png) {
                             (Some(path), Some(bytes)) => {
                                 let ok = std::fs::write(path, bytes).is_ok();
+                                // What the status line said, for a test
+                                // to read: a measurement, say.
+                                if let Some(status) = req.get("status").and_then(Value::as_str) {
+                                    println!("{status}");
+                                }
                                 actions.push(Action::Quit);
                                 Value::object([("written", Value::from(ok))])
                             }
@@ -391,6 +406,10 @@ impl App {
             ("source", Value::from(self.source.as_str())),
             ("edited", Value::from(self.is_edited())),
             ("snapshot", Value::from(self.snapshot.is_some())),
+            (
+                "views",
+                Value::Array(self.views.iter().map(|v| Value::from(v.as_str())).collect()),
+            ),
             (
                 "select",
                 self.select.as_deref().map_or(Value::Null, Value::from),

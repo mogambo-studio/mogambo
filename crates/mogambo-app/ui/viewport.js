@@ -28,9 +28,11 @@ in float face;
 uniform mat4 viewProj;
 uniform mat3 rotation;
 out vec3 vNormal;
+out vec3 vPos;
 flat out float vFace;
 void main() {
   vNormal = rotation * normal;
+  vPos = position;
   vFace = face;
   gl_Position = viewProj * vec4(position, 1.0);
 }`;
@@ -38,12 +40,20 @@ void main() {
 const FACE_FS = `#version 300 es
 precision highp float;
 in vec3 vNormal;
+in vec3 vPos;
 flat in float vFace;
 uniform float hovered;
 uniform sampler2D chosen;
+// A section: what lies beyond the plane clip.xyz · p = clip.w is not drawn.
+uniform vec4 clip;
 out vec4 color;
 void main() {
+  if (dot(clip.xyz, vPos) > clip.w) discard;
+  // Through a section the inside of the solid shows: drawn flat, as cut
+  // material, facing the eye.
+  bool inside = !gl_FrontFacing && clip.xyz != vec3(0.0);
   vec3 n = normalize(vNormal);
+  if (!gl_FrontFacing) n = -n;
   // A light at the eye, a little above, and a soft sky above the model.
   vec3 light = normalize(vec3(0.25, 0.45, 1.0));
   float diffuse = max(dot(n, light), 0.0);
@@ -53,7 +63,8 @@ void main() {
   int size = textureSize(chosen, 0).x;
   int id = int(vFace + 0.5);
   bool isChosen = texelFetch(chosen, ivec2(id % size, id / size), 0).r > 0.5;
-  vec3 base = abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26)
+  vec3 base = inside ? vec3(0.83, 0.47, 0.36)
+    : abs(vFace - hovered) < 0.5 ? vec3(0.95, 0.62, 0.26)
     : isChosen ? vec3(0.36, 0.58, 0.95) : vec3(0.70, 0.75, 0.82);
   vec3 c = base * (0.30 + 0.55 * diffuse + 0.15 * back) + vec3(0.18) * spec;
   color = vec4(pow(c, vec3(1.0 / 1.1)), 1.0);
@@ -63,8 +74,11 @@ const PICK_FS = `#version 300 es
 precision highp float;
 flat in float vFace;
 in vec3 vNormal;
+in vec3 vPos;
+uniform vec4 clip;
 out vec4 color;
 void main() {
+  if (dot(clip.xyz, vPos) > clip.w) discard;
   float id = vFace + 1.0;
   color = vec4(mod(id, 256.0), mod(floor(id / 256.0), 256.0), floor(id / 65536.0), 255.0) / 255.0;
 }`;
@@ -76,7 +90,9 @@ in vec3 b;
 uniform mat4 viewProj;
 uniform vec2 size;
 uniform float width;
+out vec3 vPos;
 void main() {
+  vPos = mix(a, b, corner.x);
   vec4 pa = viewProj * vec4(a, 1.0);
   vec4 pb = viewProj * vec4(b, 1.0);
   vec2 sa = pa.xy / pa.w * size;
@@ -98,8 +114,13 @@ void main() {
 const EDGE_FS = `#version 300 es
 precision highp float;
 uniform vec3 tint;
+uniform vec4 clip;
+in vec3 vPos;
 out vec4 color;
-void main() { color = vec4(tint, 1.0); }`;
+void main() {
+  if (dot(clip.xyz, vPos) > clip.w) discard;
+  color = vec4(tint, 1.0);
+}`;
 
 /**
  * @param {WebGL2RenderingContext} gl
@@ -180,6 +201,8 @@ export class Viewport {
     this.faceNames = [];
     this.hovered = -1;
     this.showEdges = true;
+    /** The section shown: 0 for none, 1 to 3 for a cut across x, y or z. */
+    this.section = 0;
     /** @type {V3} */
     this.eye = VIEWS.iso[0];
     /** @type {V3} */
@@ -217,6 +240,16 @@ export class Viewport {
     /** A click on the model, with no sketch shown: the face under it.
      * @type {((info: { face: string | null, body: string | null }) => void) | null} */
     this.onFaceClick = null;
+    /** While measuring, clicks on the model go here and choose no face.
+     * @type {((point: V3) => void) | null} */
+    this.onMeasure = null;
+    /** @type {{ vertices: Float32Array, indices: Uint32Array } | null} */
+    this.mesh = null;
+    this.corners = new Float32Array(0);
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.measureLine = null;
+    /** @type {{ vao: WebGLVertexArrayObject, count: number } | null} */
+    this.measureDots = null;
     /** Hears the pointer moving over the sketch's plane.
      * @type {((p: [number, number], hit: SketchHit) => void) | null} */
     this.onSketchHover = null;
@@ -281,6 +314,20 @@ export class Viewport {
     this.release();
     this.faces = this.faceBuffers(vertices, indices);
     this.edges = this.edgeBuffers(segments);
+    // Kept for measuring: the triangles a click lands on, and the ends of
+    // the edges it snaps to.
+    this.mesh = { vertices, indices };
+    const corners = [];
+    for (const b of view.bodies) {
+      for (const e of b.edges) {
+        const n = e.points.length;
+        if (n >= 6) {
+          corners.push(e.points[0], e.points[1], e.points[2], e.points[n - 3], e.points[n - 2], e.points[n - 1]);
+        }
+      }
+    }
+    this.corners = new Float32Array(corners);
+    this.showMeasure([]);
     this.triangles = indexCount / 3;
     this.hovered = -1;
     this.uploadChosen();
@@ -575,11 +622,130 @@ export class Viewport {
       this.fit();
     } else if (command === "edges") {
       this.showEdges = !this.showEdges;
+    } else if (command === "section") {
+      // Off, then across x, y and z through the middle of the model.
+      this.section = (this.section + 1) % 4;
     } else if (VIEWS[command]) {
       [this.eye, this.up] = VIEWS[command];
       this.fit();
     }
     this.draw();
+  }
+
+  /** The section's plane, as a normal and a distance, or none. */
+  clipPlane() {
+    const k = this.section - 1;
+    return k < 0 ? null : { axis: k, at: this.center[k] };
+  }
+
+  /**
+   * The point of the model under a point of the canvas: the nearest end
+   * of an edge within a few pixels, else where the line of sight first
+   * meets a face. Null off the model.
+   * @param {number} px @param {number} py @returns {V3 | null}
+   */
+  pointAt(px, py) {
+    // The canvas's size may have changed since the last frame was drawn.
+    this.resize();
+    const clip = this.clipPlane();
+    const shown = (/** @type {ArrayLike<number>} */ q, /** @type {number} */ o) => !clip || q[o + clip.axis] <= clip.at + 1e-9;
+    const vp = this.viewProj();
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    let best = 10;
+    let bestDepth = -Infinity;
+    const eye = this.basis().z;
+    /** @type {V3 | null} */
+    let snapped = null;
+    const c = this.corners;
+    for (let k = 0; k + 2 < c.length; k += 3) {
+      if (!shown(c, k)) continue;
+      const cx = vp[0] * c[k] + vp[4] * c[k + 1] + vp[8] * c[k + 2] + vp[12];
+      const cy = vp[1] * c[k] + vp[5] * c[k + 1] + vp[9] * c[k + 2] + vp[13];
+      const d = Math.hypot(((cx + 1) / 2) * w - px, ((1 - cy) / 2) * h - py);
+      // Of ends that lie behind one another, the one nearest the eye.
+      const depth = eye[0] * c[k] + eye[1] * c[k + 1] + eye[2] * c[k + 2];
+      if (d < best - 0.5 || (d < best + 0.5 && depth > bestDepth)) {
+        best = Math.min(best, d);
+        bestDepth = depth;
+        snapped = [c[k], c[k + 1], c[k + 2]];
+      }
+    }
+    if (snapped) {
+      return snapped;
+    }
+    const m = this.mesh;
+    if (!m) {
+      return null;
+    }
+    // The line of sight through the pixel: from p0, towards the eye along z.
+    const { x, y, z } = this.basis();
+    const per = (2 * this.scale) / h;
+    const ox = (px - w / 2) * per;
+    const oy = (h / 2 - py) * per;
+    const p0 = /** @type {V3} */ ([0, 1, 2].map((k) => this.target[k] + x[k] * ox + y[k] * oy));
+    const v = m.vertices;
+    let nearest = -Infinity;
+    /** @type {V3 | null} */
+    let hit = null;
+    for (let i = 0; i + 2 < m.indices.length; i += 3) {
+      const a = m.indices[i] * 7;
+      const b = m.indices[i + 1] * 7;
+      const d = m.indices[i + 2] * 7;
+      const e1 = /** @type {V3} */ ([v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]]);
+      const e2 = /** @type {V3} */ ([v[d] - v[a], v[d + 1] - v[a + 1], v[d + 2] - v[a + 2]]);
+      const pv = cross(z, e2);
+      const det = dot(e1, pv);
+      if (Math.abs(det) < 1e-12) continue;
+      const tv = /** @type {V3} */ ([p0[0] - v[a], p0[1] - v[a + 1], p0[2] - v[a + 2]]);
+      const s = dot(tv, pv) / det;
+      if (s < 0 || s > 1) continue;
+      const qv = cross(tv, e1);
+      const r = dot(z, qv) / det;
+      if (r < 0 || s + r > 1) continue;
+      const t = dot(e2, qv) / det;
+      const q = /** @type {V3} */ ([p0[0] + z[0] * t, p0[1] + z[1] * t, p0[2] + z[2] * t]);
+      if (t > nearest && shown(q, 0)) {
+        nearest = t;
+        hit = q;
+      }
+    }
+    return hit;
+  }
+
+  /**
+   * Shows the points being measured, and a line between each pair.
+   * @param {V3[]} points
+   */
+  showMeasure(points) {
+    const gl = this.gl;
+    for (const key of /** @type {const} */ (["measureLine", "measureDots"])) {
+      const b = this[key];
+      if (b) {
+        gl.deleteVertexArray(b.vao);
+        this[key] = null;
+      }
+    }
+    if (points.length > 0) {
+      const line = [];
+      for (let k = 0; k + 1 < points.length; k++) {
+        line.push(...points[k], ...points[k + 1]);
+      }
+      this.measureLine = this.edgeBuffers(new Float32Array(line));
+      // A segment of no length draws as a square dot of its width.
+      this.measureDots = this.edgeBuffers(new Float32Array(points.flatMap((q) => [...q, ...q])));
+    }
+    this.draw();
+  }
+
+  /** Sets the section's plane on a program in use: none if `off`.
+   * @param {WebGLProgram} program @param {boolean} [off] */
+  setClip(program, off = false) {
+    const k = this.section - 1;
+    const n = [0, 0, 0];
+    if (k >= 0 && !off) n[k] = 1;
+    const w = k >= 0 && !off ? this.center[k] : 0;
+    this.gl.uniform4f(this.gl.getUniformLocation(program, "clip"), n[0], n[1], n[2], w);
   }
 
   // ---- Drawing ------------------------------------------------------------
@@ -620,6 +786,7 @@ export class Viewport {
     const vp = this.viewProj();
     if (this.faces) {
       gl.useProgram(this.faceProgram);
+      this.setClip(this.faceProgram);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.faceProgram, "viewProj"), false, vp);
       gl.uniformMatrix3fv(gl.getUniformLocation(this.faceProgram, "rotation"), false, this.rotation());
       gl.uniform1f(gl.getUniformLocation(this.faceProgram, "hovered"), this.hovered);
@@ -635,6 +802,7 @@ export class Viewport {
     if (this.edges && this.showEdges && this.edges.count > 0) {
       const dpr = window.devicePixelRatio || 1;
       gl.useProgram(this.edgeProgram);
+      this.setClip(this.edgeProgram);
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
       gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
       gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 1.4 * dpr);
@@ -647,6 +815,7 @@ export class Viewport {
       const dpr = window.devicePixelRatio || 1;
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(this.edgeProgram);
+      this.setClip(this.edgeProgram, true); // a sketch is never cut
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
       gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
       gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 2.0 * dpr);
@@ -659,12 +828,30 @@ export class Viewport {
       const dpr = window.devicePixelRatio || 1;
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(this.edgeProgram);
+      this.setClip(this.edgeProgram, true); // a sketch is never cut
       gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
       gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
       gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), 2.6 * dpr);
       gl.uniform3f(gl.getUniformLocation(this.edgeProgram, "tint"), 0.95, 0.55, 0.15);
       gl.bindVertexArray(this.sketchMarks.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.sketchMarks.count);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    if (this.measureDots && this.measureLine) {
+      const dpr = window.devicePixelRatio || 1;
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.edgeProgram);
+      this.setClip(this.edgeProgram, true);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.edgeProgram, "viewProj"), false, vp);
+      gl.uniform2f(gl.getUniformLocation(this.edgeProgram, "size"), this.canvas.width / 2, this.canvas.height / 2);
+      gl.uniform3f(gl.getUniformLocation(this.edgeProgram, "tint"), 0.2, 0.78, 0.45);
+      for (const [part, width] of /** @type {[{ vao: WebGLVertexArrayObject, count: number }, number][]} */ ([[this.measureLine, 2], [this.measureDots, 8]])) {
+        if (part.count > 0) {
+          gl.uniform1f(gl.getUniformLocation(this.edgeProgram, "width"), width * dpr);
+          gl.bindVertexArray(part.vao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, part.count);
+        }
+      }
       gl.enable(gl.DEPTH_TEST);
     }
     gl.bindVertexArray(null);
@@ -815,6 +1002,7 @@ export class Viewport {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.pickProgram);
+    this.setClip(this.pickProgram);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.pickProgram, "viewProj"), false, this.viewProj());
     gl.uniformMatrix3fv(gl.getUniformLocation(this.pickProgram, "rotation"), false, this.rotation());
     gl.bindVertexArray(this.faces.vao);
@@ -865,6 +1053,12 @@ export class Viewport {
         const p = this.onSketch(px, py);
         if (p) {
           this.onSketchClick(p, this.sketchHit(px, py), e.shiftKey);
+        }
+      } else if (press && !press.moved && !this.sketch && this.onMeasure) {
+        const rect = c.getBoundingClientRect();
+        const q = this.pointAt(e.clientX - rect.left, e.clientY - rect.top);
+        if (q) {
+          this.onMeasure(q);
         }
       } else if (press && !press.moved && !this.sketch && this.onFaceClick) {
         const rect = c.getBoundingClientRect();

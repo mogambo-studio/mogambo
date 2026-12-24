@@ -4,6 +4,10 @@
 //! is given. `--snapshot FILE.png` renders the first frame to a file and
 //! quits: a check that window, web view, engine and viewport work
 //! together.
+//! Before it does, `--select NAME` chooses a sketch or feature and each
+//! `--view COMMAND` presses a view button (`top`, `section`) or, as
+//! `measure:X,Y:X,Y`, measures between points of the canvas; the status
+//! line is printed.
 
 // A window, not a console, on Windows; debug builds keep the console for
 // messages.
@@ -35,10 +39,14 @@ fn main() -> ExitCode {
     let mut file = None;
     let mut snapshot = None;
     let mut select = None;
+    let mut views = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--select" => select = args.next(),
+            // A view command to run once the model shows, such as `top` or
+            // `section`; may be given several times.
+            "--view" => views.extend(args.next()),
             "--snapshot" => match args.next() {
                 Some(p) => snapshot = Some(PathBuf::from(p)),
                 None => {
@@ -56,7 +64,7 @@ fn main() -> ExitCode {
         }
     }
     let app = match app::App::new(file, snapshot.clone()) {
-        Ok(a) => a.selecting(select),
+        Ok(a) => a.selecting(select).viewing(views),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::FAILURE;

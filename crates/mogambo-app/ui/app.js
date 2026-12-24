@@ -120,6 +120,8 @@ function request(op, fields = {}) {
 }
 
 let snapshotWanted = false;
+/** View commands to run once the model shows. @type {string[]} */
+let viewsWanted = [];
 /** @type {string | null} */
 let selectWanted = null;
 
@@ -161,7 +163,7 @@ async function build() {
     if (!reply.view && snapshotWanted) {
       // Nothing to show: take the picture anyway, so a test run ends.
       snapshotWanted = false;
-      request("snapshot", { png: viewport.snapshot() });
+      request("snapshot", { png: viewport.snapshot(), status: hover.textContent ?? "" });
     }
     if (reply.view) {
       const response = await fetch(reply.view);
@@ -169,13 +171,26 @@ async function build() {
         const view = parseView(await response.arrayBuffer());
         viewport.show(view, firstModel);
         firstModel = false;
+        for (const command of viewsWanted.splice(0)) {
+          // `measure:x,y:x,y` clicks those points of the canvas, for snapshots.
+          if (command.startsWith("measure:")) {
+            if (!measure.on) measure.toggle();
+            for (const at of command.split(":").slice(1)) {
+              const [px, py] = at.split(",").map(Number);
+              const q = viewport.pointAt(px, py);
+              if (q) measure.add(q);
+            }
+          } else {
+            viewport.command(command);
+          }
+        }
         stats.textContent = `${view.bodies.length} ${view.bodies.length === 1 ? "body" : "bodies"} · ${viewport.triangles.toLocaleString()} triangles · built in ${reply.ms.toFixed(0)} ms`;
         if (snapshotWanted) {
           snapshotWanted = false;
           // A timer, not an animation frame: a window the system thinks
           // unseen, as on a locked screen, gets no frames, and the
           // snapshot renders on its own.
-          setTimeout(() => request("snapshot", { png: viewport.snapshot() }), 0);
+          setTimeout(() => request("snapshot", { png: viewport.snapshot(), status: hover.textContent ?? "" }), 0);
         }
       }
     }
@@ -787,6 +802,45 @@ const features = {
 for (const b of sketchTools.querySelectorAll("[data-feature]")) {
   b.addEventListener("click", () => features.start(/** @type {HTMLElement} */ (b).dataset.feature ?? ""));
 }
+/**
+ * Measuring: two clicks on the model, each on the end of an edge if one is
+ * near and else on the face under it, and the distance between them.
+ */
+const measure = {
+  button: /** @type {HTMLElement} */ (document.querySelector('[data-view="measure"]')),
+  /** @type {[number, number, number][]} */
+  points: [],
+  on: false,
+  toggle() {
+    this.on = !this.on;
+    this.points = [];
+    this.button.setAttribute("aria-pressed", String(this.on));
+    viewport.onMeasure = this.on ? (q) => this.add(q) : null;
+    viewport.showMeasure([]);
+    hover.textContent = this.on ? "Measure: click two points; edge ends are snapped to" : "";
+  },
+  /** @param {[number, number, number]} q */
+  add(q) {
+    if (this.points.length >= 2) {
+      this.points = [];
+    }
+    this.points.push(q);
+    viewport.showMeasure(this.points);
+    const unit = /^units\s+(\S+)/m.exec(source.value)?.[1] ?? "";
+    const n = (/** @type {number} */ v) => {
+      const t = v.toFixed(4).replace(/\.?0+$/, "");
+      return t === "-0" ? "0" : t;
+    };
+    if (this.points.length === 1) {
+      hover.textContent = `From (${q.map(n).join(", ")}) · click a second point`;
+    } else {
+      const [a, b] = this.points;
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      hover.textContent = `Distance ${n(Math.hypot(d[0], d[1], d[2]))} ${unit} · Δx ${n(d[0])} · Δy ${n(d[1])} · Δz ${n(d[2])}`;
+    }
+  },
+};
+
 viewport.onFaceClick = (/** @type {{ face: string | null, body: string | null }} */ { face, body }) => {
   features.face = face && body ? { face, body } : null;
   viewport.highlight(face ? (f) => f === face : null);
@@ -940,6 +994,11 @@ newSketch.addEventListener("change", async () => {
 /** @type {Record<string, string>} */
 const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", t: "trim" };
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && measure.on) {
+    measure.toggle();
+  }
+});
+window.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
   if (sketcher.sketch === null || typing || e.metaKey || e.ctrlKey || e.altKey) {
     return;
@@ -1007,9 +1066,17 @@ source.addEventListener("keydown", (e) => {
 for (const button of document.querySelectorAll("#view-buttons button")) {
   button.addEventListener("click", () => {
     const view = /** @type {HTMLElement} */ (button).dataset.view ?? "fit";
+    if (view === "measure") {
+      measure.toggle();
+      return;
+    }
     viewport.command(view);
     if (view === "edges") {
       button.setAttribute("aria-pressed", String(viewport.showEdges));
+    }
+    if (view === "section") {
+      button.setAttribute("aria-pressed", String(viewport.section > 0));
+      button.textContent = ["Section", "Section X", "Section Y", "Section Z"][viewport.section];
     }
   });
 }
@@ -1032,6 +1099,7 @@ function receive(message) {
       source.value = message.source;
       snapshotWanted = Boolean(message.snapshot);
       selectWanted = message.select ?? null;
+      viewsWanted = message.views ?? [];
       firstModel = true;
       build();
       break;

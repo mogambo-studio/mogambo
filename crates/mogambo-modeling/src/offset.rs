@@ -254,6 +254,21 @@ fn offset_loop(
         };
         joints.push(joint);
     }
+    // A straight side moved in past the side across from it comes out
+    // running backwards between its two new corners: the outline has
+    // passed through itself, and there is nothing left inside it there.
+    for i in 0..k {
+        if let Moved::Line { a, b } = moves[i].0 {
+            let (was, is) = (sub(b, a), sub(joints[(i + 1) % k], joints[i]));
+            let along = was[0] * is[0] + was[1] * is[1];
+            if along <= 1e-9 * len(was) * len(was) {
+                return Err(format!(
+                    "the wall is as thick as the part is narrow at {}, or thicker: nothing is left inside it there",
+                    lp.segments[i].id()
+                ));
+            }
+        }
+    }
     for (i, j) in joints.iter().enumerate() {
         out.add_point(&format!("j{n}.{i}"), j[0], j[1])
             .map_err(fail)?;

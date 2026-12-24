@@ -17,6 +17,7 @@
  * radii, its curves by the points they use, and which points may move.
  * @typedef {{ origin: number[], normal: number[], x_axis: number[],
  *   points: Record<string, [number, number]>, radii: Record<string, number>,
+ *   ellipses?: Record<string, [number, number, number]>,
  *   curves: { kind: string, id: string, points: string[] }[], movable: string[] }} Sketch2D
  * @typedef {{ point: string | null, curve: string | null }} SketchHit
  */
@@ -401,6 +402,18 @@ export class Viewport {
     }
     if (c.kind === "circle") {
       return arc(p[0], s.radii[c.id] ?? 1, 0, 2 * Math.PI);
+    }
+    if (c.kind === "ellipse") {
+      const [major, minor, angle] = s.ellipses?.[c.id] ?? [1, 1, 0];
+      const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+      /** @type {[number, number][]} */
+      const out = [];
+      for (let i = 0; i <= 64; i++) {
+        const t = (i / 64) * 2 * Math.PI;
+        const [x, y] = [major * Math.cos(t), minor * Math.sin(t)];
+        out.push([p[0][0] + x * cos - y * sin, p[0][1] + x * sin + y * cos]);
+      }
+      return out;
     }
     const [cen, from, to] = p;
     const r = Math.hypot(from[0] - cen[0], from[1] - cen[1]);

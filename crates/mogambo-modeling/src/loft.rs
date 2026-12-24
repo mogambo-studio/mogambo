@@ -66,12 +66,29 @@ enum Piece {
         a: Point3,
         sweep: f64,
     },
+    /// Part of an ellipse: the points `c + u cos t + v sin t` for `t` from
+    /// `from` on by `sweep` radians, `u` its larger radius and `v`, square
+    /// to it, its smaller.
+    Ellipse {
+        c: Point3,
+        u: Vec3,
+        v: Vec3,
+        from: f64,
+        sweep: f64,
+    },
+}
+
+/// The point of an ellipse at an angle.
+fn on_ellipse(c: Point3, u: Vec3, v: Vec3, t: f64) -> Point3 {
+    let (sin, cos) = scalar::sin_cos(t);
+    c + u * cos + v * sin
 }
 
 impl Piece {
     fn start(&self) -> Point3 {
         match *self {
             Self::Line { a, .. } | Self::Arc { a, .. } => a,
+            Self::Ellipse { c, u, v, from, .. } => on_ellipse(c, u, v, from),
         }
     }
 
@@ -81,6 +98,13 @@ impl Piece {
             Self::Arc {
                 c, axis, a, sweep, ..
             } => c + rotate(a - c, axis, sweep),
+            Self::Ellipse {
+                c,
+                u,
+                v,
+                from,
+                sweep,
+            } => on_ellipse(c, u, v, from + sweep),
         }
     }
 
@@ -96,6 +120,20 @@ impl Piece {
                 a: self.end(),
                 sweep,
             },
+            // Turned over, it runs back from where it ended.
+            Self::Ellipse {
+                c,
+                u,
+                v,
+                from,
+                sweep,
+            } => Self::Ellipse {
+                c,
+                u,
+                v: -v,
+                from: -(from + sweep),
+                sweep,
+            },
         }
     }
 
@@ -104,7 +142,9 @@ impl Piece {
     fn spans(&self) -> usize {
         match *self {
             Self::Line { .. } => 1,
-            Self::Arc { sweep, .. } => (sweep / (TAU / 4.0) - 1e-9).ceil().max(1.0) as usize,
+            Self::Arc { sweep, .. } | Self::Ellipse { sweep, .. } => {
+                (sweep / (TAU / 4.0) - 1e-9).ceil().max(1.0) as usize
+            }
         }
     }
 
@@ -138,15 +178,53 @@ impl Piece {
                 pts.push(c + rotate(a - c, axis, sweep));
                 ws.push(1.0);
             }
+            // A circle stretched, so with a circle's weights: its points
+            // and the corners between them are stretched with it.
+            Self::Ellipse {
+                c,
+                u,
+                v,
+                from,
+                sweep,
+            } => {
+                let phi = sweep / n as f64;
+                let w = arc_weight(phi);
+                for k in 0..n {
+                    let t = from + phi * k as f64;
+                    pts.push(on_ellipse(c, u, v, t));
+                    ws.push(1.0);
+                    let (sin, cos) = scalar::sin_cos(t + phi / 2.0);
+                    pts.push(c + (u * cos + v * sin) * (1.0 / w));
+                    ws.push(w);
+                }
+                pts.push(on_ellipse(c, u, v, from + sweep));
+                ws.push(1.0);
+            }
         }
         (pts, ws)
     }
 
-    /// The exact curve, from its start, and its parameter at the end.
-    fn curve(&self, tol: &mogambo_math::Tolerance) -> Result<(Curve, f64), LoftError> {
+    /// The exact curve, and its parameters at the start and the end.
+    fn curve(&self, tol: &mogambo_math::Tolerance) -> Result<(Curve, [f64; 2]), LoftError> {
         let bad = |e: mogambo_geometry::GeometryError| LoftError::Invalid(e.to_string());
         match *self {
-            Self::Line { a, b } => Ok((Curve::line(tol, a, b - a).map_err(bad)?, a.distance(b))),
+            Self::Line { a, b } => Ok((
+                Curve::line(tol, a, b - a).map_err(bad)?,
+                [0.0, a.distance(b)],
+            )),
+            Self::Ellipse {
+                c,
+                u,
+                v,
+                from,
+                sweep,
+            } => {
+                let frame = Frame3::new(c, u.cross(v), u).ok_or(LoftError::Flat)?;
+                Ok((
+                    Curve::ellipse(tol, frame, u.norm(), v.norm()).map_err(bad)?,
+                    [from, from + sweep],
+                ))
+            }
             Self::Arc {
                 c,
                 axis,
@@ -155,7 +233,7 @@ impl Piece {
                 sweep,
             } => {
                 let frame = Frame3::new(c, axis, a - c).ok_or(LoftError::Flat)?;
-                Ok((Curve::circle(tol, frame, r).map_err(bad)?, sweep))
+                Ok((Curve::circle(tol, frame, r).map_err(bad)?, [0.0, sweep]))
             }
         }
     }
@@ -497,6 +575,14 @@ impl Piece {
         match *self {
             Self::Line { a, b } => a.distance(b),
             Self::Arc { r, sweep, .. } => r * sweep,
+            // No guide is an ellipse; were one, its length is summed
+            // along chords, an ellipse's having no closed form.
+            Self::Ellipse { .. } => (0..256)
+                .map(|k| {
+                    self.along(k as f64 / 256.0)
+                        .distance(self.along((k + 1) as f64 / 256.0))
+                })
+                .sum(),
         }
     }
 
@@ -507,6 +593,13 @@ impl Piece {
             Self::Arc {
                 c, axis, a, sweep, ..
             } => c + rotate(a - c, axis, sweep * f),
+            Self::Ellipse {
+                c,
+                u,
+                v,
+                from,
+                sweep,
+            } => on_ellipse(c, u, v, from + sweep * f),
         }
     }
 }
@@ -907,6 +1000,30 @@ fn loop_of(
                     ids.push(format!("{id}.{}", k + 1));
                 }
             }
+            Segment::Ellipse {
+                id,
+                center,
+                major,
+                minor,
+                angle,
+                ccw,
+            } => {
+                // Two halves, as a circle is.
+                let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(*angle));
+                let u = (plane.x() * cos + plane.y() * sin) * *major;
+                let across = (plane.y() * cos - plane.x() * sin) * *minor;
+                let v = if *ccw { across } else { -across };
+                for k in 0..2 {
+                    out.push(Piece::Ellipse {
+                        c: at(*center),
+                        u,
+                        v,
+                        from: TAU / 2.0 * k as f64,
+                        sweep: TAU / 2.0,
+                    });
+                    ids.push(format!("{id}.{}", k + 1));
+                }
+            }
         }
     }
     Ok((out, ids, whole))
@@ -925,6 +1042,7 @@ fn turning(pieces: &[Piece], n: Vec3) -> f64 {
             } => (0..=8)
                 .map(|k| c + rotate(a - c, axis, sweep * k as f64 / 8.0))
                 .collect(),
+            Piece::Ellipse { .. } => (0..=8).map(|k| p.along(k as f64 / 8.0)).collect(),
         };
         for w in pts.windows(2) {
             sum = sum + (w[0] - o).cross(w[1] - o);
@@ -1131,10 +1249,10 @@ pub fn loft_guided(
             (&bottom, &vb, cap_start, &mut eb),
             (&top, &vt, cap_end, &mut et),
         ] {
-            let (curve, end) = pieces[k].curve(&tol)?;
+            let (curve, interval) = pieces[k].curve(&tol)?;
             let cid = b.add_curve(curve);
             let name = b.names().edge(cap, sides[k]).map_err(name_err)?;
-            out.push(b.add_edge(cid, [0.0, end], vs[k], vs[next], name));
+            out.push(b.add_edge(cid, interval, vs[k], vs[next], name));
         }
         let (a, c) = (bottom[k].start(), top[k].start());
         let (ruling, end) = match &smooth {
@@ -1183,6 +1301,7 @@ pub fn loft_guided(
         let x_axis = match bottom[k] {
             Piece::Arc { c, a, .. } => a - c,
             Piece::Line { a, b: end } => end - a,
+            Piece::Ellipse { u, .. } => u,
         };
         if let Some(surface) = analytic_side(&tol, &bottom[k], &top[k], x_axis)? {
             let sid = b.add_surface(surface);

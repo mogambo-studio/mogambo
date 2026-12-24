@@ -182,6 +182,17 @@ pub enum SketchStmt {
         /// End point.
         to: String,
     },
+    /// `ellipse id centre c radii (a, b)` (and `angle t`)
+    Ellipse {
+        /// Identifier.
+        id: String,
+        /// Centre point.
+        centre: String,
+        /// The larger radius and the smaller.
+        radii: [Expr; 2],
+        /// The angle of the larger radius from the sketch's X axis.
+        angle: Option<Expr>,
+    },
     /// `circle id centre c radius r` (or `diameter d`)
     Circle {
         /// Identifier.
@@ -832,6 +843,25 @@ impl Parser {
                     centre,
                     diameter,
                     size: self.expr()?,
+                })
+            }
+            "ellipse" => {
+                let id = self.ident("the ellipse's name")?;
+                self.keyword("centre")?;
+                let centre = self.ident("a point")?;
+                self.keyword("radii")?;
+                let radii = self.tuple2()?;
+                let angle = if matches!(self.peek(), Tok::Ident(s) if s == "angle") {
+                    self.next();
+                    Some(self.expr()?)
+                } else {
+                    None
+                };
+                Ok(SketchStmt::Ellipse {
+                    id,
+                    centre,
+                    radii,
+                    angle,
                 })
             }
             "arc" => {

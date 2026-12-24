@@ -46,6 +46,8 @@ pub enum RevolveError {
     BadAngle(f64),
     /// The axis has no direction.
     BadAxis,
+    /// A profile of a kind not revolved yet, said in full.
+    Unsupported(String),
     /// The sketch does not form a profile.
     Profile(ProfileError),
     /// The profile lies on both sides of the axis. Carries a curve that
@@ -72,6 +74,7 @@ impl fmt::Display for RevolveError {
                 "angle {a} must be finite, not zero, and at most a full turn"
             ),
             Self::BadAxis => f.write_str("the axis has no direction"),
+            Self::Unsupported(why) => f.write_str(why),
             Self::Profile(e) => write!(f, "{e}"),
             Self::CrossesAxis(c) => write!(
                 f,
@@ -137,6 +140,17 @@ pub fn revolve(
     }
     let d = [axis_direction[0] / len, axis_direction[1] / len];
     let regions = profiles(sketch).map_err(RevolveError::Profile)?;
+    if let Some(ellipse) = regions
+        .iter()
+        .flat_map(|r| core::iter::once(&r.outer).chain(&r.holes))
+        .flat_map(|l| &l.segments)
+        .find(|s| matches!(s, Segment::Ellipse { .. }))
+    {
+        return Err(RevolveError::Unsupported(format!(
+            "{} is an ellipse, and an ellipse is not revolved yet",
+            ellipse.id()
+        )));
+    }
 
     // The profile's side of the axis decides which way is "outward" from it.
     let side = |p: [f64; 2]| (p[0] - axis_origin[0]) * d[1] - (p[1] - axis_origin[1]) * d[0];
@@ -228,6 +242,7 @@ fn samples(seg: &Segment) -> Vec<[f64; 2]> {
             .collect::<Vec<_>>()
     };
     match seg {
+        Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
         Segment::Line { from, to, .. } => vec![*from, *to],
         Segment::Arc {
             center,
@@ -593,6 +608,7 @@ impl Builder<'_> {
         };
         let f = self.sketch_plane;
         match seg {
+            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
                 let c = self.b.add_curve(moved(Curve::line(&self.tol, p, q - p)?));
@@ -707,6 +723,7 @@ impl Builder<'_> {
         let f = self.sketch_plane;
         let az = self.axis.z();
         let (mid, tangent) = match seg {
+            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
             Segment::Line { from, to, .. } => {
                 let m = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
                 (self.at(m), self.at(*to) - self.at(*from))
@@ -738,6 +755,7 @@ impl Builder<'_> {
             .normalized()
             .ok_or(RevolveError::BadAxis)?;
         let surface = match seg {
+            Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
                 let ((r0, h0), (r1, h1)) = (self.rh(p), self.rh(q));
@@ -901,6 +919,7 @@ impl Builder<'_> {
 
 fn start_of(seg: &Segment) -> Option<[f64; 2]> {
     match seg {
+        Segment::Ellipse { .. } => unreachable!("an ellipse is not revolved yet"),
         Segment::Line { from, .. } | Segment::Arc { from, .. } => Some(*from),
         Segment::Circle { .. } => None,
     }

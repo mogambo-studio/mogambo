@@ -51,6 +51,7 @@ impl Shape {
                 r: *radius,
                 arc: None,
             },
+            Segment::Ellipse { .. } => unreachable!("ellipses are left out of the check"),
         }
     }
 
@@ -197,13 +198,20 @@ fn ends(s: &Segment) -> Vec<(&str, [f64; 2])> {
             to_point,
             ..
         } => vec![(from_point.as_str(), *from), (to_point.as_str(), *to)],
-        Segment::Circle { .. } => Vec::new(),
+        Segment::Circle { .. } | Segment::Ellipse { .. } => Vec::new(),
     }
 }
 
 /// The first pair of segments, in the order given, that cross, touch or
 /// overlap anywhere other than at a sketch point they share as ends.
 pub(crate) fn first_crossing<'a>(segments: &[&'a Segment], tol: f64) -> Option<(&'a str, &'a str)> {
+    // An ellipse is not checked against the others yet: so far it is
+    // used only as a profile by itself.
+    let segments: Vec<&'a Segment> = segments
+        .iter()
+        .copied()
+        .filter(|s| !matches!(s, Segment::Ellipse { .. }))
+        .collect();
     let shapes: Vec<Shape> = segments.iter().map(|s| Shape::of(s)).collect();
     for i in 0..segments.len() {
         for j in i + 1..segments.len() {

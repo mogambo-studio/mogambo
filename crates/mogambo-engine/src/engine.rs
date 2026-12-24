@@ -426,6 +426,9 @@ pub struct SketchSnapshot {
     pub points: BTreeMap<String, [f64; 2]>,
     /// The radius of every circle, by identifier.
     pub radii: BTreeMap<String, f64>,
+    /// Every ellipse, by identifier: its larger radius, its smaller, and
+    /// the angle of the larger from the X axis in degrees.
+    pub ellipses: BTreeMap<String, [f64; 3]>,
     /// Number of constraints.
     pub constraints: usize,
 }
@@ -434,6 +437,7 @@ impl SketchSnapshot {
     fn of(s: &SketchState) -> Self {
         let mut points = BTreeMap::new();
         let mut radii = BTreeMap::new();
+        let mut ellipses = BTreeMap::new();
         for (id, entity) in s.sketch.entities() {
             match entity {
                 Entity::Point { x, y } => {
@@ -441,6 +445,14 @@ impl SketchSnapshot {
                 }
                 Entity::Circle { radius, .. } => {
                     radii.insert(id.to_owned(), *radius);
+                }
+                Entity::Ellipse {
+                    major,
+                    minor,
+                    angle,
+                    ..
+                } => {
+                    ellipses.insert(id.to_owned(), [*major, *minor, *angle]);
                 }
                 Entity::Line { .. } | Entity::Arc { .. } => {}
             }
@@ -451,6 +463,7 @@ impl SketchSnapshot {
             x_axis: s.plane.x().to_array(),
             points,
             radii,
+            ellipses,
             constraints: s.sketch.constraints().count(),
         }
     }

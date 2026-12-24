@@ -1421,6 +1421,9 @@ impl Engine {
                 Entity::Circle { .. } => {
                     return Err(bad("a whole circle cannot be a path; use arcs"));
                 }
+                Entity::Ellipse { .. } => {
+                    return Err(bad("an ellipse cannot be a path"));
+                }
                 Entity::Point { .. } => {}
             }
         }
@@ -1600,6 +1603,14 @@ impl Engine {
                 mogambo_sketch::Entity::Arc { center, start, end } => {
                     mirrored.add_arc(name, center, end, start).map_err(fail)?
                 }
+                mogambo_sketch::Entity::Ellipse {
+                    center,
+                    major,
+                    minor,
+                    angle,
+                } => mirrored
+                    .add_ellipse(name, center, *major, *minor, 180.0 - angle)
+                    .map_err(fail)?,
             }
         }
         match shape {
@@ -1661,7 +1672,7 @@ impl Engine {
                 Entity::Arc { center, start, end } => {
                     used.extend([center.clone(), start.clone(), end.clone()]);
                 }
-                Entity::Circle { center, .. } => {
+                Entity::Circle { center, .. } | Entity::Ellipse { center, .. } => {
                     used.insert(center.clone());
                 }
                 Entity::Point { .. } => {}
@@ -2418,7 +2429,7 @@ impl Engine {
                     Entity::Arc { center, start, end } => {
                         used.extend([center.clone(), start.clone(), end.clone()]);
                     }
-                    Entity::Circle { center, .. } => {
+                    Entity::Circle { center, .. } | Entity::Ellipse { center, .. } => {
                         used.insert(center.clone());
                     }
                     Entity::Point { .. } => {}
@@ -2668,6 +2679,13 @@ fn add_entity(s: &mut Sketch, e: &EntitySpec) -> Result<(), CommandError> {
         EntitySpec::Point { id, at } => s.add_point(id, at[0], at[1]),
         EntitySpec::Line { id, from, to } => s.add_line(id, from, to),
         EntitySpec::Circle { id, center, radius } => s.add_circle(id, center, *radius),
+        EntitySpec::Ellipse {
+            id,
+            center,
+            major,
+            minor,
+            angle,
+        } => s.add_ellipse(id, center, *major, *minor, *angle),
         EntitySpec::Arc {
             id,
             center,

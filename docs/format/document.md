@@ -169,7 +169,17 @@ line <name> from <point> to <point>
 circle <name> centre <point> radius <length>
 circle <name> centre <point> diameter <length>
 arc <name> centre <point> from <point> to <point>     # anticlockwise
+ellipse <name> centre <point> radii (<length>, <length>)
+ellipse <name> centre <point> radii (<length>, <length>) angle <angle>
 ```
+
+An ellipse's radii are its larger and then its smaller, and its angle
+turns the larger from the sketch's X axis, anticlockwise. Its centre is a
+point, and moves with it; its radii and angle are as written, and no
+constraint or dimension refers to it yet. So far an ellipse is a profile
+by itself: it is extruded, joined or cut, its wall an exact surface, and
+lofted from or to; with other curves in its sketch, revolved, swept,
+offset or trimmed it is refused with the reason.
 
 Constraints are a kind followed by the names they bind, optionally named
 with `<name>:` in front; give a name to any dimension that other things

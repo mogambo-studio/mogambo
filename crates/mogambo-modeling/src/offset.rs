@@ -43,6 +43,7 @@ enum Moved {
 /// The curve of `s` moved left by `d`, and its moved start and end.
 fn moved(s: &Segment, d: f64) -> Result<(Moved, P2, P2), String> {
     match s {
+        Segment::Ellipse { .. } => Err(String::from("an ellipse is not offset yet")),
         Segment::Line { from, to, .. } => {
             let dir = sub(*to, *from);
             let l = len(dir);
@@ -177,7 +178,9 @@ pub fn shell_revolved_profile(
                             on_axis.insert(id.clone());
                         }
                     }
-                    Segment::Arc { id, .. } | Segment::Circle { id, .. } => {
+                    Segment::Arc { id, .. }
+                    | Segment::Circle { id, .. }
+                    | Segment::Ellipse { id, .. } => {
                         known.insert(id.clone());
                     }
                 }
@@ -232,14 +235,7 @@ fn offset_loop(
     let moves: Vec<(Moved, P2, P2)> = lp
         .segments
         .iter()
-        .map(|s| {
-            let id = match s {
-                Segment::Line { id, .. } | Segment::Arc { id, .. } | Segment::Circle { id, .. } => {
-                    id
-                }
-            };
-            moved(s, d(id))
-        })
+        .map(|s| moved(s, d(s.id())))
         .collect::<Result<_, _>>()?;
     let k = moves.len();
     // The joint before each segment: where it meets the one before.
@@ -262,11 +258,7 @@ fn offset_loop(
     }
     for i in 0..k {
         let (a, b) = (format!("j{n}.{i}"), format!("j{n}.{}", (i + 1) % k));
-        let id = match &lp.segments[i] {
-            Segment::Line { id, .. } | Segment::Arc { id, .. } | Segment::Circle { id, .. } => {
-                id.clone()
-            }
-        };
+        let id = lp.segments[i].id().to_owned();
         match moves[i].0 {
             Moved::Line { .. } => out.add_line(&id, &a, &b).map_err(fail)?,
             Moved::Arc { c, ccw, .. } => {

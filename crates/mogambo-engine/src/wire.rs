@@ -620,6 +620,13 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
             center: f.req("center", string)?,
             radius: f.req("radius", number)?,
         },
+        "ellipse" => EntitySpec::Ellipse {
+            id: f.req("id", string)?,
+            center: f.req("center", string)?,
+            major: f.req("major", number)?,
+            minor: f.req("minor", number)?,
+            angle: f.opt("angle", number)?.unwrap_or(0.0),
+        },
         "arc" => EntitySpec::Arc {
             id: f.req("id", string)?,
             center: f.req("center", string)?,
@@ -917,6 +924,9 @@ impl SketchSnapshot {
         ];
         if !self.radii.is_empty() {
             pairs.push(("radii", map(&self.radii, |&r| r.into())));
+        }
+        if !self.ellipses.is_empty() {
+            pairs.push(("ellipses", map(&self.ellipses, |e| Value::from(e.to_vec()))));
         }
         pairs.push(("constraints", self.constraints.into()));
         obj(pairs)

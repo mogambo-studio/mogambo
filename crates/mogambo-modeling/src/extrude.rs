@@ -38,6 +38,8 @@ const TAU: f64 = 2.0 * scalar::PI;
 pub enum ExtrudeError {
     /// The distance is not finite or is no larger than the resolution.
     BadDistance(f64),
+    /// A profile of a kind not extruded yet, said in full.
+    Unsupported(String),
     /// The sketch does not form a profile.
     Profile(ProfileError),
     /// Geometry could not be made.
@@ -57,6 +59,7 @@ impl fmt::Display for ExtrudeError {
                 f,
                 "extrusion distance {d} must be finite and larger than the resolution"
             ),
+            Self::Unsupported(why) => f.write_str(why),
             Self::Profile(e) => write!(f, "{e}"),
             Self::Geometry(e) => write!(f, "{e}"),
             Self::Name(e) => write!(f, "{e}"),
@@ -101,6 +104,34 @@ pub fn extrude(
         return Err(ExtrudeError::BadDistance(distance));
     }
     let found = profiles(sketch).map_err(ExtrudeError::Profile)?;
+    // An ellipse's wall is no cylinder: it is made as a loft makes it,
+    // from the ellipse to itself moved along.
+    let elliptical = |p: &Profile| {
+        core::iter::once(&p.outer)
+            .chain(&p.holes)
+            .flat_map(|l| &l.segments)
+            .any(|s| matches!(s, Segment::Ellipse { .. }))
+    };
+    if found.iter().any(elliptical) {
+        let [only] = &found[..] else {
+            return Err(ExtrudeError::Unsupported(String::from(
+                "an ellipse is extruded so far only as a profile by itself",
+            )));
+        };
+        if !only.holes.is_empty() {
+            return Err(ExtrudeError::Unsupported(String::from(
+                "an ellipse is extruded so far only as a profile by itself, with no hole in it and in no other curve",
+            )));
+        }
+        let moved = Frame3::new(plane.origin() + plane.z() * distance, plane.z(), plane.x())
+            .expect("a frame's axes are perpendicular");
+        return crate::loft(
+            feature,
+            (sketch_id, sketch, plane),
+            (sketch_id, sketch, moved),
+        )
+        .map_err(|e| ExtrudeError::Unsupported(e.to_string()));
+    }
     // Sweeping towards negative Z is sweeping towards positive Z in the frame
     // turned over about its X axis, with the profile reflected to match.
     let (frame, regions) = if distance > 0.0 {
@@ -280,6 +311,7 @@ impl<'a> Builder<'a> {
             )?;
             let surface = self.side_surface(segment)?;
             let face_sense = match segment {
+                Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
                 Segment::Line { .. } => Sense::Same,
                 Segment::Arc { ccw, .. } | Segment::Circle { ccw, .. } => {
                     if *ccw {
@@ -318,6 +350,7 @@ impl<'a> Builder<'a> {
         after: NameId,
     ) -> Result<Corner, ExtrudeError> {
         let (point, vertical_name, faces_at): (Point3, NameId, Vec<NameId>) = match segment {
+            Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
             Segment::Line { from, .. } | Segment::Arc { from, .. } => {
                 let name = self.b.names().edge(before, after)?;
                 (self.at(*from, 0.0), name, vec![before, after])
@@ -378,6 +411,7 @@ impl<'a> Builder<'a> {
             (self.height, top_name, (start.1, end.1)),
         ] {
             let edge = match segment {
+                Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
                 Segment::Line { from, to, .. } => {
                     let (p, q) = (self.at(*from, level), self.at(*to, level));
                     let c = self.b.add_curve(Curve::line(&self.tol, p, q - p)?);
@@ -436,6 +470,7 @@ impl<'a> Builder<'a> {
         segment: &Segment,
     ) -> Result<mogambo_topology::SurfaceId, ExtrudeError> {
         let surface = match segment {
+            Segment::Ellipse { .. } => unreachable!("an ellipse is extruded as a loft"),
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from, 0.0), self.at(*to, 0.0));
                 let along = q - p;

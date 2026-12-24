@@ -127,7 +127,7 @@ impl System {
                     radii.insert(id.clone(), values.len());
                     values.push(*radius);
                 }
-                Entity::Line { .. } | Entity::Arc { .. } => {}
+                Entity::Line { .. } | Entity::Arc { .. } | Entity::Ellipse { .. } => {}
             }
         }
         let mut system = Self {
@@ -190,6 +190,7 @@ impl System {
             Entity::Arc { center, start, end } => {
                 [point(center), point(start), point(end)].concat()
             }
+            Entity::Ellipse { center, .. } => point(center).to_vec(),
         }
     }
 
@@ -376,7 +377,7 @@ impl System {
                     *y = self.values[k + 1];
                 }
                 Entity::Circle { radius, .. } => *radius = self.values[self.radii[id]],
-                Entity::Line { .. } | Entity::Arc { .. } => {}
+                Entity::Line { .. } | Entity::Arc { .. } | Entity::Ellipse { .. } => {}
             }
         }
     }

@@ -777,6 +777,11 @@ fn sketch_curves(s: &mogambo_document::Sketch) -> Value {
                     ("id", Value::from(id.as_str())),
                     ("points", Value::from(vec![centre.as_str()])),
                 ])),
+                SketchStmt::Ellipse { id, centre, .. } => Some(Value::object([
+                    ("kind", Value::from("ellipse")),
+                    ("id", Value::from(id.as_str())),
+                    ("points", Value::from(vec![centre.as_str()])),
+                ])),
                 SketchStmt::Arc {
                     id,
                     centre,

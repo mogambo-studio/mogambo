@@ -768,6 +768,22 @@ impl Builder {
                         radius: if *diameter { v / 2.0 } else { v },
                     });
                 }
+                SketchStmt::Ellipse {
+                    id,
+                    centre,
+                    radii,
+                    angle,
+                } => entities.push(EntitySpec::Ellipse {
+                    id: id.clone(),
+                    center: centre.clone(),
+                    major: self.length(&radii[0], p)?,
+                    minor: self.length(&radii[1], p)?,
+                    angle: angle
+                        .as_ref()
+                        .map(|a| self.angle(a, p))
+                        .transpose()?
+                        .unwrap_or(0.0),
+                }),
                 SketchStmt::Arc {
                     id,
                     centre,

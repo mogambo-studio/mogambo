@@ -33,6 +33,10 @@ adds geometry and constraints, then solves. Entities:
 - `{"kind": "point", "id": "p1", "at": [x, y]}`
 - `{"kind": "line", "id": "l1", "from": "p1", "to": "p2"}`
 - `{"kind": "circle", "id": "c1", "center": "p1", "radius": 5}`
+- `{"kind": "ellipse", "id": "e1", "center": "p1", "major": 20, "minor": 10, "angle": 30}`:
+  a whole ellipse, its larger radius turned `angle` degrees from the
+  sketch's X axis (0 if left out). So far a profile by itself, extruded or
+  lofted.
 - `{"kind": "arc", "id": "a1", "center": "o", "from": "p1", "to": "p2"}`,
   anticlockwise from `from` to `to`.
 

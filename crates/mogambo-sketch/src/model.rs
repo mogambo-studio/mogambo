@@ -40,6 +40,20 @@ pub enum Entity {
         /// The end point.
         end: String,
     },
+    /// A whole ellipse. Its centre is a point, and moves with it; its
+    /// radii and the way it is turned are as given, and no constraint
+    /// refers to it yet.
+    Ellipse {
+        /// The centre point.
+        center: String,
+        /// The larger radius, in document units.
+        major: f64,
+        /// The smaller radius, in document units.
+        minor: f64,
+        /// The angle of the larger radius from the X axis, anticlockwise,
+        /// in degrees.
+        angle: f64,
+    },
 }
 
 impl Entity {
@@ -48,6 +62,7 @@ impl Entity {
             Self::Point { .. } => Kind::Point,
             Self::Line { .. } => Kind::Line,
             Self::Circle { .. } | Self::Arc { .. } => Kind::Curve,
+            Self::Ellipse { .. } => Kind::Ellipse,
         }
     }
 }
@@ -57,6 +72,7 @@ enum Kind {
     Point,
     Line,
     Curve,
+    Ellipse,
 }
 
 impl fmt::Display for Kind {
@@ -65,6 +81,7 @@ impl fmt::Display for Kind {
             Self::Point => "a point",
             Self::Line => "a line",
             Self::Curve => "a circle or arc",
+            Self::Ellipse => "an ellipse",
         })
     }
 }
@@ -403,6 +420,43 @@ impl Sketch {
             Entity::Circle {
                 center: center.to_owned(),
                 radius,
+            },
+        );
+        Ok(())
+    }
+
+    /// Adds a whole ellipse about an existing point, its larger radius
+    /// `major` turned `angle` degrees anticlockwise from the X axis.
+    pub fn add_ellipse(
+        &mut self,
+        id: &str,
+        center: &str,
+        major: f64,
+        minor: f64,
+        angle: f64,
+    ) -> Result<(), SketchError> {
+        self.fresh(id)?;
+        self.expect(center, Kind::Point)?;
+        let major = self.finite("major radius", major)?;
+        let minor = self.finite("minor radius", minor)?;
+        let angle = self.finite("angle", angle)?;
+        if minor <= self.tolerance.resolution() {
+            return Err(SketchError::InvalidValue(
+                "an ellipse's radii must be larger than the resolution".into(),
+            ));
+        }
+        if major < minor {
+            return Err(SketchError::InvalidValue(
+                "an ellipse's major radius is its larger one".into(),
+            ));
+        }
+        self.entities.insert(
+            id.to_owned(),
+            Entity::Ellipse {
+                center: center.to_owned(),
+                major,
+                minor,
+                angle,
             },
         );
         Ok(())

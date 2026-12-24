@@ -56,13 +56,31 @@ pub enum Segment {
         /// True if the loop runs anticlockwise.
         ccw: bool,
     },
+    /// A whole ellipse, which is a loop by itself.
+    Ellipse {
+        /// The sketch ellipse.
+        id: String,
+        /// The centre.
+        center: [f64; 2],
+        /// The larger radius.
+        major: f64,
+        /// The smaller radius.
+        minor: f64,
+        /// The angle of the larger radius from the X axis, in degrees.
+        angle: f64,
+        /// True if the loop runs anticlockwise.
+        ccw: bool,
+    },
 }
 
 impl Segment {
     /// The sketch entity this segment comes from.
     pub fn id(&self) -> &str {
         match self {
-            Self::Line { id, .. } | Self::Arc { id, .. } | Self::Circle { id, .. } => id,
+            Self::Line { id, .. }
+            | Self::Arc { id, .. }
+            | Self::Circle { id, .. }
+            | Self::Ellipse { id, .. } => id,
         }
     }
 
@@ -71,7 +89,7 @@ impl Segment {
     pub fn from_point(&self) -> Option<&str> {
         match self {
             Self::Line { from_point, .. } | Self::Arc { from_point, .. } => Some(from_point),
-            Self::Circle { .. } => None,
+            Self::Circle { .. } | Self::Ellipse { .. } => None,
         }
     }
 
@@ -129,6 +147,21 @@ impl Segment {
                 radius,
                 ccw: !ccw,
             },
+            Self::Ellipse {
+                id,
+                center,
+                major,
+                minor,
+                angle,
+                ccw,
+            } => Self::Ellipse {
+                id,
+                center,
+                major,
+                minor,
+                angle,
+                ccw: !ccw,
+            },
         }
     }
 
@@ -178,6 +211,21 @@ impl Segment {
                 radius,
                 ccw: !ccw,
             },
+            Self::Ellipse {
+                id,
+                center,
+                major,
+                minor,
+                angle,
+                ccw,
+            } => Self::Ellipse {
+                id,
+                center: m(center),
+                major,
+                minor,
+                angle: -angle,
+                ccw: !ccw,
+            },
         }
     }
 
@@ -202,6 +250,12 @@ impl Segment {
             }
             Self::Circle { radius, ccw, .. } => {
                 let a = TAU * radius * radius;
+                if *ccw { a } else { -a }
+            }
+            Self::Ellipse {
+                major, minor, ccw, ..
+            } => {
+                let a = TAU * major * minor;
                 if *ccw { a } else { -a }
             }
         }
@@ -238,6 +292,24 @@ impl Segment {
                 ccw,
                 ..
             } => around(*center, *radius, 0.0, if *ccw { TAU } else { -TAU }, 32),
+            Self::Ellipse {
+                center,
+                major,
+                minor,
+                angle,
+                ccw,
+                ..
+            } => {
+                let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(*angle));
+                let way = if *ccw { TAU } else { -TAU };
+                (0..32)
+                    .map(|i| {
+                        let (s, c) = scalar::sin_cos(way * i as f64 / 32.0);
+                        let (x, y) = (major * c, minor * s);
+                        [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos]
+                    })
+                    .collect()
+            }
         }
     }
 }
@@ -390,6 +462,21 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
                     ccw: true,
                 }],
             }),
+            Entity::Ellipse {
+                center,
+                major,
+                minor,
+                angle,
+            } => loops.push(ProfileLoop {
+                segments: vec![Segment::Ellipse {
+                    id: id.to_owned(),
+                    center: point(center),
+                    major: *major,
+                    minor: *minor,
+                    angle: *angle,
+                    ccw: true,
+                }],
+            }),
             Entity::Point { .. } => {}
         }
     }
@@ -409,7 +496,9 @@ pub fn profiles(sketch: &Sketch) -> Result<Vec<Profile>, ProfileError> {
                 to_point,
                 ..
             } => (from_point.clone(), to_point.clone()),
-            Segment::Circle { .. } => unreachable!("circles are not open segments"),
+            Segment::Circle { .. } | Segment::Ellipse { .. } => {
+                unreachable!("circles and ellipses are not open segments")
+            }
         }
     };
     let mut at: BTreeMap<String, Vec<usize>> = BTreeMap::new();

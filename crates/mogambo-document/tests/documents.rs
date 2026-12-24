@@ -2961,3 +2961,77 @@ fn faces_of_an_imported_part_are_found_by_kind_size_and_nearness() {
     assert!(r.is_ok(), "{:?}", r.expectations);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The length round an ellipse of radii `a` and `b`, by the Gauss-Kummer
+/// series: pi (a + b) times the sum of c_n h^n, where h is
+/// ((a - b) / (a + b))^2, c_0 is 1 and c_n is c_(n-1) ((2n - 3) / 2n)^2.
+fn round_an_ellipse(a: f64, b: f64) -> f64 {
+    let h = ((a - b) / (a + b)) * ((a - b) / (a + b));
+    let (mut sum, mut term) = (1.0, 1.0);
+    for n in 1..60 {
+        let ratio = (2.0 * n as f64 - 3.0) / (2.0 * n as f64);
+        term *= ratio * ratio * h;
+        sum += term;
+    }
+    std::f64::consts::PI * (a + b) * sum
+}
+
+#[test]
+fn ellipses_are_drawn_and_extruded() {
+    let pi = std::f64::consts::PI;
+    // An ellipse of radii 20 and 10 extruded by 5: by hand, pi a b h in
+    // volume; in area its two ends and the length round it times 5. The
+    // same turned 30 degrees, and extruded the other way.
+    for (angle, distance) in [("", "5"), (" angle 30 deg", "5"), (" angle 30 deg", "-5")] {
+        let text = format!(
+            "{HEAD}sketch base on xy {{\n  point o at (3, 4)\n  ellipse e centre o radii (20, 10){angle}\n}}\n\nextrude egg {{\n  sketch = base\n  distance = {distance}\n}}\n\nexpect volume(egg) = {} within 0.0000001 %\nexpect area(egg) = {} within 0.000001 %\nexpect faces(egg) = 4\n",
+            pi * 200.0 * 5.0,
+            2.0 * pi * 200.0 + 5.0 * round_an_ellipse(20.0, 10.0)
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{angle} {distance}: {:?}", r.error);
+        assert!(r.is_ok(), "{angle} {distance}: {:?}", r.expectations);
+        assert_eq!(
+            mogambo_document::format(&text)
+                .unwrap()
+                .replace("kernel 1\n\n", "kernel 1\n"),
+            text
+        );
+    }
+    // A bar 10 wide, 30 long and 10 high, with a hole through it that is
+    // an ellipse of radii 12 and 3 turned a quarter turn, its length
+    // along the bar's: by hand the bar less pi 12 3 10. Were it not
+    // turned it would reach past the bar's sides and take less.
+    let bar = "sketch base on xy {\n  point a at (15, 0)\n  point b at (25, 0)\n  point c at (25, 30)\n  point d at (15, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude bar {\n  sketch = base\n  distance = 10\n}\n\n";
+    let text = format!(
+        "{HEAD}{bar}sketch slot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (20, 15)\n  ellipse e centre o radii (12, 3) angle 90 deg\n}}\n\nextrude hole {{\n  sketch = slot\n  distance = -10\n  operation = cut\n  body = bar\n}}\n\nexpect volume(bar) = {} within 0.0000001 %\nexpect area(bar) = {} within 0.000001 %\nexpect faces(bar) = 8\n",
+        3000.0 - 360.0 * pi,
+        2.0 * (300.0 + 100.0 + 300.0) - 2.0 * 36.0 * pi + 10.0 * round_an_ellipse(12.0, 3.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // What an ellipse cannot do yet is said.
+    for (sketch, feature, why) in [
+        (
+            "  point o at (0, 0)\n  ellipse e centre o radii (10, 20)\n",
+            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
+            "major radius is its larger",
+        ),
+        (
+            "  point o at (30, 0)\n  ellipse e centre o radii (10, 5)\n",
+            "revolve f {\n  sketch = s\n  axis = y\n}\n",
+            "not revolved yet",
+        ),
+        (
+            "  point o at (0, 0)\n  ellipse e centre o radii (10, 5)\n  point q at (0, 0.5)\n  circle c centre q radius 2\n",
+            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
+            "only as a profile by itself",
+        ),
+    ] {
+        let e = build(&format!("{HEAD}sketch s on xy {{\n{sketch}}}\n\n{feature}"))
+            .error
+            .unwrap_or_else(|| panic!("{why}: built"));
+        assert!(e.message.contains(why), "{why}: {}", e.message);
+    }
+}

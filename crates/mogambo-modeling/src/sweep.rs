@@ -213,6 +213,14 @@ fn mirrored(sketch: &Sketch) -> Result<Sketch, String> {
             mogambo_sketch::Entity::Arc { center, start, end } => {
                 out.add_arc(name, center, end, start).map_err(fail)?
             }
+            mogambo_sketch::Entity::Ellipse {
+                center,
+                major,
+                minor,
+                angle,
+            } => out
+                .add_ellipse(name, center, *major, *minor, 180.0 - angle)
+                .map_err(fail)?,
         }
     }
     Ok(out)

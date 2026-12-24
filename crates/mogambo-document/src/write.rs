@@ -132,6 +132,17 @@ fn sketch_line(out: &mut String, l: &Line) {
         SketchStmt::Driven { id, kind, refs } => {
             let _ = write!(out, "driven {id}: {kind} {}", refs.join(" "));
         }
+        SketchStmt::Ellipse {
+            id,
+            centre,
+            radii,
+            angle,
+        } => {
+            let _ = write!(out, "ellipse {id} centre {centre} radii {}", tuple(radii));
+            if let Some(angle) = angle {
+                let _ = write!(out, " angle {}", expr(angle));
+            }
+        }
         SketchStmt::Circle {
             id,
             centre,

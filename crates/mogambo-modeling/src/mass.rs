@@ -220,8 +220,10 @@ impl FaceIntegrator<'_> {
     fn inner(&self, u: f64, v: f64) -> Moments {
         let mut m = Moments::default();
         let max = self.u_period.map(|_| MAX_ANGLE);
-        // A NURBS surface is smooth only within each knot span: one rule
-        // per span.
+        // A NURBS surface is smooth only within each knot span, and a
+        // rational one, as a stretched circle is, is no polynomial there:
+        // four rules to a span, which one rule alone put the area of an
+        // ellipse's wall out by a part in a million.
         if let Surface::Nurbs(n) = self.surface {
             let (lo, hi) = (self.u0.min(u), self.u0.max(u));
             let mut cuts = vec![self.u0];
@@ -239,7 +241,8 @@ impl FaceIntegrator<'_> {
             cuts.extend(inside);
             cuts.push(u);
             for w2 in cuts.windows(2) {
-                for (s, w) in nodes(w2[0], w2[1], None) {
+                let quarter = (w2[1] - w2[0]).abs() / 4.0;
+                for (s, w) in nodes(w2[0], w2[1], Some(quarter).filter(|q| *q > 0.0)) {
                     let d = self.surface.derivatives(s, v);
                     let n = d.du.cross(d.dv);
                     m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);

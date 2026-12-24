@@ -700,6 +700,20 @@ pub enum EntitySpec {
         /// The radius.
         radius: f64,
     },
+    /// A whole ellipse.
+    Ellipse {
+        /// Identifier, unique within the sketch.
+        id: String,
+        /// The centre point.
+        center: String,
+        /// The larger radius.
+        major: f64,
+        /// The smaller radius.
+        minor: f64,
+        /// The angle of the larger radius from the sketch's X axis,
+        /// anticlockwise, in degrees.
+        angle: f64,
+    },
     /// An arc running anticlockwise from `from` to `to` about `center`.
     Arc {
         /// Identifier, unique within the sketch.

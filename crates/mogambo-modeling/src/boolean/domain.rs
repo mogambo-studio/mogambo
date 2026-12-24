@@ -127,14 +127,14 @@ impl Domain {
         Some(d)
     }
 
-    fn is_pole(&self, p: Point3) -> bool {
+    pub(crate) fn is_pole(&self, p: Point3) -> bool {
         let (u, v) = self.surface.closest_parameters(p);
         self.surface.derivatives(u, v).du.norm() <= self.res
     }
 
     /// The image of `p`, a point on the surface, unwrapped to lie nearest
     /// `near`. At a pole, where `u` means nothing, `u` is `near`'s.
-    fn image(&self, p: Point3, near: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn image(&self, p: Point3, near: [f64; 2]) -> [f64; 2] {
         let (nu, nv) = (near[0] / self.su, near[1] / self.sv);
         let (u, v) = self.surface.closest_parameters_near(p, (nu, nv), self.res);
         let u = if self.surface.u_period().is_none() {
@@ -381,6 +381,12 @@ impl Domain {
         } else {
             Containment::Outside
         }
+    }
+
+    /// The scales the drawing's two directions are drawn at: a parameter
+    /// times its scale is its place in the drawing.
+    pub(crate) fn scales(&self) -> [f64; 2] {
+        [self.su, self.sv]
     }
 
     /// The signed area of loop `i`, positive if it runs anticlockwise in

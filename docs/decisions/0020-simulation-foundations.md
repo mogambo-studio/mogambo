@@ -142,7 +142,7 @@ build.
 | Curvature and length of a curve | yes, added with this record | `Curve::curvature`, `Curve::length`, checked on line, circle, ellipse and a rational B-spline arc |
 | Whether a point of a surface is inside a face | yes | `point_on_face`, used by booleans |
 | Whether a point is inside a body | inside booleans only | to be made a public query; the code exists |
-| An edge's image in a face's parameters | no | an edge is a curve in space; its parameters on a face are found by projection and unwrapped across seams, as the mass properties do. A mesher working in the parameter plane needs this as a stored, checked curve. **The largest gap.** |
+| An edge's image in a face's parameters | yes, added after this record | `face_outline` draws a face in its surface's own parameters: every edge of every loop as points in `(u, v)` with the edge's own parameter at each, unwrapped across seams so a seam is drawn twice a period apart, with the stretch along a pole's line marked as no edge, and any point between asked for exactly. It is the booleans' own drawing made public, so there is one drawing and not two that could disagree; it is made when asked for, from the edge and the surface, and not kept in the body, where a kept copy could drift from the edge it stands for. Checked on a plate with a hole, a ring, a dome, a cone to its tip and a freeform face |
 | Distance between two faces, and the thickness of a wall | no | needed for sizing in thin regions and for mid-surfaces |
 | Small features: short edges, thin faces, small faces | no | needed before meshing, and shared with the hard-problems work on slivers |
 | Surface parameters that are well behaved | partly | analytic surfaces are; a NURBS face made by a loft or a revolution can have control points bunched, and poles have a direction that shrinks to nothing |
@@ -248,10 +248,10 @@ counts that estimate against itself in the same way.
 
 ## Consequences
 
-- The kernel gains two obligations it does not yet meet: a face must be
-  able to give an edge's image in its own parameters as a checked curve,
-  and the distance between faces must be a query. Both are on the list
-  before stage 7, and the first helps booleans and the display mesh too.
+- The kernel gained one obligation it did not meet and has one left. A
+  face can now give each of its edges in its own parameters, as a checked
+  drawing (`face_outline`). The distance between faces, and with it the
+  thickness of a wall, is still to be made a query before stage 7.
 - Poles, slivers and badly behaved parameters, already on the
   hard-problems list for the kernel's own sake, are also what a mesher
   trips on. Work on them is work on this.

@@ -20,7 +20,7 @@ use mogambo_geometry::{Curve, Surface};
 use mogambo_math::{Point3, Tolerance, Vec3, scalar};
 use mogambo_topology::{Body, BodyBuilder, BodyKind, NameError, Problem, Sense};
 
-use domain::{Containment, Domain, Use};
+use domain::{Containment, Domain, Seg2, Use};
 use geom::{CurveSurface, SurfaceSurface};
 
 /// Which boolean.
@@ -121,21 +121,9 @@ pub fn surfaces_meet(tol: &Tolerance, a: &Surface, b: &Surface) -> Option<Vec<Cu
     }
 }
 
-/// Where `p` lies relative to face `face` of `body`, exactly: `p` is
-/// dropped onto the face's surface, and the point it lands on is placed
-/// against the face's own edges, drawn in the surface's parameters as the
-/// booleans draw them. Returns how far `p` was from the surface as well. A
-/// point within ten resolutions of an edge is on it (record 0006).
-pub fn point_on_face(
-    body: &Body,
-    face: mogambo_topology::FaceId,
-    p: Point3,
-) -> Result<(f64, OnFace), BooleanError> {
-    let res = body.tolerance().resolution();
-    let f = body.face(face);
-    let surface = body.surface(f.surface());
-    let name = || body.names().text(f.name()).to_owned();
-    let loops: Vec<Vec<Use<'_>>> = f
+/// The uses of a face's edges, loop by loop, as the booleans draw them.
+fn uses_of(body: &Body, face: mogambo_topology::FaceId) -> Vec<Vec<Use<'_>>> {
+    body.face(face)
         .loops()
         .iter()
         .map(|&l| {
@@ -157,7 +145,175 @@ pub fn point_on_face(
                 })
                 .collect()
         })
-        .collect();
+        .collect()
+}
+
+/// One edge of a face as it runs in the face's own parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeInFace {
+    /// The use of the edge. `None` for the stretch a loop is drawn along
+    /// where it passes through a pole, which is no edge: there the surface
+    /// comes to a point, and every `u` is the same place.
+    pub coedge: Option<mogambo_topology::CoedgeId>,
+    /// Parameters of the edge's curve, in the order the loop runs.
+    pub t: Vec<f64>,
+    /// The surface's `(u, v)` at each of them. On a surface that closes on
+    /// itself they are unwrapped: they run on without a jump along the
+    /// whole loop, so an edge used twice, as a seam is, is drawn twice, a
+    /// period apart.
+    pub uv: Vec<[f64; 2]>,
+}
+
+/// A face drawn in its surface's own parameters: every edge of every loop
+/// as a curve in `(u, v)`, the region to the left of the outer loop and to
+/// the right of the holes. This is the one drawing the booleans, point
+/// queries and, later, meshing and sewing work from (records 0013, 0020).
+#[derive(Debug, Clone)]
+pub struct FaceOutline {
+    domain: Domain,
+    loops: Vec<Vec<EdgeInFace>>,
+}
+
+impl FaceOutline {
+    /// The loops, the outer one first as the face has them, each edge in
+    /// the order the loop runs.
+    pub fn loops(&self) -> &[Vec<EdgeInFace>] {
+        &self.loops
+    }
+
+    /// The signed area of each loop in the drawing with the surface
+    /// unrolled, positive for a loop that runs anticlockwise. It says
+    /// which way a loop runs and which loop holds which; it is not a
+    /// measure. On a plane or a cylinder bounded by lines and circles it
+    /// is the true area, but any other edge is taken along the chords
+    /// between its drawn points, and on other surfaces unrolling
+    /// stretches. Areas are measured by the mass properties.
+    pub fn unrolled_areas(&self) -> Vec<f64> {
+        (0..self.domain.loops.len())
+            .map(|i| self.domain.area(i))
+            .collect()
+    }
+
+    /// The `(u, v)` of the point of an edge at its curve's parameter `t`,
+    /// exactly, and continuous with the drawing: the point is dropped
+    /// onto the surface and unwrapped to lie by the drawn point nearest
+    /// in `t`.
+    pub fn at(&self, body: &Body, edge: &EdgeInFace, t: f64) -> Option<[f64; 2]> {
+        let coedge = body.coedge(edge.coedge?);
+        let curve = body.curve(body.edge(coedge.edge()).curve());
+        let nearest = (0..edge.t.len())
+            .min_by(|&a, &b| (edge.t[a] - t).abs().total_cmp(&(edge.t[b] - t).abs()))?;
+        let [su, sv] = self.domain.scales();
+        let near = [edge.uv[nearest][0] * su, edge.uv[nearest][1] * sv];
+        let drawn = self.domain.image(curve.point(t), near);
+        Some([drawn[0] / su, drawn[1] / sv])
+    }
+
+    /// Where `p`, a point on the face's surface, lies relative to the
+    /// face. A point within ten resolutions of an edge is on it.
+    pub fn place(&self, body: &Body, p: Point3) -> OnFace {
+        match self
+            .domain
+            .contains(p, 10.0 * body.tolerance().resolution())
+        {
+            Containment::Inside => OnFace::Inside,
+            Containment::Boundary => OnFace::Edge,
+            Containment::Outside => OnFace::Outside,
+        }
+    }
+}
+
+/// Draws `face` in its surface's own parameters. Refused for a face whose
+/// boundary cannot be drawn: one through more than two poles.
+pub fn face_outline(
+    body: &Body,
+    face: mogambo_topology::FaceId,
+) -> Result<FaceOutline, BooleanError> {
+    let f = body.face(face);
+    let surface = body.surface(f.surface());
+    let uses = uses_of(body, face);
+    let outer = if f.sense() == Sense::Same { 1.0 } else { -1.0 };
+    let res = body.tolerance().resolution();
+    let domain =
+        Domain::new(surface, &uses, res, outer).ok_or_else(|| BooleanError::Unsupported {
+            a: body.names().text(f.name()).to_owned(),
+            b: String::from("its own boundary"),
+            what: "a face bounded by curves not handled yet",
+        })?;
+    let [su, sv] = domain.scales();
+    let unscaled = |p: [f64; 2]| [p[0] / su, p[1] / sv];
+    let mut loops = Vec::with_capacity(uses.len());
+    for (k, l) in f.loops().iter().enumerate() {
+        let coedges = body.loop_(*l).coedges();
+        // A loop through a pole is drawn from the pole on.
+        let first = (0..uses[k].len())
+            .find(|&i| !matches!(surface, Surface::Plane(_)) && domain.is_pole(uses[k][i].start))
+            .unwrap_or(0);
+        let mut next = 0;
+        let mut edges = Vec::with_capacity(domain.loops[k].len());
+        for seg in &domain.loops[k] {
+            if let Seg2::Pole { a, b } = seg {
+                edges.push(EdgeInFace {
+                    coedge: None,
+                    t: Vec::new(),
+                    uv: vec![unscaled(*a), unscaled(*b)],
+                });
+                continue;
+            }
+            let i = (first + next) % coedges.len();
+            next += 1;
+            let u = &uses[k][i];
+            let (ta, tb) = match u.sense {
+                Sense::Same => (u.t0, u.t1),
+                Sense::Reversed => (u.t1, u.t0),
+            };
+            let (t, uv) = match seg {
+                Seg2::Line { a, b } => (vec![ta, tb], vec![unscaled(*a), unscaled(*b)]),
+                Seg2::Arc { c, r, start, sweep } => {
+                    let steps =
+                        ((sweep.abs() / (mogambo_geometry::TAU / 64.0)).ceil() as usize).max(2);
+                    (0..=steps)
+                        .map(|j| {
+                            let share = j as f64 / steps as f64;
+                            let (sin, cos) = scalar::sin_cos(start + sweep * share);
+                            (
+                                ta + (tb - ta) * share,
+                                unscaled([c[0] + r * cos, c[1] + r * sin]),
+                            )
+                        })
+                        .unzip()
+                }
+                Seg2::Curve { ts, pts, .. } => {
+                    (ts.clone(), pts.iter().map(|p| unscaled(*p)).collect())
+                }
+                Seg2::Pole { .. } => unreachable!("handled above"),
+            };
+            edges.push(EdgeInFace {
+                coedge: Some(coedges[i]),
+                t,
+                uv,
+            });
+        }
+        loops.push(edges);
+    }
+    Ok(FaceOutline { domain, loops })
+}
+
+/// Where `p` lies relative to face `face` of `body`, exactly: `p` is
+/// dropped onto the face's surface, and the point it lands on is placed
+/// against the face's own edges, drawn in the surface's parameters as the
+/// booleans draw them. Returns how far `p` was from the surface as well. A
+/// point within ten resolutions of an edge is on it (record 0006).
+pub fn point_on_face(
+    body: &Body,
+    face: mogambo_topology::FaceId,
+    p: Point3,
+) -> Result<(f64, OnFace), BooleanError> {
+    let res = body.tolerance().resolution();
+    let f = body.face(face);
+    let surface = body.surface(f.surface());
+    let name = || body.names().text(f.name()).to_owned();
+    let loops = uses_of(body, face);
     let outer = if f.sense() == Sense::Same { 1.0 } else { -1.0 };
     let domain =
         Domain::new(surface, &loops, res, outer).ok_or_else(|| BooleanError::Unsupported {

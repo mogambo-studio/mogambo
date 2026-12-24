@@ -20,7 +20,10 @@ mod shell;
 mod sweep;
 
 pub use blend::{Blend, BlendError, blend};
-pub use boolean::{BooleanError, BooleanOp, OnFace, boolean, point_on_face, surfaces_meet};
+pub use boolean::{
+    BooleanError, BooleanOp, EdgeInFace, FaceOutline, OnFace, boolean, face_outline, point_on_face,
+    surfaces_meet,
+};
 pub use extrude::{ExtrudeError, extrude};
 pub use hollow::{HollowError, hollow, push_face, remove_face};
 pub use loft::{LoftError, loft, loft_guided, loft_through};

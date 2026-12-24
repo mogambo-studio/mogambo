@@ -355,6 +355,11 @@ impl Command {
             "measure.mass" => Self::MeasureMass {
                 body: f.req("body", string)?,
             },
+            "export.picture" => Self::ExportPicture {
+                bodies: f.req("bodies", strings)?,
+                file: f.req("file", string)?,
+                size: f.opt("size", numbers::<2>)?,
+            },
             "export.stl" => Self::ExportStl {
                 bodies: f.req("bodies", strings)?,
                 file: f.req("file", string)?,

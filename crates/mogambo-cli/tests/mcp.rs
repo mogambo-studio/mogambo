@@ -144,6 +144,30 @@ fn an_agent_builds_and_exports_a_bracket() {
     );
     assert!(!failed, "{text}");
     assert!(files.join("bracket-doc.step").exists());
+    // The reply shows what was built: a PNG picture after the text, which
+    // is not left among the files.
+    let reply = s.request(
+        "tools/call",
+        Value::object([
+            ("name", Value::from("build_document")),
+            (
+                "arguments",
+                Value::object([("source", Value::from(source.as_str()))]),
+            ),
+        ]),
+    );
+    let content = at(&reply, &["result", "content"]).as_array().unwrap();
+    assert_eq!(content.len(), 2);
+    assert_eq!(at(&content[1], &["type"]).as_str(), Some("image"));
+    assert_eq!(at(&content[1], &["mimeType"]).as_str(), Some("image/png"));
+    // "iVBORw0KGgo" is the PNG signature in base64.
+    assert!(
+        at(&content[1], &["data"])
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo")
+    );
+    assert!(!files.join("mogambo-preview.png").exists());
     let (format, _) = s.call("document_format", j("{}"));
     assert!(format.contains("expect volume"));
 

@@ -4,6 +4,7 @@
 //! free of I/O and every output can be checked in memory. The same input
 //! always gives the same bytes.
 
+pub mod picture;
 pub mod step;
 pub mod step_read;
 pub mod stl;

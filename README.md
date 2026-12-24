@@ -130,7 +130,10 @@ Protocol on standard input and output. Register that command with any MCP
 client. The server offers tools to read the command reference and run
 batches of commands (all or nothing), to read or reset the session's
 document, and to build a whole document source with its expectations
-checked (`build_document`, with `document_format` describing the format). Exported files are written to `<dir>` and nowhere else.
+checked (`build_document`, with `document_format` describing the format).
+Every build and every batch that leaves a body answers with a picture of
+the model as well as the numbers, so the assistant, and you in its chat,
+see what was made. Exported files are written to `<dir>` and nowhere else.
 
 The command reference is
 [`crates/mogambo-engine/src/reference.md`](crates/mogambo-engine/src/reference.md).

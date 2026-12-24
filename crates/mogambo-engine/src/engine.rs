@@ -165,6 +165,7 @@ impl Engine {
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::ExportStl { .. }
+            | Command::ExportPicture { .. }
             | Command::Export3mf { .. }
             | Command::ExportStep { .. }
             | Command::ExportView { .. } => {

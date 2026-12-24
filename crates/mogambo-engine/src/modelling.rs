@@ -5,6 +5,8 @@ use mogambo_exchange::{checksum, step, stl, threemf, view};
 /// The mesh file formats.
 #[derive(Clone, Copy)]
 enum MeshFormat {
+    /// A picture of this width and height.
+    Picture(usize, usize),
     Stl,
     ThreeMf,
     View,
@@ -377,6 +379,22 @@ impl Engine {
                 file,
                 chord,
             } => self.export_mesh(bodies, file, *chord, MeshFormat::Stl),
+            Command::ExportPicture { bodies, file, size } => {
+                let [w, h] = size.unwrap_or([640.0, 480.0]);
+                let whole = |v: f64| v.fract() == 0.0 && (16.0..=2048.0).contains(&v);
+                if !(whole(w) && whole(h)) {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`size` is a width and height in whole pixels, from 16 to 2048",
+                    ));
+                }
+                self.export_mesh(
+                    bodies,
+                    file,
+                    None,
+                    MeshFormat::Picture(w as usize, h as usize),
+                )
+            }
             Command::Export3mf {
                 bodies,
                 file,
@@ -402,6 +420,7 @@ impl Engine {
         validate_file_name(
             file,
             match format {
+                MeshFormat::Picture(..) => ".png",
                 MeshFormat::Stl => ".stl",
                 MeshFormat::ThreeMf => ".3mf",
                 MeshFormat::View => ".mview",
@@ -438,6 +457,10 @@ impl Engine {
         }
         let mm = self.tolerance.unit().millimetres();
         let bytes = match format {
+            MeshFormat::Picture(w, h) => {
+                let plain: Vec<&mogambo_modeling::Mesh> = meshes.iter().map(|p| &p.mesh).collect();
+                mogambo_exchange::picture::to_png(&plain, w, h)
+            }
             MeshFormat::Stl => {
                 let plain: Vec<mogambo_modeling::Mesh> =
                     meshes.iter().map(|p| p.mesh.clone()).collect();
@@ -499,6 +522,21 @@ impl Engine {
             .bodies
             .get(id)
             .ok_or_else(|| unknown(id, "body", self.state.bodies.keys().map(String::as_str)))
+    }
+
+    /// A PNG picture of every body there is, or `None` if there are none
+    /// or one cannot be meshed. Nothing in the document changes.
+    pub fn picture(&self, width: usize, height: usize) -> Option<Vec<u8>> {
+        if self.state.bodies.is_empty() {
+            return None;
+        }
+        let options = MeshOptions::for_tolerance(&self.tolerance);
+        let mut meshes = Vec::with_capacity(self.state.bodies.len());
+        for body in self.state.bodies.values() {
+            meshes.push(tessellate_parts(body, &options).ok()?.mesh);
+        }
+        let all: Vec<&mogambo_modeling::Mesh> = meshes.iter().collect();
+        Some(mogambo_exchange::picture::to_png(&all, width, height))
     }
 
     /// Checks that a plane can be resolved now, without making anything.

@@ -127,6 +127,11 @@ ISO 273 medium) or `"tapped"` (the tap drill). `"depth"` makes it blind;
 without it the hole goes through every body. `"counterbore": [diameter,
 depth]` or `"countersink": [diameter, angle in degrees]` shape its mouth.
 
+`{"op": "export.picture", "bodies": ["b"], "file": "b.png"}` draws the
+bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
+the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
+given. It is for looking at what was built, not for measuring.
+
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the
 `open` cap (`end`, `start` or `none`) removed; the profile is offset inward

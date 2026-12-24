@@ -248,6 +248,18 @@ pub enum Command {
         body: String,
     },
 
+    /// Draws bodies as a PNG picture, shaded, seen from above a corner:
+    /// what an assistant is shown of what it built.
+    ExportPicture {
+        /// The bodies to draw.
+        bodies: Vec<String>,
+        /// The file name, ending in `.png`.
+        file: String,
+        /// The picture's width and height in pixels, from 16 to 2048 each.
+        /// Defaults to 640 by 480.
+        size: Option<[f64; 2]>,
+    },
+
     /// Meshes bodies and writes them as one binary STL file, in
     /// millimetres whatever the document's unit.
     ///

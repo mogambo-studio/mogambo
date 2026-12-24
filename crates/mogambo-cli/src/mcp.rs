@@ -84,7 +84,7 @@ fn tools() -> Value {
 const TOOLS: &str = r#"[
         {
             "name": "run",
-            "description": "Runs commands on the document, all or nothing, and returns each command's result and the document afterwards. See the `reference` tool for every command.",
+            "description": "Runs commands on the document, all or nothing, and returns each command's result, the document afterwards, and a picture of its bodies. See the `reference` tool for every command.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -125,7 +125,7 @@ const TOOLS: &str = r#"[
         },
         {
             "name": "build_document",
-            "description": "Builds a Mogambo document, the readable source format with parameters, sketches, features and expectations (see the `document_format` tool), checks its expectations and returns the result. Optionally exports every body to the files named. Separate from the session's document.",
+            "description": "Builds a Mogambo document, the readable source format with parameters, sketches, features and expectations (see the `document_format` tool), checks its expectations and returns the result with a picture of what was built. Optionally exports every body to the files named. Separate from the session's document.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -154,6 +154,48 @@ const DOCUMENT_FORMAT: &str = concat!(
     include_str!("../../../docs/format/examples/bracket.mog"),
     "```\n"
 );
+
+/// The name the picture of a built document travels under; never written.
+const PREVIEW: &str = "mogambo-preview.png";
+
+/// Base64, as MCP carries images (RFC 4648).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (k, &b)| n | (u32::from(b) << (16 - 8 * k)));
+        for k in 0..4 {
+            if k <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * k)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// A result's text, and a picture of the model after it if there is one.
+fn pictured_result(text: String, is_error: bool, picture: Option<&[u8]>) -> Value {
+    let mut content = vec![Value::object([
+        ("type", Value::from("text")),
+        ("text", Value::from(text)),
+    ])];
+    if let Some(png) = picture {
+        content.push(Value::object([
+            ("type", Value::from("image")),
+            ("data", Value::from(base64(png))),
+            ("mimeType", Value::from("image/png")),
+        ]));
+    }
+    Value::object([
+        ("content", Value::Array(content)),
+        ("isError", Value::from(is_error)),
+    ])
+}
 
 fn text_result(text: String, is_error: bool) -> Value {
     Value::object([
@@ -277,7 +319,19 @@ impl Server {
                         }
                     });
                 }
-                let report = mogambo_document::build_exporting(source, &after);
+                // A picture of every body too, for the reply alone.
+                let mut report = mogambo_document::build_then(source, &|bodies| {
+                    let mut all = after.clone();
+                    if !bodies.is_empty() {
+                        all.push(mogambo_engine::Command::ExportPicture {
+                            bodies: bodies.to_vec(),
+                            file: PREVIEW.to_owned(),
+                            size: None,
+                        });
+                    }
+                    all
+                });
+                let picture = report.files.remove(PREVIEW);
                 let mut reply = report.to_json();
                 if report.error.is_none() {
                     let mut written = Vec::new();
@@ -292,7 +346,11 @@ impl Server {
                         reply.set("written", Value::from(written));
                     }
                 }
-                Ok(text_result(reply.to_pretty(), !report.is_ok()))
+                Ok(pictured_result(
+                    reply.to_pretty(),
+                    !report.is_ok(),
+                    picture.as_deref(),
+                ))
             }
             "new_document" => {
                 let units = args.get("units").and_then(Value::as_str).unwrap_or("mm");
@@ -324,7 +382,16 @@ impl Server {
                         reply.set("written", Value::from(written));
                     }
                 }
-                Ok(text_result(reply.to_pretty(), failed))
+                let picture = if failed {
+                    None
+                } else {
+                    self.engine.picture(640, 480)
+                };
+                Ok(pictured_result(
+                    reply.to_pretty(),
+                    failed,
+                    picture.as_deref(),
+                ))
             }
             _ => Err((-32602, format!("no tool named {name}"))),
         }

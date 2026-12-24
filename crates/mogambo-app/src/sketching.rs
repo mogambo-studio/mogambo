@@ -29,6 +29,8 @@ pub enum Shape {
     Circle(At, f64),
     /// An arc anticlockwise about a centre, from one place to another.
     Arc(At, At, At),
+    /// A straight slot: two centres and the radius of its round ends.
+    Slot(At, At, f64),
 }
 
 /// The kinds of constraint the interface may add.
@@ -258,6 +260,49 @@ pub fn draw(source: &str, sketch: &str, shape: &Shape) -> Result<(String, Vec<St
             let n = namer.next("c");
             added.push(format!("circle {n} centre {pc} radius {}", number(*r)));
             vec![pc]
+        }
+        Shape::Slot(a, b, r) => {
+            if !(r.is_finite() && *r > 0.0) {
+                return Err(String::from("a slot needs a width"));
+            }
+            let (At::New(ax, ay), At::New(bx, by)) = (corner(s, a)?, corner(s, b)?) else {
+                unreachable!("corners are coordinates")
+            };
+            let l = len(bx - ax, by - ay);
+            if l < 1e-9 {
+                return Err(String::from("a slot needs two different centres"));
+            }
+            // Across the slot, to the left of the way from a to b.
+            let (nx, ny) = (-(by - ay) / l * r, (bx - ax) / l * r);
+            let pa = place(a, &mut added, &mut namer)?;
+            let pb = place(b, &mut added, &mut namer)?;
+            if pa == pb {
+                return Err(String::from("a slot needs two different centres"));
+            }
+            // Round the outline anticlockwise: along the right side, about
+            // the far centre, back along the left side, about the near one.
+            let right_a = place(&At::New(ax - nx, ay - ny), &mut added, &mut namer)?;
+            let right_b = place(&At::New(bx - nx, by - ny), &mut added, &mut namer)?;
+            let left_b = place(&At::New(bx + nx, by + ny), &mut added, &mut namer)?;
+            let left_a = place(&At::New(ax + nx, ay + ny), &mut added, &mut namer)?;
+            let (side1, far, side2, near) = (
+                namer.next("l"),
+                namer.next("a"),
+                namer.next("l"),
+                namer.next("a"),
+            );
+            added.push(format!("line {side1} from {right_a} to {right_b}"));
+            added.push(format!("arc {far} centre {pb} from {right_b} to {left_b}"));
+            added.push(format!("line {side2} from {left_b} to {left_a}"));
+            added.push(format!("arc {near} centre {pa} from {left_a} to {right_a}"));
+            // Its sides stay tangent to its ends, and its ends alike.
+            for side in [&side1, &side2] {
+                for end in [&far, &near] {
+                    added.push(format!("tangent {side} {end}"));
+                }
+            }
+            added.push(format!("equal_radius {near} {far}"));
+            vec![pa, pb]
         }
         Shape::Arc(c, a, b) => {
             // A new end point goes on the circle the start sets.
@@ -545,5 +590,36 @@ mod tests {
         let out = delete(&src, "s", &["a".into()]).unwrap();
         assert!(out.contains("point b") && !out.contains("line"), "{out}");
         builds(&out);
+    }
+
+    #[test]
+    fn a_slot_is_two_sides_tangent_to_two_round_ends() {
+        let doc = "mogambo 0\nunits mm\nkernel 1\n\nsketch s on xy {\n}\n";
+        let (source, centres) = draw(
+            doc,
+            "s",
+            &Shape::Slot(At::New(0.0, 0.0), At::New(30.0, 0.0), 5.0),
+        )
+        .unwrap();
+        assert_eq!(centres, ["p1", "p2"]);
+        for line in [
+            "point p3 at (0, -5)",
+            "point p6 at (0, 5)",
+            "line l1 from p3 to p4",
+            "arc a1 centre p2 from p4 to p5",
+            "arc a2 centre p1 from p6 to p3",
+            "tangent l2 a2",
+            "equal_radius a2 a1",
+        ] {
+            assert!(source.contains(line), "{line}\n{source}");
+        }
+        // It builds, solved, into the slot's solid: a 30 by 10 rectangle
+        // and a circle of radius 5, 4 thick.
+        let text = format!(
+            "{source}\nextrude e {{\n  sketch = s\n  distance = 4\n}}\n\nexpect volume(e) = (30 * 10 + 3.141592653589793 * 25) * 4\n"
+        );
+        let report = mogambo_document::build(&text);
+        assert!(report.error.is_none(), "{:?}", report.error);
+        assert!(report.is_ok(), "{:?}", report.expectations);
     }
 }

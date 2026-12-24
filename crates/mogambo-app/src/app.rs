@@ -217,7 +217,9 @@ impl App {
                         }
                     }
                     "sketchNew" | "sketchDraw" | "sketchConstrain" | "sketchDelete"
-                    | "sketchTrim" | "sketchOffset" => match self.sketch_edit(op, &req) {
+                    | "sketchTrim" | "sketchExtend" | "sketchOffset" => match self
+                        .sketch_edit(op, &req)
+                    {
                         Ok(edit) => {
                             actions.push(Action::Retitle);
                             let mut v =
@@ -626,13 +628,20 @@ impl App {
                             .ok_or("a circle needs a radius")?,
                     ),
                     "arc" => Shape::Arc(at(0)?, at(1)?, at(2)?),
+                    "slot" => Shape::Slot(
+                        at(0)?,
+                        at(1)?,
+                        req.get("radius")
+                            .and_then(Value::as_f64)
+                            .ok_or("a slot needs a width")?,
+                    ),
                     other => return Err(format!("no drawing tool is called \"{other}\"")),
                 };
                 let (source, points) = crate::sketching::draw(&self.source, &sketch, &shape)?;
                 self.source = source;
                 return Ok(SketchEdit::Drew(points));
             }
-            "sketchTrim" => {
+            "sketchTrim" | "sketchExtend" => {
                 let xy = req
                     .get("at")
                     .and_then(Value::as_array)
@@ -640,7 +649,21 @@ impl App {
                     .filter(|a| a.len() == 2)
                     .ok_or("a trim needs the place clicked, as [x, y]")?;
                 (
-                    crate::trimming::trim(&self.source, &sketch, &text("curve"), [xy[0], xy[1]])?,
+                    if op == "sketchExtend" {
+                        crate::trimming::extend(
+                            &self.source,
+                            &sketch,
+                            &text("curve"),
+                            [xy[0], xy[1]],
+                        )?
+                    } else {
+                        crate::trimming::trim(
+                            &self.source,
+                            &sketch,
+                            &text("curve"),
+                            [xy[0], xy[1]],
+                        )?
+                    },
                     None,
                 )
             }

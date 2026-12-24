@@ -326,7 +326,16 @@ const deleteButton = /** @type {HTMLButtonElement} */ ($("sketch-delete"));
 const offsetButton = /** @type {HTMLButtonElement} */ ($("sketch-offset"));
 
 /** Points of each tool before it makes its shape. */
-const CLICKS = /** @type {Record<string, number>} */ ({ line: 2, rectangle: 2, circle: 2, arc: 3 });
+const CLICKS = /** @type {Record<string, number>} */ ({ line: 2, rectangle: 2, circle: 2, arc: 3, slot: 3 });
+
+/**
+ * Half a slot's width: how far `q` is from the line through its centres.
+ * @param {[number, number]} a @param {[number, number]} b @param {[number, number]} q
+ */
+function slotRadius(a, b, q) {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return l > 0 ? Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l : 0;
+}
 
 const sketcher = {
   /** @type {string | null} */
@@ -396,7 +405,11 @@ const sketcher = {
         ? "Click to choose · Shift-click to add · Drag points to move them"
         : tool === "trim"
           ? "Trim: click the piece of a curve to cut away · Esc to stop"
-          : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
+          : tool === "extend"
+            ? "Extend: click a line near the end to carry on to the next curve · Esc to stop"
+            : tool === "slot"
+              ? "Slot: click its two centres, then its width · Esc to stop"
+              : `${tool[0].toUpperCase()}${tool.slice(1)}: click to place · Esc to stop`;
     this.update();
   },
 
@@ -433,6 +446,14 @@ const sketcher = {
       }
       this.hideDimension();
       this.update();
+      return;
+    }
+    if (this.tool === "extend") {
+      // The end of the line nearer the click goes on to the next curve.
+      if (hit.curve) {
+        this.chosen.clear();
+        this.edit("sketchExtend", { sketch: this.sketch, curve: hit.curve, at: p });
+      }
       return;
     }
     if (this.tool === "trim") {
@@ -473,6 +494,14 @@ const sketcher = {
       }
       fields.at = [at[0]];
       fields.radius = Math.hypot(r[0] - c[0], r[1] - c[1]);
+    }
+    if (this.tool === "slot") {
+      const [a, b, q] = at.map((p) => this.where(p));
+      if (!a || !b || !q) {
+        return;
+      }
+      fields.at = [at[0], at[1]];
+      fields.radius = slotRadius(a, b, q);
     }
     const tool = this.tool;
     const reply = await this.edit("sketchDraw", fields);
@@ -707,6 +736,16 @@ const sketcher = {
         return [[a, [q[0], a[1]], q, [a[0], q[1]], a]];
       case "circle":
         return [arc(a, Math.hypot(q[0] - a[0], q[1] - a[1]), 0, 2 * Math.PI)];
+      case "slot": {
+        if (!b) return [[a, q]];
+        const r = slotRadius(a, b, q);
+        const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (!(r > 0)) return [[a, b]];
+        // One outline: about the far centre, then about the near one.
+        const far = arc(b, r, t - Math.PI / 2, t + Math.PI / 2);
+        const near = arc(a, r, t + Math.PI / 2, t + (3 * Math.PI) / 2);
+        return [[...far, ...near, far[0]]];
+      }
       case "arc": {
         if (!b) return [[a, q]];
         const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -992,7 +1031,7 @@ newSketch.addEventListener("change", async () => {
 });
 
 /** @type {Record<string, string>} */
-const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", t: "trim" };
+const TOOL_KEYS = { l: "line", r: "rectangle", c: "circle", a: "arc", s: "slot", t: "trim", e: "extend" };
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && measure.on) {
     measure.toggle();

@@ -427,6 +427,69 @@ pub fn trim(source: &str, sketch: &str, curve: &str, click: P) -> Result<String,
     Ok(out)
 }
 
+/// Carries the end of line `curve` nearer `click` on to the first curve
+/// that lies beyond it, where it then stays. Returns the new source.
+pub fn extend(source: &str, sketch: &str, curve: &str, click: P) -> Result<String, String> {
+    let (curves, _) = solved(source, sketch)?;
+    let target = curves
+        .iter()
+        .find(|c| c.id == curve)
+        .ok_or_else(|| format!("no curve {curve} in {sketch}"))?;
+    let g = target.geo;
+    let Geo::Line { a, b } = g else {
+        return Err(String::from("only lines are extended so far"));
+    };
+    let tol = 1e-7 * dist(a, b).max(1.0);
+    let eps = tol / dist(a, b).max(tol);
+    // The end nearer the click, and how far past it each crossing lies.
+    let far = along(g, click) > 0.5;
+    let past = |q: P| {
+        let x = along(g, q);
+        if far { x - 1.0 } else { -x }
+    };
+    let mut reached: Option<(f64, P, &Curve)> = None;
+    for other in curves.iter().filter(|c| c.id != curve) {
+        for q in meet_whole(g, other.geo) {
+            let d = past(q);
+            if d > eps && on_drawn(other.geo, q, tol) && reached.is_none_or(|r| d < r.0) {
+                reached = Some((d, q, other));
+            }
+        }
+    }
+    let (_, q, onto) = reached.ok_or("nothing lies beyond that end of the line for it to reach")?;
+    let items = parse(source)?;
+    let (s, _) = find(&items, sketch)?;
+    let mut namer = Namer(names(s));
+    let old = &target.points[usize::from(far)];
+    let kept = &target.points[usize::from(!far)];
+    let pn = namer.next("p");
+    let point = format!("point {pn} at ({}, {})", number(q[0]), number(q[1]));
+    let line = if far {
+        format!("line {curve} from {kept} to {pn}")
+    } else {
+        format!("line {curve} from {pn} to {kept}")
+    };
+    // Whether anything else is drawn on, or holds, the end left behind.
+    let orphan = !s.lines.iter().any(|l| {
+        l.pos.line != target.line
+            && !matches!(&l.stmt, SketchStmt::Point { id, .. } if id == old)
+            && uses(&l.stmt).contains(&old.as_str())
+    });
+    let out = edit(
+        source,
+        sketch,
+        &[(target.line, line)],
+        &[stays_on(&pn, onto)],
+        Some((target.line, vec![point])),
+    )?;
+    let out = drop_measures(&out, sketch, curve)?;
+    if orphan {
+        crate::sketching::delete(&out, sketch, std::slice::from_ref(old))
+    } else {
+        Ok(out)
+    }
+}
+
 /// Removes the constraints on `curve`'s length, which trimming changes.
 fn drop_measures(source: &str, sketch: &str, curve: &str) -> Result<String, String> {
     let items = parse(source)?;
@@ -863,5 +926,28 @@ mod tests {
                 "no corner beside {old} at {want:?}\n{out}"
             );
         }
+    }
+
+    #[test]
+    fn extending_a_line_carries_its_end_to_the_next_curve() {
+        // A level line that stops short of an upright one, and of a circle
+        // beyond it.
+        let src = sketch_of(
+            "  point a at (0, 0)\n  point b at (10, 0)\n  point c at (20, -10)\n  point d at (20, 10)\n  point o at (40, 0)\n  line h from a to b\n  line v from c to d\n  circle k centre o radius 5\n",
+        );
+        let out = extend(&src, "s", "h", [9.0, 0.0]).unwrap();
+        let pts = builds(&out);
+        assert!(out.contains("line h from a to p1"), "{out}");
+        assert!(out.contains("point_on_line p1 v"), "{out}");
+        assert!(!pts.contains_key("b"), "the old end is gone\n{out}");
+        assert!(dist(pts["p1"], [20.0, 0.0]) < 1e-6, "{:?}", pts["p1"]);
+        // Again, and it goes on to the circle's near side.
+        let out = extend(&out, "s", "h", [19.0, 0.0]).unwrap();
+        let pts = builds(&out);
+        assert!(out.contains("point_on_circle p2 k"), "{out}");
+        assert!(dist(pts["p2"], [35.0, 0.0]) < 1e-6, "{:?}", pts["p2"]);
+        // Nothing lies beyond its other end.
+        let e = extend(&out, "s", "h", [1.0, 0.0]).unwrap_err();
+        assert!(e.contains("nothing lies beyond"), "{e}");
     }
 }

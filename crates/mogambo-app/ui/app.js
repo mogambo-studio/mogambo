@@ -291,7 +291,7 @@ function showReport(reply) {
         h.import,
         `${count(h.vertices, "vertex", "vertices")}, ${count(h.edges, "edge", "edges")} moved, by up to ${fmt(h.furthest)}`,
       );
-      head.className = "unmet";
+      head.className = "caution";
       return [head, ...h.moved.map((m) => row(`  ${m.what}`, fmt(m.by)))];
     }),
   );

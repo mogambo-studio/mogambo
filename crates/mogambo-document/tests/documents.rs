@@ -1308,6 +1308,23 @@ extrude block {{
         assert!(r.error.is_none(), "{at}: {:?}", r.error);
         assert!(r.is_ok(), "{at}: {:?}", r.expectations);
     }
+    // Both cut faces can be written: a quarter round of radius 3 about the
+    // block's corner, 3 deep, is cut into each part from the face the
+    // split left on it.
+    let pocket = |name: &str, face: &str, body: &str| {
+        format!(
+            "sketch {name}_s on {face} {{\n  point o at (0, 0)\n  circle c centre o radius 3\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = -3\n  operation = cut\n  body = {body}\n}}\n\n"
+        )
+    };
+    let quarter = "3.141592653589793 * 9 / 4 * 3";
+    let text = format!(
+        "{block}split top {{\n  body = block\n  at = plane(0, 0, 4, 0, 0, 1)\n}}\n\n{}{}expect volume(top) = 2400 - {quarter}\nexpect volume(block) = 1600 - {quarter}\n",
+        pocket("up", "start(top)", "top"),
+        pocket("down", "rest(top)", "block")
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
     // A plane that misses the body cuts nothing.
     let e = build(&format!(
         "{block}split top {{\n  body = block\n  at = plane(0, 0, 40, 0, 0, 1)\n}}\n"

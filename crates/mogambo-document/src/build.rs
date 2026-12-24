@@ -1495,7 +1495,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...) or of(<copy>, <face>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>) or rest(<split>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1518,6 +1518,9 @@ impl Builder {
         match (name.as_str(), args.len()) {
             ("end", 1) => Ok(format!("{feature}:cap.end")),
             ("start", 1) => Ok(format!("{feature}:cap.start")),
+            // Where a split cut the body that stayed; `start` is where it
+            // cut the body it made.
+            ("rest", 1) => Ok(format!("{feature}.rest:cap.start")),
             ("side", 2) => {
                 let Expr::Name(curve) = &args[1] else {
                     return Err(invalid(p, shape));

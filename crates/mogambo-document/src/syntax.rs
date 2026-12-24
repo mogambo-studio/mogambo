@@ -698,7 +698,7 @@ impl Parser {
                 normal: Box::new(normal),
                 x: Box::new(x),
             }
-        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side" | "merged" | "of"))
+        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side" | "merged" | "of" | "rest"))
         {
             Plane::Face(self.expr()?)
         } else {

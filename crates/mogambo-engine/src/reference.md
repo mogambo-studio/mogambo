@@ -138,7 +138,8 @@ given. It is for looking at what was built, not for measuring.
 `{"op": "body.split", "id": "top", "body": "block", "origin": [0, 0, 4], "normal": [0, 0, 1]}`
 cuts a body in two at a plane: the part on the side the normal points to
 becomes the body `top`, and the rest stays `block`. The cut face is
-`top:cap.start` on the new body and `top.rest:cap.start` on the old.
+`top:cap.start` on the new body and `top.rest:cap.start` on the old; in
+documents, `start(top)` and `rest(top)`.
 
 `{"op": "body.copy", "id": "second", "body": "first"}` makes a body
 `second` that is `first` as it stands. Its faces are named as the copy's

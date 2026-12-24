@@ -241,6 +241,19 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Cuts a body in two at a plane. The part on the side the normal
+    /// points to becomes a new body; the rest stays the body it was.
+    BodySplit {
+        /// Identifier for the new feature, and the new body.
+        id: String,
+        /// The body cut.
+        body: String,
+        /// A point on the plane, in model space.
+        origin: [f64; 3],
+        /// The plane's normal; any non-zero length.
+        normal: [f64; 3],
+    },
+
     /// Makes a body that is a copy of another as it is now. Its faces are
     /// named as the copy's instances of the original's:
     /// `copy[1]{box:cap.end}`.

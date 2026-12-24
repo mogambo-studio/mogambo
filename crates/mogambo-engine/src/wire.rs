@@ -331,6 +331,12 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "body.split" => Self::BodySplit {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                origin: f.req("origin", numbers::<3>)?,
+                normal: f.req("normal", numbers::<3>)?,
+            },
             "body.copy" => Self::BodyCopy {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

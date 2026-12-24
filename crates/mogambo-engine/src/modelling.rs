@@ -354,6 +354,50 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::BodySplit {
+                id,
+                body,
+                origin,
+                normal,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                let o = Point3::from_array(*origin);
+                let n = Vec3::from_array(*normal)
+                    .normalized()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| {
+                        CommandError::new(
+                            ErrorCode::InvalidValue,
+                            "the split's `normal` has no length",
+                        )
+                    })?;
+                if !o.is_finite() {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "the split's `origin` is not finite",
+                    ));
+                }
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Split {
+                        origin: o,
+                        normal: n,
+                    },
+                    operation: Operation::Cut,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[id];
+                Ok(Outcome::BodyCreated {
+                    body: id.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::BodyCopy { id, body } => {
                 self.fresh_id(id)?;
                 self.body(body)?;
@@ -1426,6 +1470,7 @@ impl Engine {
             Shape::Pattern { .. }
             | Shape::Combine { .. }
             | Shape::Copy { .. }
+            | Shape::Split { .. }
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
@@ -1449,6 +1494,66 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Split { origin, normal } = shape {
+            let target = body.as_deref().expect("a split acts on a body");
+            let failed = |why: String| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+            };
+            let current = self.body(target)?;
+            // How far the body reaches from the plane's point, every way.
+            let mut size: f64 = 0.0;
+            for v in current.vertex_ids() {
+                size = size.max((current.vertex(v).point() - *origin).norm());
+            }
+            for e in current.edge_ids() {
+                let edge = current.edge(e);
+                let curve = current.curve(edge.curve());
+                let [t0, t1] = edge.interval();
+                for k in 0..=16 {
+                    let p = curve.point(t0 + (t1 - t0) * f64::from(k) / 16.0);
+                    size = size.max((p - *origin).norm());
+                }
+            }
+            let frame = Frame3::new(*origin, *normal, Vec3::new(1.0, 0.0, 0.0))
+                .or_else(|| Frame3::new(*origin, *normal, Vec3::new(0.0, 1.0, 0.0)))
+                .ok_or_else(|| failed(String::from("the plane has no direction")))?;
+            // A block on each side of the plane, bigger than the body: what
+            // the body shares with each is one of the two parts.
+            let h = 2.0 * size + 1000.0 * self.tolerance.resolution();
+            let mut square = Sketch::new(self.tolerance);
+            let fail = |e: SketchError| failed(e.to_string());
+            let corners = [[-h, -h], [h, -h], [h, h], [-h, h]];
+            for (k, c) in corners.iter().enumerate() {
+                square
+                    .add_point(&format!("p{k}"), c[0], c[1])
+                    .map_err(fail)?;
+            }
+            for k in 0..4 {
+                square
+                    .add_line(
+                        &format!("l{k}"),
+                        &format!("p{k}"),
+                        &format!("p{}", (k + 1) % 4),
+                    )
+                    .map_err(fail)?;
+            }
+            let rest_id = format!("{id}.rest");
+            let ahead = mogambo_modeling::extrude(id, id, &square, frame, h)
+                .map_err(|e| failed(e.to_string()))?;
+            let behind = mogambo_modeling::extrude(&rest_id, &rest_id, &square, frame, -h)
+                .map_err(|e| failed(e.to_string()))?;
+            let part = |tool: &mogambo_topology::Body| {
+                boolean(current, tool, BooleanOp::Intersect)
+                    .map_err(|e| boolean_error(id, e))?
+                    .ok_or_else(|| {
+                        failed(format!("the plane does not pass through body \"{target}\""))
+                    })
+            };
+            let (front, rest) = (part(&ahead)?, part(&behind)?);
+            self.state.bodies.insert(id.clone(), front);
+            self.state.bodies.insert(target.to_owned(), rest);
             return Ok(());
         }
         if let Shape::Copy { source } = shape {

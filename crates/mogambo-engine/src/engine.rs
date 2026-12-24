@@ -83,6 +83,9 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// The feature's body cut at the plane through `origin` with unit
+    /// `normal`: the part ahead of it becomes a new body.
+    Split { origin: Point3, normal: Vec3 },
     /// A new body: another as it stands, its parts named as instances.
     Copy { source: String },
     /// The feature's body, moved.
@@ -172,6 +175,7 @@ impl Engine {
             | Command::BodyCombine { .. }
             | Command::BodyMove { .. }
             | Command::BodyCopy { .. }
+            | Command::BodySplit { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }

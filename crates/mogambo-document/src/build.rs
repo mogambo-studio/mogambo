@@ -264,6 +264,29 @@ fn direction(this: &Builder, e: &Expr, p: Pos, call: &str) -> R<Option<[f64; 3]>
     })
 }
 
+/// A plane in model space, as a point on it and its normal: an origin
+/// plane, or `plane(x, y, z, nx, ny, nz)`.
+fn plane_of(this: &Builder, e: &Expr, p: Pos) -> R<Option<([f64; 3], [f64; 3])>> {
+    Ok(match e {
+        Expr::Name(n) if n == "xy" => Some(([0.0; 3], [0.0, 0.0, 1.0])),
+        Expr::Name(n) if n == "yz" => Some(([0.0; 3], [1.0, 0.0, 0.0])),
+        Expr::Name(n) if n == "zx" => Some(([0.0; 3], [0.0, 1.0, 0.0])),
+        Expr::Call { name, args: a } if name == "plane" && a.len() == 6 => Some((
+            [
+                this.length(&a[0], p)?,
+                this.length(&a[1], p)?,
+                this.length(&a[2], p)?,
+            ],
+            [
+                this.as_dim(&a[3], p, NONE)?,
+                this.as_dim(&a[4], p, NONE)?,
+                this.as_dim(&a[5], p, NONE)?,
+            ],
+        )),
+        _ => None,
+    })
+}
+
 /// An axis in model space: a named one through the origin, or
 /// `axis(x, y, z, dx, dy, dz)`: a point on it and its direction.
 fn axis_line(this: &Builder, e: &Expr, p: Pos) -> R<Option<([f64; 3], [f64; 3])>> {
@@ -999,6 +1022,7 @@ impl Builder {
             "combine" => &["body", "with", "operation", "keep"],
             "move" => &["body", "along", "distance", "around", "angle"],
             "copy" => &["body"],
+            "split" => &["body", "at"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -1037,6 +1061,24 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "split" {
+            let (body, _) =
+                word("body")?.ok_or_else(|| invalid(pos, "`split` needs `body = ...`"))?;
+            let (at, ap) = args
+                .get("at")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`split` needs `at = ...`"))?;
+            let (origin, normal) = plane_of(self, at, ap)?
+                .ok_or_else(|| invalid(ap, "`at` is xy, yz, zx or plane(x, y, z, nx, ny, nz)"))?;
+            let command = Command::BodySplit {
+                id: f.id.clone(),
+                body,
+                origin,
+                normal,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "copy" {
             let (body, _) =
                 word("body")?.ok_or_else(|| invalid(pos, "`copy` needs `body = ...`"))?;
@@ -1242,25 +1284,9 @@ impl Builder {
                 .get("across")
                 .copied()
                 .ok_or_else(|| invalid(pos, "`mirror` needs `across = ...`"))?;
-            let shape = "`across` is xy, yz, zx or plane(x, y, z, nx, ny, nz)";
-            let (origin, normal) = match across {
-                Expr::Name(n) if n == "xy" => ([0.0; 3], [0.0, 0.0, 1.0]),
-                Expr::Name(n) if n == "yz" => ([0.0; 3], [1.0, 0.0, 0.0]),
-                Expr::Name(n) if n == "zx" => ([0.0; 3], [0.0, 1.0, 0.0]),
-                Expr::Call { name, args: a } if name == "plane" && a.len() == 6 => (
-                    [
-                        self.length(&a[0], ap)?,
-                        self.length(&a[1], ap)?,
-                        self.length(&a[2], ap)?,
-                    ],
-                    [
-                        self.as_dim(&a[3], ap, NONE)?,
-                        self.as_dim(&a[4], ap, NONE)?,
-                        self.as_dim(&a[5], ap, NONE)?,
-                    ],
-                ),
-                _ => return Err(invalid(ap, shape)),
-            };
+            let (origin, normal) = plane_of(self, across, ap)?.ok_or_else(|| {
+                invalid(ap, "`across` is xy, yz, zx or plane(x, y, z, nx, ny, nz)")
+            })?;
             let command = Command::FeatureMirror {
                 id: f.id.clone(),
                 feature,

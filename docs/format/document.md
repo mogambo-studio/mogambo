@@ -204,6 +204,12 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+split <name> {
+  body = <body>                                # cut in two at a plane
+  at = xy | yz | zx | plane(<x>, <y>, <z>, <nx>, <ny>, <nz>)
+}                                              # the part the normal points
+                                               # to becomes body <name>
+
 copy <name> {
   body = <body>                                # a new body <name>, the same
 }                                              # as this one is now

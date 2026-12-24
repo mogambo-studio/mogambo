@@ -1273,3 +1273,46 @@ expect interference(block, twin) = 0
         text
     );
 }
+
+#[test]
+fn bodies_split() {
+    // A 20 by 20 by 10 block cut 4 up: 6 above and 4 below; and cut on a
+    // slant through its middle, into equal halves.
+    let block = format!(
+        "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (20, 0)
+  point c at (20, 20)
+  point d at (0, 20)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude block {{
+  sketch = base
+  distance = 10
+}}
+
+"
+    );
+    for (at, ahead, behind) in [
+        ("plane(0, 0, 4, 0, 0, 1)", 2400.0, 1600.0),
+        ("plane(10, 10, 5, 1, 0, 1)", 2000.0, 2000.0),
+    ] {
+        let text = format!(
+            "{block}split top {{\n  body = block\n  at = {at}\n}}\n\nexpect volume(top) = {ahead}\nexpect volume(block) = {behind}\nexpect interference(top, block) = 0\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{at}: {:?}", r.error);
+        assert!(r.is_ok(), "{at}: {:?}", r.expectations);
+    }
+    // A plane that misses the body cuts nothing.
+    let e = build(&format!(
+        "{block}split top {{\n  body = block\n  at = plane(0, 0, 40, 0, 0, 1)\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("does not pass through"), "{}", e.message);
+}

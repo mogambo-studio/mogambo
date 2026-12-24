@@ -132,7 +132,7 @@ fn an_agent_builds_and_exports_a_bracket() {
 
     // A document, built with its expectations checked and exported.
     let source = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/format/examples/bracket.mog"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/format/examples/bracket.mogprt"),
     )
     .unwrap();
     let (text, failed) = s.call(

@@ -110,7 +110,7 @@ jobs:
           cargo build --locked --release -p mogambo-app
           mkdir -p out
           xvfb-run -a -s "-screen 0 1600x1000x24" \
-            target/release/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/snapshot-linux.png
+            target/release/mogambo-app docs/format/examples/wall-bracket.mogprt --snapshot out/snapshot-linux.png
           test "$(wc -c < out/snapshot-linux.png)" -gt 20000
       - name: Keep a key in the keyring and send it to a stand-in for the assistant's service
         run: |
@@ -158,7 +158,7 @@ jobs:
         run: |
           cargo build --locked --release -p mogambo-app
           mkdir -p out
-          target/release/mogambo-app.exe docs/format/examples/wall-bracket.mog --snapshot out/snapshot-windows.png
+          target/release/mogambo-app.exe docs/format/examples/wall-bracket.mogprt --snapshot out/snapshot-windows.png
           test "$(wc -c < out/snapshot-windows.png)" -gt 20000
       - name: Keep a key in Credential Manager and send it to a stand-in for the assistant's service
         shell: bash
@@ -312,7 +312,7 @@ jobs:
         run: oracle/bin/python tools/loose_oracle.py target/release/mogambo crates/mogambo-exchange/tests/data/plate-two-holes.step out/loose
       - name: Stage 1's done test, timed, read back by another kernel
         run: |
-          python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mog out/done
+          python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mogprt out/done
           oracle/bin/python tools/check_step.py out/done/part.step out/done/part.json
 
   determinism:

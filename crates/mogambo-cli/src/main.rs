@@ -11,8 +11,8 @@ mod serve;
 
 const USAGE: &str = "\
 Usage:
-  mogambo build <document.mog> [--export <file>]... [--output <file>] [--files <dir>]
-  mogambo fmt <document.mog> [--check | --write]
+  mogambo build <document.mogprt> [--export <file>]... [--output <file>] [--files <dir>]
+  mogambo fmt <document.mogprt> [--check | --write]
   mogambo import <file.step> [--export <file>]... [--files <dir>]
   mogambo run <script.json | -> [--output <file>] [--files <dir>]
   mogambo mcp [--files <dir>]

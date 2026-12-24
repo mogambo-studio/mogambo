@@ -1,7 +1,8 @@
 # The Mogambo document format, version 0
 
 A Mogambo document is the source of a model: text, UTF-8 with LF line
-endings, in the file extension `.mog`. Record 0010 explains why it is a small
+endings, in a file ending `.mogprt`: a part (record 0022 has every kind of
+file and its ending). Record 0010 explains why it is a small
 declarative language; this page specifies it. `examples/` holds complete
 documents, each of which builds and meets its expectations in the tests.
 

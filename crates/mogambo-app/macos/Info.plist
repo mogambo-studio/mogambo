@@ -30,14 +30,14 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Mogambo document</string>
+      <string>Mogambo part</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Owner</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>io.github.mogambo-studio.document</string>
+        <string>io.github.mogambo-studio.part</string>
       </array>
     </dict>
   </array>
@@ -45,9 +45,9 @@
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>io.github.mogambo-studio.document</string>
+      <string>io.github.mogambo-studio.part</string>
       <key>UTTypeDescription</key>
-      <string>Mogambo document</string>
+      <string>Mogambo part</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.plain-text</string>
@@ -56,7 +56,7 @@
       <dict>
         <key>public.filename-extension</key>
         <array>
-          <string>mog</string>
+          <string>mogprt</string>
         </array>
       </dict>
     </dict>

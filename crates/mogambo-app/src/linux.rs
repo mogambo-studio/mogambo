@@ -518,7 +518,7 @@ fn settle_changes() -> bool {
 
 fn save(ask_where: bool) -> bool {
     let path = if ask_where || with(|s| s.app.path().is_none()) {
-        match choose(true, "Untitled.mog", &[("Mogambo documents", "*.mog")]) {
+        match choose(true, "Untitled.mogprt", &[("Mogambo parts", "*.mogprt")]) {
             Some(p) => Some(p),
             None => return false,
         }
@@ -561,7 +561,7 @@ extern "C" fn menu_activated(_: P, data: P) {
             if !settle_changes() {
                 return;
             }
-            if let Some(path) = choose(false, "", &[("Mogambo documents", "*.mog")]) {
+            if let Some(path) = choose(false, "", &[("Mogambo parts", "*.mogprt")]) {
                 match with(|s| s.app.open(path)) {
                     Ok(state) => show_document(state),
                     Err(e) => alert("The document could not be opened.", &e),

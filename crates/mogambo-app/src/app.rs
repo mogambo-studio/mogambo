@@ -34,7 +34,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
 ];
 
 /// The document shown when the application starts with no file.
-const WELCOME: &str = include_str!("../../../docs/format/examples/wall-bracket.mog");
+const WELCOME: &str = include_str!("../../../docs/format/examples/wall-bracket.mogprt");
 
 /// A new, empty document.
 const BLANK: &str = "mogambo 0\nunits mm\nkernel 1\n\n";
@@ -931,13 +931,13 @@ mod tests {
     fn editing_marks_the_document_and_saving_clears_it() {
         let dir = std::env::temp_dir().join(format!("mogambo-app-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("part.mog");
+        let file = dir.join("part.mogprt");
         let mut app = App::new(None, None).unwrap();
         app.handle(r#"{"id": 1, "op": "edit", "source": "mogambo 0\nunits mm\nkernel 1\n"}"#);
         assert!(app.is_edited());
         app.save(Some(file.clone())).unwrap();
         assert!(!app.is_edited());
-        assert_eq!(app.title(), "part.mog — Mogambo");
+        assert_eq!(app.title(), "part.mogprt — Mogambo");
         let mut again = App::new(Some(file), None).unwrap();
         assert!(!again.is_edited());
         again.new_document();

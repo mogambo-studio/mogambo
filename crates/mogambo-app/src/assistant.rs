@@ -118,7 +118,7 @@ follows.\n\n";
 const FORMAT: &str = concat!(
     include_str!("../../../docs/format/document.md"),
     "\n## Example\n\n```\n",
-    include_str!("../../../docs/format/examples/bracket.mog"),
+    include_str!("../../../docs/format/examples/bracket.mogprt"),
     "```\n"
 );
 

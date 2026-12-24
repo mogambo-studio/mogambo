@@ -14,7 +14,7 @@
 
 An agent connected to `mogambo mcp` reads the format with the
 `document_format` tool and writes
-[`examples/wall-bracket.mog`](format/examples/wall-bracket.mog): parameters
+[`examples/wall-bracket.mogprt`](format/examples/wall-bracket.mogprt): parameters
 for every dimension in the prompt, an extruded base and upright, a revolved
 cut for each countersunk hole, an extruded cut for the gland hole, and
 expectations for the volume, area and number of faces. The expected volume
@@ -41,7 +41,7 @@ It then calls `build_document` with the text and `export: ["part.step"]`.
 
 ```
 cargo build --release --bin mogambo
-python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mog out/done
+python3 tools/done_test.py target/release/mogambo docs/format/examples/wall-bracket.mogprt out/done
 python3 tools/check_step.py out/done/part.step out/done/part.json   # needs cadquery-ocp
 ```
 

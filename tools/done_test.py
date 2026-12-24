@@ -1,7 +1,7 @@
 """Stage 1's done test: an agent builds a part from a document over MCP
 in under a second and exports STEP.
 
-Usage: python done_test.py MOGAMBO DOCUMENT.mog OUT_DIR
+Usage: python done_test.py MOGAMBO DOCUMENT.mogprt OUT_DIR
 
 Starts `MOGAMBO mcp`, sends the MCP handshake and one `build_document`
 call exporting `part.step`, as an agent would, and times the whole

@@ -1,6 +1,6 @@
 //! The Mogambo desktop application (record 0016).
 //!
-//! `mogambo-app [FILE.mog]` opens a document, or the welcome model if none
+//! `mogambo-app [FILE.mogprt]` opens a document, or the welcome model if none
 //! is given. `--snapshot FILE.png` renders the first frame to a file and
 //! quits: a check that window, web view, engine and viewport work
 //! together.

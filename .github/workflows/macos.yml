@@ -70,7 +70,7 @@ jobs:
           tools/macos-app.sh out/app
       - name: Open a model in the macOS app, render it and keep the picture
         run: |
-          out/app/Mogambo.app/Contents/MacOS/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/app/snapshot.png
+          out/app/Mogambo.app/Contents/MacOS/mogambo-app docs/format/examples/wall-bracket.mogprt --snapshot out/app/snapshot.png
           test "$(wc -c < out/app/snapshot.png)" -gt 20000
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

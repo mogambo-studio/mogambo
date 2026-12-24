@@ -927,9 +927,9 @@ fn save(ask: bool) -> bool {
     let path = if ask || with(|s| s.app.path().is_none()) {
         match choose(
             true,
-            "Untitled.mog",
-            &[("Mogambo documents", "*.mog")],
-            "mog",
+            "Untitled.mogprt",
+            &[("Mogambo parts", "*.mogprt")],
+            "mogprt",
         ) {
             Some(p) => Some(p),
             None => return false,
@@ -963,7 +963,7 @@ fn command(name: &str) {
             if !settle_changes() {
                 return;
             }
-            if let Some(path) = choose(false, "", &[("Mogambo documents", "*.mog")], "mog") {
+            if let Some(path) = choose(false, "", &[("Mogambo parts", "*.mogprt")], "mogprt") {
                 match with(|s| s.app.open(path)) {
                     Ok(state) => show_document(state),
                     Err(e) => alert("The document could not be opened.", &e),

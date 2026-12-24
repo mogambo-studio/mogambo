@@ -13,10 +13,10 @@ can do with the mouse, a program can do with the same command.
 | | | |
 |---|---|---|
 | ![An enclosure](docs/images/enclosure.png) | ![A flange](docs/images/flange.png) | ![A wall bracket](docs/images/wall-bracket.png) |
-| [An enclosure](docs/format/examples/enclosure.mog): rounded with ball corners, hollowed to even walls, drilled | [A flange](docs/format/examples/flange.mog) with a patterned bolt circle | [A wall bracket](docs/format/examples/wall-bracket.mog) with countersunk holes |
+| [An enclosure](docs/format/examples/enclosure.mogprt): rounded with ball corners, hollowed to even walls, drilled | [A flange](docs/format/examples/flange.mogprt) with a patterned bolt circle | [A wall bracket](docs/format/examples/wall-bracket.mogprt) with countersunk holes |
 
 Each of these is a short text document, built and checked on every change,
-and drawn by Mogambo itself: `mogambo build enclosure.mog --export
+and drawn by Mogambo itself: `mogambo build enclosure.mogprt --export
 enclosure.png`.
 
 Stage 1, the headless kernel, is complete: an agent builds a bracket with
@@ -66,10 +66,10 @@ The name is provisional.
 You need [Rust](https://rustup.rs). The repository pins the exact toolchain.
 
 ```sh
-cargo run --release --bin mogambo -- build docs/format/examples/bracket.mog --export bracket.step
+cargo run --release --bin mogambo -- build docs/format/examples/bracket.mogprt --export bracket.step
 ```
 
-[`bracket.mog`](docs/format/examples/bracket.mog) is a document: the source
+[`bracket.mogprt`](docs/format/examples/bracket.mogprt) is a document: the source
 of a part, readable and diffable, with its intended volume stated as an
 expectation that every build checks. The same part as a command script, the
 form agents and programs send, is
@@ -111,7 +111,7 @@ fix it.
 ## The application
 
 On a Mac, `tools/macos-app.sh` builds `target/macos/Mogambo.app` and a disk
-image to install it from; `cargo run --release -p mogambo-app -- FILE.mog`
+image to install it from; `cargo run --release -p mogambo-app -- FILE.mogprt`
 runs it straight from the source tree. Edit the document on the left and
 the model rebuilds as you type. Drag to orbit, shift-drag to pan, scroll or
 pinch to zoom; the face under the cursor is named in the status bar.

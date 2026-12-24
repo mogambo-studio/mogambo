@@ -9,7 +9,7 @@ fn examples() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "mog"))
+        .filter(|p| p.extension().is_some_and(|x| x == "mogprt"))
         .map(|p| {
             (
                 p.file_name().unwrap().to_string_lossy().into_owned(),
@@ -967,7 +967,7 @@ fn every_example_builds_and_meets_its_expectations() {
     let mut names: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "mog"))
+        .filter(|p| p.extension().is_some_and(|x| x == "mogprt"))
         .collect();
     names.sort();
     assert!(names.len() >= 6, "{names:?}");

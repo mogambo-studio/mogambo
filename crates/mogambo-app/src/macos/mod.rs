@@ -374,7 +374,11 @@ fn choose_open() -> Option<PathBuf> {
         let panel: Id = send0(class("NSOpenPanel") as Id, "openPanel");
         send1::<(), bool>(panel, "setAllowsMultipleSelection:", NO);
         send1::<(), bool>(panel, "setCanChooseDirectories:", NO);
-        let types: Id = send1(class("NSArray") as Id, "arrayWithObject:", ns_string("mog"));
+        let types: Id = send1(
+            class("NSArray") as Id,
+            "arrayWithObject:",
+            ns_string("mogprt"),
+        );
         send1::<(), Id>(panel, "setAllowedFileTypes:", types);
         if send0::<isize>(panel, "runModal") != 1 {
             return None;
@@ -453,7 +457,7 @@ fn settle_changes() -> bool {
 /// saved.
 fn save(ask: bool) -> bool {
     let path = if ask || with(|s| s.app.path().is_none()) {
-        match choose_save("Untitled.mog", &["mog"]) {
+        match choose_save("Untitled.mogprt", &["mogprt"]) {
             Some(p) => Some(p),
             None => return false,
         }

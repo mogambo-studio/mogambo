@@ -2904,3 +2904,60 @@ fn faces_are_found_by_kind_size_and_nearness() {
         assert!(e.message.contains(why), "{face}: {}", e.message);
     }
 }
+
+const PLATE_TWO_HOLES: &str =
+    include_str!("../../mogambo-exchange/tests/data/plate-two-holes.step");
+
+#[test]
+fn faces_of_an_imported_part_are_found_by_kind_size_and_nearness() {
+    use mogambo_document::{Files, build_in};
+    let dir = scratch("near");
+    std::fs::write(dir.join("cube.step"), CUBE).unwrap();
+    std::fs::write(dir.join("plate.step"), PLATE_TWO_HOLES).unwrap();
+    let files = Files::in_folder(&dir);
+    let pi = std::f64::consts::PI;
+    // The file is the 40 by 30 by 10 plate with holes through it of radius
+    // 3 at (10, 10) and radius 2 at (30, 6), written out and read back: by
+    // hand 12 000 - 130 pi, with eight faces. From (20, 8, 5) the wider
+    // hole's wall is nearer; the hole found is deleted, leaving the other.
+    let plate = format!("{HEAD}import plate from \"plate.step\"\n\n");
+    let text = format!(
+        "{plate}expect volume(plate) = {} within 0.0000001 %\nexpect faces(plate) = 8\n",
+        12000.0 - 130.0 * pi
+    );
+    let r = build_in(&text, &files, &|_| Vec::new());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    for (face, left) in [
+        ("near(plate, 20, 8, 5, cylinder)", 40.0),
+        ("near(plate, 20, 8, 5, cylinder, 2)", 90.0),
+        ("near(plate, 20, 8, 5, cylinder, 3)", 40.0),
+        ("near(plate, 31, 7, 2, cylinder)", 90.0),
+    ] {
+        let text = format!(
+            "{plate}delete gone {{\n  face = {face}\n}}\n\nexpect volume(plate) = {} within 0.0000001 %\nexpect faces(plate) = 7\n",
+            12000.0 - left * pi
+        );
+        let r = build_in(&text, &files, &|_| Vec::new());
+        assert!(r.error.is_none(), "{face}: {:?}", r.error);
+        assert!(r.is_ok(), "{face}: {:?}", r.expectations);
+    }
+    let e = build_in(
+        &format!("{plate}delete gone {{\n  face = near(plate, 20, 8, 5, cylinder, 5)\n}}\n"),
+        &files,
+        &|_| Vec::new(),
+    )
+    .error
+    .unwrap();
+    assert!(e.message.contains("none of radius 5"), "{}", e.message);
+    // The cube written in metres, 10 mm a side: the flat face nearest a
+    // point far out along x, off the middle so that no edge is as near, is
+    // one face, and pushed out by 5 it adds 500.
+    let text = format!(
+        "{HEAD}import cube from \"cube.step\"\n\npush out {{\n  face = near(cube, 1000, 1, 2, flat)\n  distance = 5\n}}\n\nexpect volume(cube) = 1500\n"
+    );
+    let r = build_in(&text, &files, &|_| Vec::new());
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let _ = std::fs::remove_dir_all(&dir);
+}

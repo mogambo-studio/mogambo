@@ -309,9 +309,10 @@ what later features added stays solid; a shell of a `body` works from the
 body's faces as they are, bosses, pockets and all, and its walls meet in
 mitres, and a round larger than the wall leaves a smaller round inside.
 The second is so far for bodies whose faces are flat, whole round holes
-and bosses square to them, or rounds along edges with the balls at their
-corners, and whose inside corners are square steps; others are refused
-with the reason.
+and bosses, cones between two circles, or rounds along edges with the
+balls at their corners, and whose inside corners are square steps; others,
+such as a countersink where a cone meets a hole's wall, are refused with
+the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

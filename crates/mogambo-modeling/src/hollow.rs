@@ -18,8 +18,11 @@
 //! and a ball's corner between three rounds the part of a ball's shell
 //! that the planes of its edges cut out.
 //!
-//! So far for bodies whose faces are flat, such cylinders, or balls'
-//! corners, with concave edges only at square steps.
+//! A cone between two circles gets the band between it and a cone like it
+//! a wall's thickness inside.
+//!
+//! So far for bodies whose faces are flat, such cylinders and cones, or
+//! balls' corners, with concave edges only at square steps.
 
 use core::fmt;
 
@@ -51,7 +54,7 @@ impl fmt::Display for HollowError {
             Self::BadThickness(t) => write!(f, "a wall cannot be {t} thick"),
             Self::Unsupported(what) => write!(
                 f,
-                "{what}: bodies are hollowed so far when their faces are flat, round holes and bosses square to them, or rounds along edges with their corners, and their inside corners are square steps"
+                "{what}: bodies are hollowed so far when their faces are flat, round holes and bosses, cones, or rounds along edges with their corners, and their inside corners are square steps"
             ),
             Self::TooThick => f.write_str("the walls would meet: there is nothing left to hollow"),
             Self::Tool(why) => write!(f, "a wall could not be made: {why}"),
@@ -62,12 +65,114 @@ impl fmt::Display for HollowError {
 
 impl std::error::Error for HollowError {}
 
-/// One edge of a face's outline: where it starts, in the face's plane, the
-/// way out of the face across it, and how far the slab goes on past it.
-struct Side {
-    start: [f64; 2],
-    out: [f64; 2],
-    grow: f64,
+/// One edge of a face's outline, moved out of the face by what its slab
+/// goes on past it: a straight edge, as the line `out · q = at`, or an arc,
+/// as its circle. Both keep where the edge started before it was moved.
+enum Side {
+    Line {
+        start: [f64; 2],
+        out: [f64; 2],
+        at: f64,
+    },
+    Arc {
+        start: [f64; 2],
+        centre: [f64; 2],
+        /// The arc's own radius, and the radius moved out.
+        radius: [f64; 2],
+        anticlockwise: bool,
+    },
+}
+
+impl Side {
+    fn start(&self) -> [f64; 2] {
+        match self {
+            Self::Line { start, .. } | Self::Arc { start, .. } => *start,
+        }
+    }
+
+    /// Where the point `p` of the edge goes when the edge is moved out.
+    fn moved(&self, p: [f64; 2]) -> [f64; 2] {
+        match self {
+            Self::Line { out, at, .. } => {
+                let d = at - (out[0] * p[0] + out[1] * p[1]);
+                [p[0] + out[0] * d, p[1] + out[1] * d]
+            }
+            Self::Arc { centre, radius, .. } => {
+                let k = radius[1] / radius[0];
+                [
+                    centre[0] + (p[0] - centre[0]) * k,
+                    centre[1] + (p[1] - centre[1]) * k,
+                ]
+            }
+        }
+    }
+
+    /// Where this side and `next`, both moved out, cross: the crossing
+    /// nearest `near`, if they cross.
+    fn crossing(&self, next: &Side, near: [f64; 2]) -> Option<[f64; 2]> {
+        let line_circle = |out: [f64; 2], at: f64, c: [f64; 2], r: f64| {
+            let d = out[0] * c[0] + out[1] * c[1] - at;
+            let h2 = r * r - d * d;
+            (h2 >= 0.0).then(|| {
+                let (foot, h) = ([c[0] - out[0] * d, c[1] - out[1] * d], h2.sqrt());
+                vec![
+                    [foot[0] - out[1] * h, foot[1] + out[0] * h],
+                    [foot[0] + out[1] * h, foot[1] - out[0] * h],
+                ]
+            })
+        };
+        let found = match (self, next) {
+            (
+                Self::Line {
+                    out: o1, at: c1, ..
+                },
+                Self::Line {
+                    out: o2, at: c2, ..
+                },
+            ) => {
+                let det = o1[0] * o2[1] - o2[0] * o1[1];
+                (det.abs() > 1e-9).then(|| {
+                    vec![[
+                        (c1 * o2[1] - c2 * o1[1]) / det,
+                        (o1[0] * c2 - o2[0] * c1) / det,
+                    ]]
+                })
+            }
+            (Self::Line { out, at, .. }, Self::Arc { centre, radius, .. })
+            | (Self::Arc { centre, radius, .. }, Self::Line { out, at, .. }) => {
+                line_circle(*out, *at, *centre, radius[1])
+            }
+            (
+                Self::Arc {
+                    centre: a,
+                    radius: ra,
+                    ..
+                },
+                Self::Arc {
+                    centre: b,
+                    radius: rb,
+                    ..
+                },
+            ) => {
+                // The line through the two circles' crossings, then as a
+                // line and a circle.
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let d = (dx * dx + dy * dy).sqrt();
+                if d < 1e-12 {
+                    None
+                } else {
+                    let out = [dx / d, dy / d];
+                    let along = (d * d + ra[1] * ra[1] - rb[1] * rb[1]) / (2.0 * d);
+                    line_circle(out, out[0] * a[0] + out[1] * a[1] + along, *a, ra[1])
+                }
+            }
+        }?;
+        let far = |q: &[f64; 2]| {
+            let (dx, dy) = (q[0] - near[0], q[1] - near[1]);
+            dx * dx + dy * dy
+        };
+        found.into_iter().min_by(|p, q| far(p).total_cmp(&far(q)))
+    }
 }
 
 /// What hollowing needs to know of a body.
@@ -193,6 +298,7 @@ pub fn hollow(
     // Cylinders already given their tube, by a point on the axis, its
     // direction and the radius: one cylinder may be several faces.
     let mut tubes: Vec<(Point3, Vec3, f64)> = Vec::new();
+    let mut cones: Vec<(Point3, Vec3, f64)> = Vec::new();
     // Whole holes and bosses first, then flat faces, then rounds, then
     // balls. A round's slab ends where the flats beside it have already
     // cut, and a ball's where its rounds have, so no cut grazes an edge of
@@ -237,6 +343,20 @@ pub fn hollow(
                     Some(tube(&work, &id, feature, f, origin, axis, radius)?)
                 }
             }
+            Surface::Cone(c) => {
+                let (origin, axis) = (c.frame().origin(), c.frame().z());
+                let seen = cones.iter().any(|&(o, a, h)| {
+                    (h - c.half_angle()).abs() <= 1e-9
+                        && a.cross(axis).norm() <= 1e-9
+                        && (o - origin).norm() <= tol.resolution()
+                });
+                if seen {
+                    None
+                } else {
+                    cones.push((origin, axis, c.half_angle()));
+                    Some(cone_slab(&work, &id, feature, f, origin, axis)?)
+                }
+            }
             Surface::Sphere(ball) => Some(ball_slab(
                 &work,
                 &id,
@@ -247,7 +367,7 @@ pub fn hollow(
             )?),
             _ => {
                 return Err(HollowError::Unsupported(format!(
-                    "{} is not flat, a cylinder or a ball's corner",
+                    "{} is not flat, a cylinder, a cone or a ball's corner",
                     work.name(f)
                 )));
             }
@@ -293,26 +413,22 @@ fn flat_slab(work: &Work<'_>, id: &str, feature: &str, f: FaceId) -> Result<Body
     for (l, &loop_id) in face.loops().iter().enumerate() {
         let coedges = body.loop_(loop_id).coedges();
         let curve_of = |c: CoedgeId| body.curve(body.edge(body.coedge(c).edge()).curve());
-        if coedges
-            .iter()
-            .all(|&c| matches!(curve_of(c), Curve::Circle(_)))
-        {
-            // A whole circle: the slab's circle is larger or smaller by
-            // what its one edge asks.
-            let Curve::Circle(circle) = curve_of(coedges[0]) else {
-                unreachable!("checked above")
-            };
+        // A loop that is one whole circle, in one arc or several.
+        let whole = match curve_of(coedges[0]) {
+            Curve::Circle(first) => coedges
+                .iter()
+                .all(|&c| {
+                    matches!(curve_of(c), Curve::Circle(k)
+                        if k.frame().origin().distance(first.frame().origin()) <= tol.resolution()
+                            && (k.radius() - first.radius()).abs() <= tol.resolution())
+                })
+                .then_some(first),
+            _ => None,
+        };
+        if let Some(circle) = whole {
+            // The slab's circle is larger or smaller by what its one edge
+            // asks.
             let centre = circle.frame().origin();
-            let same = coedges.iter().all(|&c| {
-                matches!(curve_of(c), Curve::Circle(k)
-                    if k.frame().origin().distance(centre) <= tol.resolution()
-                        && (k.radius() - circle.radius()).abs() <= tol.resolution())
-            });
-            if !same {
-                return Err(HollowError::Unsupported(format!(
-                    "an outline of {name} is made of different arcs"
-                )));
-            }
             let (at, into, grow) = work.past(coedges[0], f)?;
             let outwards = (at - centre).dot(-into) > 0.0;
             let radius = circle.radius() + if outwards { grow } else { -grow };
@@ -329,56 +445,104 @@ fn flat_slab(work: &Work<'_>, id: &str, feature: &str, f: FaceId) -> Result<Body
         }
         let mut sides = Vec::new();
         for &c in coedges {
-            if !matches!(curve_of(c), Curve::Line(_)) {
-                return Err(HollowError::Unsupported(format!(
-                    "an outline of {name} mixes straight edges and arcs"
-                )));
-            }
-            let (_, into, grow) = work.past(c, f)?;
-            sides.push(Side {
-                start: flat(body.vertex(body.coedge_start(c)).point()),
-                out: flat_dir(-into),
-                grow,
-            });
-        }
-        // Each corner of the grown outline is where the lines of the
-        // sides before and after it, moved out, cross.
-        let count = sides.len();
-        let mut corners: Vec<[f64; 2]> = Vec::new();
-        for i in 0..count {
-            let (before, after) = (&sides[(i + count - 1) % count], &sides[i]);
-            // A line through p with normal o: o · q = o · p + grow.
-            let (a1, b1) = (before.out[0], before.out[1]);
-            let (a2, b2) = (after.out[0], after.out[1]);
-            let c1 = a1 * before.start[0] + b1 * before.start[1] + before.grow;
-            let c2 = a2 * after.start[0] + b2 * after.start[1] + after.grow;
-            let det = a1 * b2 - a2 * b1;
-            if det.abs() > 1e-9 {
-                corners.push([(c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det]);
-            } else {
-                // The sides run on in one line: a step if they grow by
-                // different amounts.
-                let p = after.start;
-                corners.push([p[0] + a1 * before.grow, p[1] + b1 * before.grow]);
-                if (before.grow - after.grow).abs() > tol.resolution() {
-                    corners.push([p[0] + a2 * after.grow, p[1] + b2 * after.grow]);
+            let (at, into, grow) = work.past(c, f)?;
+            let start = flat(body.vertex(body.coedge_start(c)).point());
+            let out = flat_dir(-into);
+            match curve_of(c) {
+                Curve::Line(_) => sides.push(Side::Line {
+                    start,
+                    out,
+                    at: out[0] * start[0] + out[1] * start[1] + grow,
+                }),
+                Curve::Circle(k) => {
+                    let centre = flat(k.frame().origin());
+                    let (middle, end) = (flat(at), flat(body.vertex(body.coedge_end(c)).point()));
+                    let turn = (middle[0] - start[0]) * (end[1] - middle[1])
+                        - (middle[1] - start[1]) * (end[0] - middle[0]);
+                    let outwards =
+                        out[0] * (middle[0] - centre[0]) + out[1] * (middle[1] - centre[1]) > 0.0;
+                    let moved = k.radius() + if outwards { grow } else { -grow };
+                    if moved <= tol.resolution() {
+                        return Err(HollowError::Unsupported(format!(
+                            "an arc in the outline of {name} is no larger than the wall is thick"
+                        )));
+                    }
+                    sides.push(Side::Arc {
+                        start,
+                        centre,
+                        radius: [k.radius(), moved],
+                        anticlockwise: turn > 0.0,
+                    });
+                }
+                _ => {
+                    return Err(HollowError::Unsupported(format!(
+                        "an edge of {name} is neither straight nor an arc"
+                    )));
                 }
             }
         }
-        let count = corners.len();
-        for (i, p) in corners.iter().enumerate() {
-            sketch
-                .add_point(&format!("p{l}_{i}"), p[0], p[1])
-                .map_err(fail)?;
+        // Each side, moved out, runs from where it crosses the side before
+        // to where it crosses the side after. Where two do not cross, each
+        // ends where its own end went, and a short line joins them.
+        let count = sides.len();
+        let mut joints: Vec<Vec<[f64; 2]>> = Vec::with_capacity(count);
+        for i in 0..count {
+            let (before, after) = (&sides[(i + count - 1) % count], &sides[i]);
+            let corner = after.start();
+            let (p, q) = (before.moved(corner), after.moved(corner));
+            let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
+            let apart = (dx * dx + dy * dy).sqrt();
+            joints.push(match before.crossing(after, corner) {
+                Some(x) => vec![x],
+                None if apart <= tol.resolution() => vec![p],
+                None => vec![p, q],
+            });
+        }
+        let mut n = 0;
+        let mut point = |sketch: &mut Sketch, p: [f64; 2]| -> Result<String, HollowError> {
+            n += 1;
+            let id = format!("p{l}_{n}");
+            sketch.add_point(&id, p[0], p[1]).map_err(fail)?;
+            Ok(id)
+        };
+        // The points of each joint, then the sides and joins between them.
+        let mut names: Vec<Vec<String>> = Vec::with_capacity(count);
+        for joint in &joints {
+            let mut ids = Vec::new();
+            for &p in joint {
+                ids.push(point(&mut sketch, p)?);
+            }
+            names.push(ids);
         }
         for i in 0..count {
-            sketch
-                .add_line(
-                    &format!("l{l}_{i}"),
-                    &format!("p{l}_{i}"),
-                    &format!("p{l}_{}", (i + 1) % count),
-                )
-                .map_err(fail)?;
+            let here = &names[i];
+            if let [a, b] = &here[..] {
+                sketch.add_line(&format!("j{l}_{i}"), a, b).map_err(fail)?;
+            }
+            let from = here.last().expect("a joint has a point");
+            let to = &names[(i + 1) % count][0];
+            match &sides[i] {
+                Side::Line { .. } => {
+                    sketch
+                        .add_line(&format!("l{l}_{i}"), from, to)
+                        .map_err(fail)?;
+                }
+                Side::Arc {
+                    centre,
+                    anticlockwise,
+                    ..
+                } => {
+                    let o = point(&mut sketch, *centre)?;
+                    let (from, to) = if *anticlockwise {
+                        (from, to)
+                    } else {
+                        (to, from)
+                    };
+                    sketch
+                        .add_arc(&format!("a{l}_{i}"), &o, from, to)
+                        .map_err(fail)?;
+                }
+            }
         }
     }
     let mut slab = extrude(id, id, &sketch, frame, -(work.thickness + work.proud))
@@ -661,4 +825,147 @@ fn ball_slab(
     boolean(&pyramid, &ball, BooleanOp::Subtract)
         .map_err(HollowError::Boolean)?
         .ok_or(HollowError::TooThick)
+}
+
+/// The slab behind the whole cone that face `f` is part of, between its two
+/// end circles: the band between the cone and one like it a wall's
+/// thickness inside the body, running on past each end as [`Work::past`]
+/// says. Its section is drawn in a plane through the axis and turned.
+fn cone_slab(
+    work: &Work<'_>,
+    id: &str,
+    feature: &str,
+    f: FaceId,
+    origin: Point3,
+    axis: Vec3,
+) -> Result<Body, HollowError> {
+    let body = work.body;
+    let tol = *body.tolerance();
+    let name = work.name(f);
+    let unsupported = || {
+        HollowError::Unsupported(format!(
+            "{name} is not a whole cone between two circles about its axis"
+        ))
+    };
+    let on_this = |g: FaceId| {
+        matches!(body.surface(body.face(g).surface()), Surface::Cone(c)
+            if c.frame().z().cross(axis).norm() <= 1e-9
+                && (c.frame().origin() - origin).norm() <= tol.resolution())
+    };
+    let radial_of = |p: Point3| (p - origin) - axis * (p - origin).dot(axis);
+    // Its faces, found across its seams, and its ends: for each circle,
+    // its height and radius, and how far the slab goes on past it.
+    let mut faces = vec![f];
+    let mut ends: Vec<(f64, f64, f64)> = Vec::new();
+    let mut at_face: Option<(Point3, Vec3)> = None;
+    let mut next = 0;
+    while next < faces.len() {
+        let g = faces[next];
+        next += 1;
+        for &loop_id in body.face(g).loops() {
+            for &c in body.loop_(loop_id).coedges() {
+                let other = work.across(c, g)?;
+                match body.curve(body.edge(body.coedge(c).edge()).curve()) {
+                    Curve::Line(_) if on_this(other) => {
+                        if !faces.contains(&other) {
+                            faces.push(other);
+                        }
+                    }
+                    Curve::Circle(k)
+                        if k.frame().z().cross(axis).norm() <= 1e-9 && !on_this(other) =>
+                    {
+                        let (at, _, grow) = work.past(c, g)?;
+                        at_face.get_or_insert((at, work.outward(g, at)));
+                        ends.push(((k.frame().origin() - origin).dot(axis), k.radius(), grow));
+                    }
+                    Curve::Circle(_) if on_this(other) => {}
+                    _ => return Err(unsupported()),
+                }
+            }
+        }
+    }
+    let low = ends
+        .iter()
+        .copied()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .ok_or_else(unsupported)?;
+    let high = ends
+        .iter()
+        .copied()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("as low");
+    let (at, normal) = at_face.ok_or_else(unsupported)?;
+    let across = radial_of(at).normalized().ok_or_else(unsupported)?;
+    // In the plane through the axis: radius, then height. The cone's line
+    // from its lower circle to its upper, and the way out of the body.
+    let run = [high.1 - low.1, high.0 - low.0];
+    let length = (run[0] * run[0] + run[1] * run[1]).sqrt();
+    if length <= tol.resolution() || high.0 - low.0 <= tol.resolution() {
+        return Err(unsupported());
+    }
+    let along = [run[0] / length, run[1] / length];
+    let out = [normal.dot(across), normal.dot(axis)];
+    let (from, to) = (
+        [low.1 - along[0] * low.2, low.0 - along[1] * low.2],
+        [high.1 + along[0] * high.2, high.0 + along[1] * high.2],
+    );
+    let shifted = |p: [f64; 2], by: f64| [p[0] + out[0] * by, p[1] + out[1] * by];
+    let mut section = vec![
+        shifted(from, work.proud),
+        shifted(to, work.proud),
+        shifted(to, -work.thickness),
+        shifted(from, -work.thickness),
+    ];
+    // What would cross the axis is cut off at it.
+    if section.iter().any(|p| p[0] < 0.0) {
+        let mut kept = Vec::new();
+        for i in 0..section.len() {
+            let (p, q) = (section[i], section[(i + 1) % section.len()]);
+            if p[0] >= 0.0 {
+                kept.push(p);
+            }
+            if (p[0] < 0.0) != (q[0] < 0.0) {
+                let t = p[0] / (p[0] - q[0]);
+                kept.push([0.0, p[1] + (q[1] - p[1]) * t]);
+            }
+        }
+        section = kept;
+    }
+    let frame = Frame3::new(origin, across.cross(axis), across)
+        .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    let mut sketch = Sketch::new(tol);
+    for (i, p) in section.iter().enumerate() {
+        sketch
+            .add_point(&format!("q{i}"), p[0], p[1])
+            .map_err(fail)?;
+    }
+    let count = section.len();
+    for i in 0..count {
+        sketch
+            .add_line(
+                &format!("s{i}"),
+                &format!("q{i}"),
+                &format!("q{}", (i + 1) % count),
+            )
+            .map_err(fail)?;
+    }
+    let mut slab = revolve(id, id, &sketch, frame, [0.0, 0.0], [0.0, 1.0], 360.0)
+        .map_err(|e| HollowError::Tool(format!("behind {name}: {e}")))?;
+    // The cone a wall's thickness inside is the wall's inside: of the
+    // slab's cones, the one that does not pass through the cone's own end.
+    let probe = origin
+        + across * (low.1 - out[0] * work.thickness)
+        + axis * (low.0 - out[1] * work.thickness);
+    for g in slab.face_ids().collect::<Vec<_>>() {
+        let surface = slab.surface(slab.face(g).surface());
+        if matches!(surface, Surface::Cone(_)) {
+            let (u, v) = surface.closest_parameters(probe);
+            if surface.point(u, v).distance(probe) <= 100.0 * tol.resolution() {
+                slab.rename_face(g, &format!("{feature}[1]{{{name}}}"))
+                    .map_err(|e| HollowError::Tool(e.to_string()))?;
+            }
+        }
+    }
+    Ok(slab)
 }

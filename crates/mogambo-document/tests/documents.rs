@@ -1510,10 +1510,10 @@ fn shells_of_prisms_with_slanted_walls_and_what_is_refused() {
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(r.is_ok(), "{:?}", r.expectations);
     }
-    // A box with one upright edge rounded is refused, with the reason: its
-    // round is part of a cylinder, not a whole one.
+    // A box with one upright edge rounded no more than the wall is thick
+    // is refused, with the reason.
     let text = format!(
-        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude box {{\n  sketch = base\n  distance = 20\n}}\n\nfillet round {{\n  body = box\n  edges = edge(side(box, ab), side(box, bc))\n  radius = 5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n}}\n"
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude box {{\n  sketch = base\n  distance = 20\n}}\n\nfillet round {{\n  body = box\n  edges = edge(side(box, ab), side(box, bc))\n  radius = 1.5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n}}\n"
     );
     let e = build(&text).error.unwrap();
     assert!(
@@ -1691,4 +1691,64 @@ fn shells_of_bodies_with_rounds_and_ball_corners() {
     let r = build(&text);
     assert!(r.error.is_none(), "enclosure: {:?}", r.error);
     assert!(r.is_ok(), "enclosure: {:?}", r.expectations);
+}
+
+#[test]
+fn shells_of_bodies_whose_flat_faces_have_arcs_in_their_outlines() {
+    // A 40 by 30 by 20 box with upright edges rounded to radius 5 and
+    // hollowed to walls of 2: its top and floor have outlines of straight
+    // edges and arcs. By hand, the outline's area times the height, less
+    // the outline moved in by the wall, as high as the hollow.
+    let pi = std::f64::consts::PI;
+    let boxed = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude box {\n  sketch = base\n  distance = 20\n}\n\n";
+    let outline = |l: f64, w: f64, r: f64, corners: f64| l * w - corners * (1.0 - pi / 4.0) * r * r;
+    let one = "edge(side(box, ab), side(box, bc))";
+    let four = "all(edge(side(box, ab), side(box, bc)), edge(side(box, bc), side(box, cd)), edge(side(box, cd), side(box, da)), edge(side(box, da), side(box, ab)))";
+    for (edges, corners, open, hollow_height) in [
+        (one, 1.0, "", 16.0),
+        (four, 4.0, "", 16.0),
+        (one, 1.0, "  open = end(box)\n", 18.0),
+    ] {
+        let text = format!(
+            "{HEAD}{boxed}fillet round {{\n  body = box\n  edges = {edges}\n  radius = 5\n}}\n\nshell hollow {{\n  body = box\n  thickness = 2\n{open}}}\n\nexpect volume(box) = {} within 0.0000001 %\n",
+            outline(40.0, 30.0, 5.0, corners) * 20.0
+                - outline(36.0, 26.0, 3.0, corners) * hollow_height
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{corners} {open}: {:?}", r.error);
+        assert!(r.is_ok(), "{corners} {open}: {:?}", r.expectations);
+    }
+}
+
+#[test]
+fn shells_of_bodies_with_cones() {
+    let pi = std::f64::consts::PI;
+    let frustum = |a: f64, b: f64, h: f64| pi * h / 3.0 * (a * a + a * b + b * b);
+    // A cone from radius 20 to radius 10 over 30, hollowed to walls of 2.
+    // By hand: the cone's side moves in along its normal, so at any height
+    // the hollow's radius is less by 2 over the cosine of the cone's
+    // slope, root 1000 over 30; and it runs from 2 up to 28.
+    let less = 2.0 * 1000.0_f64.sqrt() / 30.0;
+    let at = |z: f64| 20.0 - z / 3.0 - less;
+    let text = format!(
+        "{HEAD}sketch wide on xy {{\n  point o at (0, 0)\n  circle rim centre o radius 20\n}}\n\nsketch narrow on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius 10\n}}\n\nloft cone {{\n  sketch = wide\n  to = narrow\n}}\n\nshell hollow {{\n  body = cone\n  thickness = 2\n}}\n\nexpect volume(cone) = {} within 0.0000001 %\n",
+        frustum(20.0, 10.0, 30.0) - frustum(at(2.0), at(28.0), 26.0)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "cone: {:?}", r.error);
+    assert!(r.is_ok(), "cone: {:?}", r.expectations);
+    // A rod of radius 10, 12 long, its top rim chamfered by 2, hollowed to
+    // walls of 2. By hand: the hollow is a cylinder of radius 8 from 2 up
+    // to where the chamfer's inside meets it, 12 less 2 root 2, then a
+    // cone in to radius 10 less 2 root 2 at height 10.
+    let step = 2.0 * 2.0_f64.sqrt();
+    let outer = pi * 100.0 * 10.0 + frustum(10.0, 8.0, 2.0);
+    let inner = pi * 64.0 * (12.0 - step - 2.0) + frustum(8.0, 10.0 - step, step - 2.0);
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nchamfer bevel {{\n  body = rod\n  edges = edges(end(rod))\n  distance = 2\n}}\n\nshell hollow {{\n  body = rod\n  thickness = 2\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\n",
+        outer - inner
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "chamfered rod: {:?}", r.error);
+    assert!(r.is_ok(), "chamfered rod: {:?}", r.expectations);
 }

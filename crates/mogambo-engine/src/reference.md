@@ -140,9 +140,9 @@ hollows a body as it stands, whatever features made it, leaving walls
 `thickness` thick behind every face but those named in `open`, which are
 removed. The inside of the wall behind a face is named as the shell's
 instance of it, `h[1]{block:cap.start}`. So far for bodies whose faces are
-flat, whole round holes and bosses square to them, or rounds along edges
-with the balls at their corners, and whose inside corners are square
-steps.
+flat, whole round holes and bosses, cones between two circles, or rounds
+along edges with the balls at their corners, and whose inside corners are
+square steps.
 
 `{"op": "body.split", "id": "top", "body": "block", "origin": [0, 0, 4], "normal": [0, 0, 1]}`
 cuts a body in two at a plane: the part on the side the normal points to

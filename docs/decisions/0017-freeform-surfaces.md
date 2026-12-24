@@ -223,6 +223,10 @@ lies behind it, and a ball's corner the part of a ball's shell between the
 planes of its edges, made as the corner tool is, from a loft and a ball.
 Where faces run on smoothly a slab goes a little way under its neighbour,
 so that no slab ends along an edge of the body, and the slabs are taken in
-an order that keeps each one's ends where others have already cut. Cones,
-and flat faces whose outlines mix straight edges and arcs, are next; an
-offset of freeform faces is a later, larger piece.
+an order that keeps each one's ends where others have already cut. A cone
+between two circles gets the band between it and a cone like it a wall's
+thickness inside, its section drawn in a plane through the axis and
+turned; a flat face's slab follows an outline of straight edges and arcs,
+each moved out by what its own edge asks. Inside corners that are not
+square steps need slabs with slanted ends, and are next; an offset of
+freeform faces is a later, larger piece.

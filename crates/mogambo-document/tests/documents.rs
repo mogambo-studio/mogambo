@@ -2839,3 +2839,68 @@ fn pushing_the_wall_of_a_round_hole_or_boss() {
     .unwrap();
     assert!(e.message.contains("would close up"), "{}", e.message);
 }
+
+#[test]
+fn faces_are_found_by_kind_size_and_nearness() {
+    // A 40 by 30 by 10 plate with two holes through it, of radius 3 at
+    // (10, 10) and of radius 2 at (30, 6). The point (20, 8, 5) is the
+    // root of 104 from both axes, about 10.2, so 7.2 from the wider
+    // hole's wall and 8.2 from the narrower's: the nearest cylinder is
+    // the wider, and the nearest of radius 2 the narrower. Deleting the
+    // one found leaves, by hand, the plate less the other hole.
+    let pi = std::f64::consts::PI;
+    let plate = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude plate {\n  sketch = base\n  distance = 10\n}\n\nsketch spots on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point o at (10, 10)\n  circle wide centre o radius 3\n  point q at (30, 6)\n  circle narrow centre q radius 2\n}\n\nextrude holes {\n  sketch = spots\n  distance = -10\n  operation = cut\n  body = plate\n}\n\n";
+    let text = format!(
+        "{HEAD}{plate}expect volume(plate) = {} within 0.0000001 %\n",
+        12000.0 - 130.0 * pi
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    for (face, left) in [
+        ("near(plate, 20, 8, 5, cylinder)", 40.0),
+        ("near(plate, 20, 8, 5, cylinder, 2)", 90.0),
+        ("near(plate, 20, 8, 5, cylinder, 3)", 40.0),
+        // Written a little off, the radius still finds its hole.
+        ("near(plate, 20, 8, 5, cylinder, 2.004)", 90.0),
+        // From inside a hole, and from far outside the plate.
+        ("near(plate, 30, 6, 5, cylinder)", 90.0),
+        ("near(plate, -50, 10, 5, cylinder)", 40.0),
+    ] {
+        let text = format!(
+            "{HEAD}{plate}delete gone {{\n  face = {face}\n}}\n\nexpect volume(plate) = {} within 0.0000001 %\nexpect faces(plate) = 7\n",
+            12000.0 - left * pi
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{face}: {:?}", r.error);
+        assert!(r.is_ok(), "{face}: {:?}", r.expectations);
+    }
+    // The flat face nearest a point 40 over the middle is the top, 40
+    // away, the sides' nearest edges being further: pushed out by 1 it
+    // adds, by hand, a slab of 1200 less the two holes through it.
+    let text = format!(
+        "{HEAD}{plate}push up {{\n  face = near(plate, 20, 15, 50, flat)\n  distance = 1\n}}\n\nexpect volume(plate) = {} within 0.0000001 %\n",
+        (12000.0 - 130.0 * pi) * 1.1
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    for (face, why) in [
+        (
+            "near(plate, 20, 8, 5, cylinder, 5)",
+            "has 2 cylinder faces but none of radius 5",
+        ),
+        ("near(plate, 20, 8, 5, ball)", "has no ball face"),
+        ("near(plate, 20, 8, 5, round)", "is not a kind of face"),
+        ("near(plate, 20, 8, 5, flat, 3)", "has no size to go by"),
+        // The middle of the plate is as near its top as its bottom.
+        ("near(plate, 20, 15, 5, flat)", "are as near"),
+    ] {
+        let e = build(&format!(
+            "{HEAD}{plate}delete gone {{\n  face = {face}\n}}\n"
+        ))
+        .error
+        .unwrap_or_else(|| panic!("{face} found a face"));
+        assert!(e.message.contains(why), "{face}: {}", e.message);
+    }
+}

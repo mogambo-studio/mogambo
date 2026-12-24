@@ -1581,7 +1581,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>), rest(<split>), face(<import>, <number>) or at(<body>, <x>, <y>, <z>)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...), of(<copy>, <face>), of(<pattern>, <place>, <face>), rest(<split>), face(<import>, <number>), at(<body>, <x>, <y>, <z>) or near(<body>, <x>, <y>, <z>, <kind>, <radius>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1608,6 +1608,29 @@ impl Builder {
                 hint: e.hint,
                 involved: e.involved,
             });
+        }
+        // A face by its kind, and its size if given, and a point it is
+        // the nearest such face to: found now, as `at` is.
+        if name == "near" && (args.len() == 5 || args.len() == 6) {
+            let (Expr::Name(body), Expr::Name(kind)) = (&args[0], &args[4]) else {
+                return Err(invalid(p, shape));
+            };
+            let at = [
+                self.length(&args[1], p)?,
+                self.length(&args[2], p)?,
+                self.length(&args[3], p)?,
+            ];
+            let size = args.get(5).map(|e| self.length(e, p)).transpose()?;
+            return self
+                .engine
+                .face_near(body, at, kind, size)
+                .map_err(|e| BuildError {
+                    pos: p,
+                    code: e.code.as_str().to_owned(),
+                    message: e.message,
+                    hint: e.hint,
+                    involved: e.involved,
+                });
         }
         // A copy's face, by the original's it is a copy of.
         if name == "of" && args.len() == 2 {

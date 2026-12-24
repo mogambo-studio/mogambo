@@ -1046,6 +1046,131 @@ impl Engine {
         }
     }
 
+    /// The name of the face of `body` of a kind, and of a size if one is
+    /// given, that is nearest the point `at`, which need not lie on it. The
+    /// kinds are `flat`, `cylinder`, `cone`, `ball`, `ring` and `freeform`;
+    /// the size is a cylinder's or a ball's radius, or a ring's own, held
+    /// to a hundredth of a millimetre. How near a face is, is measured
+    /// exactly: to its surface where the point drops inside its edges, and
+    /// else to the nearest of its edges. Two as near as each other are an
+    /// error.
+    pub fn face_near(
+        &self,
+        body: &str,
+        at: [f64; 3],
+        kind: &str,
+        size: Option<f64>,
+    ) -> Result<String, CommandError> {
+        use mogambo_geometry::Surface;
+        use mogambo_modeling::OnFace;
+        const KINDS: [&str; 6] = ["flat", "cylinder", "cone", "ball", "ring", "freeform"];
+        if !KINDS.contains(&kind) {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!(
+                    "`{kind}` is not a kind of face; the kinds are {}",
+                    KINDS.join(", ")
+                ),
+            ));
+        }
+        let solid = self.body(body)?;
+        let p = crate::engine::finite_point(Point3::from_array(at), "at")?;
+        let close = 0.01 / self.tolerance.unit().millimetres();
+        let same = 10.0 * self.tolerance.resolution();
+        let name = |f| solid.names().text(solid.face(f).name()).to_owned();
+        // A face's kind, and its size where its kind has one.
+        let kind_of = |f| match solid.surface(solid.face(f).surface()) {
+            Surface::Plane(_) => ("flat", None),
+            Surface::Cylinder(c) => ("cylinder", Some(c.radius())),
+            Surface::Cone(_) => ("cone", None),
+            Surface::Sphere(s) => ("ball", Some(s.radius())),
+            Surface::Torus(t) => ("ring", Some(t.major_radius())),
+            Surface::Nurbs(_) => ("freeform", None),
+        };
+        if size.is_some() && !matches!(kind, "cylinder" | "ball" | "ring") {
+            return Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!(
+                    "a {kind} face has no size to go by; a cylinder, a ball and a ring have a radius"
+                ),
+            ));
+        }
+        let mut found: Vec<(f64, String)> = Vec::new();
+        let mut of_kind = 0;
+        for face in solid.face_ids() {
+            let (its, radius) = kind_of(face);
+            if its != kind {
+                continue;
+            }
+            of_kind += 1;
+            if let (Some(wanted), Some(radius)) = (size, radius)
+                && (wanted - radius).abs() > close
+            {
+                continue;
+            }
+            // To its edges: each is nearest at the foot of the point on
+            // its curve, where that is within the edge, or at an end.
+            let mut away = f64::INFINITY;
+            for &l in solid.face(face).loops() {
+                for &c in solid.loop_(l).coedges() {
+                    let edge = solid.edge(solid.coedge(c).edge());
+                    let curve = solid.curve(edge.curve());
+                    let [t0, t1] = edge.interval();
+                    let mut t = curve.closest_parameter(p);
+                    if let Some(period) = curve.period() {
+                        while t < t0 {
+                            t += period;
+                        }
+                        while t > t1 {
+                            t -= period;
+                        }
+                    }
+                    for t in [t0, t1, t] {
+                        if t >= t0 && t <= t1 {
+                            away = away.min(curve.point(t).distance(p));
+                        }
+                    }
+                }
+            }
+            if let Ok((off, OnFace::Inside | OnFace::Edge)) =
+                mogambo_modeling::point_on_face(solid, face, p)
+            {
+                away = away.min(off);
+            }
+            if away.is_finite() {
+                found.push((away, name(face)));
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let place = format!("({}, {}, {})", at[0], at[1], at[2]);
+        let Some((nearest, _)) = found.first() else {
+            let why = match size {
+                Some(size) if of_kind > 0 => format!(
+                    "\"{body}\" has {of_kind} {kind} face{} but none of radius {size}",
+                    if of_kind == 1 { "" } else { "s" }
+                ),
+                _ => format!("\"{body}\" has no {kind} face"),
+            };
+            return Err(CommandError::new(ErrorCode::UnknownEntity, why));
+        };
+        let tied: Vec<String> = found
+            .iter()
+            .take_while(|(away, _)| away - nearest <= same)
+            .map(|(_, n)| n.clone())
+            .collect();
+        match &tied[..] {
+            [one] => Ok(one.clone()),
+            several => Err(CommandError::new(
+                ErrorCode::InvalidValue,
+                format!(
+                    "{} are as near {place} as each other; give a point nearer the one meant",
+                    several.join(" and ")
+                ),
+            )
+            .with_involved(several.to_vec())),
+        }
+    }
+
     /// Checks that a plane can be resolved now, without making anything.
     pub fn check_plane(&self, spec: &PlaneSpec) -> Result<(), CommandError> {
         self.plane(spec).map(|_| ())

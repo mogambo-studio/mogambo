@@ -125,6 +125,19 @@ error names the nearest; a point on the edge where two faces meet is as
 near to both, and the error names them; a point just inside an edge is on
 its face.
 
+A face is also found by what it is: `near(<body>, <x>, <y>, <z>, <kind>)`
+is the face of that kind nearest the point, which need not lie on it, and
+`near(<body>, <x>, <y>, <z>, <kind>, <radius>)` the nearest of that kind
+and radius. The kinds are `flat`, `cylinder`, `cone`, `ball`, `ring` and
+`freeform`; a cylinder, a ball and a ring have a radius, a ring's being
+that of the ring and not of its section, and it is held to a hundredth of
+a millimetre. So "the hole of radius 3 about here" still finds its hole
+when the part comes again with its faces in another order, or with the
+hole moved a little. How near a face is, is measured exactly, to its
+surface where the point drops inside its edges and else to the nearest of
+its edges. Two faces as near as each other are an error that names them,
+as is a kind or a radius the body has no face of.
+
 ## Sketches
 
 ```

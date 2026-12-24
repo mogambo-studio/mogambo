@@ -1117,3 +1117,56 @@ extrude plate {
         }
     }
 }
+
+#[test]
+fn bodies_combine() {
+    // A 20 by 20 by 10 block and a 10 cube that overlaps it by 5 by 10 by 10.
+    let block = |name: &str, x: f64, side: f64| {
+        format!(
+            "sketch {name}_s on xy {{\n  point a at ({x}, 0)\n  point b at ({}, 0)\n  point c at ({}, {side})\n  point d at ({x}, {side})\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude {name} {{\n  sketch = {name}_s\n  distance = 10\n}}\n\n",
+            x + side,
+            x + side
+        )
+    };
+    let parts = format!(
+        "{HEAD}{}{}",
+        block("base", 0.0, 20.0),
+        block("boss", 15.0, 10.0)
+    );
+    for (operation, volume) in [("join", 4500.0), ("cut", 3500.0), ("intersect", 500.0)] {
+        let text = format!(
+            "{parts}combine both {{\n  body = base\n  with = boss\n  operation = {operation}\n}}\n\nexpect volume(base) = {volume}\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{operation}: {:?}", r.error);
+        assert!(r.is_ok(), "{operation}: {:?}", r.expectations);
+        let written = mogambo_document::format(&text).unwrap();
+        let block = format!(
+            "combine both {{\n  body = base\n  with = boss\n  operation = {operation}\n}}\n"
+        );
+        assert!(written.contains(&block), "{written}");
+        // The other body is gone, unless it is kept.
+        let gone = build(&format!("{text}expect volume(boss) = 1000\n"));
+        assert!(!gone.is_ok(), "{operation}");
+        let kept = text.replace("operation = ", "keep = yes\n  operation = ");
+        let r = build(&format!("{kept}expect volume(boss) = 1000\n"));
+        assert!(
+            r.error.is_none() && r.is_ok(),
+            "{operation}: {:?} {:?}",
+            r.error,
+            r.expectations
+        );
+    }
+    let e = build(&format!(
+        "{parts}combine both {{\n  body = base\n  with = base\n  operation = join\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("itself"), "{}", e.message);
+    let e = build(&format!(
+        "{parts}combine both {{\n  body = base\n  with = boss\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("operation"), "{}", e.message);
+}

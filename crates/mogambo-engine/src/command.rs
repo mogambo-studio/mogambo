@@ -241,6 +241,21 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Combines two bodies: joins the other to the body, cuts it from the
+    /// body, or leaves the body only what they share.
+    BodyCombine {
+        /// Identifier for the new feature.
+        id: String,
+        /// The body changed.
+        body: String,
+        /// The other body, which goes unless kept.
+        with: String,
+        /// Join, cut or intersect.
+        operation: Operation,
+        /// Whether the other body stays as it was.
+        keep: bool,
+    },
+
     /// Measures how much two solid bodies overlap: the volume they share,
     /// zero if they are apart or only touch. Does not change the document.
     MeasureInterference {

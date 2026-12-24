@@ -112,6 +112,11 @@ pub(crate) fn string(v: &Value, at: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{at} must be a string, not {}", v.kind()))
 }
 
+fn truth(v: &Value, at: &str) -> Result<bool, String> {
+    v.as_bool()
+        .ok_or_else(|| format!("{at} must be true or false, not {}", v.kind()))
+}
+
 pub(crate) fn number(v: &Value, at: &str) -> Result<f64, String> {
     v.as_f64()
         .ok_or_else(|| format!("{at} must be a number, not {}", v.kind()))
@@ -325,6 +330,13 @@ impl Command {
                 guides: f.opt("guides", strings)?.unwrap_or_default(),
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
+            },
+            "body.combine" => Self::BodyCombine {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+                with: f.req("with", string)?,
+                operation: f.req("operation", operation)?,
+                keep: f.opt("keep", truth)?.unwrap_or(false),
             },
             "feature.shell" => Self::FeatureShell {
                 id: f.req("id", string)?,

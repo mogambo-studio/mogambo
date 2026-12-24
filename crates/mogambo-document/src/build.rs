@@ -961,6 +961,7 @@ impl Builder {
             "pattern" => &["feature", "count", "along", "spacing", "around", "angle"],
             "mirror" => &["feature", "across"],
             "shell" => &["feature", "thickness", "open"],
+            "combine" => &["body", "with", "operation", "keep"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -999,6 +1000,43 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "combine" {
+            let (body, _) =
+                word("body")?.ok_or_else(|| invalid(pos, "`combine` needs `body = ...`"))?;
+            let (with, _) =
+                word("with")?.ok_or_else(|| invalid(pos, "`combine` needs `with = ...`"))?;
+            let operation = match word("operation")? {
+                Some((w, p)) => match w.as_str() {
+                    "join" => Operation::Join,
+                    "cut" => Operation::Cut,
+                    "intersect" => Operation::Intersect,
+                    _ => return Err(invalid(p, "`operation` is join, cut or intersect")),
+                },
+                None => {
+                    return Err(invalid(
+                        pos,
+                        "`combine` needs `operation = ...`: join, cut or intersect",
+                    ));
+                }
+            };
+            let keep = match word("keep")? {
+                None => false,
+                Some((w, p)) => match w.as_str() {
+                    "yes" => true,
+                    "no" => false,
+                    _ => return Err(invalid(p, "`keep` is yes or no")),
+                },
+            };
+            let command = Command::BodyCombine {
+                id: f.id.clone(),
+                body,
+                with,
+                operation,
+                keep,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "pattern" {
             let command = self.pattern(f, pos, &args)?;
             self.exec(&command, pos)?;

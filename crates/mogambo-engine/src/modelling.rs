@@ -354,6 +354,48 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::BodyCombine {
+                id,
+                body,
+                with,
+                operation,
+                keep,
+            } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                self.body(with)?;
+                if body == with {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "a body cannot be combined with itself",
+                    ));
+                }
+                if *operation == Operation::New {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "`operation` is join, cut or intersect",
+                    ));
+                }
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Combine {
+                        with: with.clone(),
+                        keep: *keep,
+                    },
+                    operation: *operation,
+                    body: Some(body.clone()),
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[body];
+                Ok(Outcome::BodyCreated {
+                    body: body.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::MeasureInterference { a, b } => {
                 let get = |id: &String| {
                     self.state.bodies.get(id).ok_or_else(|| {
@@ -1334,6 +1376,7 @@ impl Engine {
                 })
             }
             Shape::Pattern { .. }
+            | Shape::Combine { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
             | Shape::Shell { .. }
@@ -1355,6 +1398,14 @@ impl Engine {
         if let Shape::Import { bodies } = shape {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
+            }
+            return Ok(());
+        }
+        if let Shape::Combine { with, keep } = shape {
+            let other = self.body(with)?.clone();
+            self.combine(id, *operation, body.as_deref(), other)?;
+            if !keep {
+                self.state.bodies.remove(with);
             }
             return Ok(());
         }

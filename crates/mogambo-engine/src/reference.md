@@ -135,6 +135,11 @@ bodies as a shaded PNG seen from above the corner at +x, −y, +z, fitted to
 the picture; `"size": [width, height]` sets its pixels, 640 by 480 unless
 given. It is for looking at what was built, not for measuring.
 
+`{"op": "body.combine", "id": "c", "body": "base", "with": "boss", "operation": "join"}`
+joins the body `with` to `body`, cuts it from it (`cut`) or leaves `body`
+only what the two share (`intersect`). The other body goes, unless `keep`
+is true.
+
 `{"op": "feature.shell", "id": "s", "feature": "block", "thickness": 2, "open": "end"}`
 hollows the body an extrusion made, leaving walls `thickness` thick and the
 `open` cap (`end`, `start` or `none`) removed; the profile is offset inward

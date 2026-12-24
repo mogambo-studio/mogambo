@@ -204,6 +204,13 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+combine <name> {
+  body = <body>                                # the body changed
+  with = <body>                                # the other, which goes
+  operation = join | cut | intersect
+  keep = yes                                   # optional: the other stays
+}
+
 shell <name> {
   feature = <extrusion>                        # one that made a body, or
                                                # a revolution

@@ -83,6 +83,9 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// Another body, joined to this feature's body, cut from it or
+    /// intersected with it, and removed unless kept.
+    Combine { with: String, keep: bool },
     /// Fillets or chamfers of the edges the queries select.
     Blend {
         edges: Vec<crate::command::EdgeQuery>,
@@ -162,6 +165,7 @@ impl Engine {
             | Command::FeatureSweep { .. }
             | Command::FeatureLoft { .. }
             | Command::FeatureShell { .. }
+            | Command::BodyCombine { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }

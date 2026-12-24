@@ -2141,16 +2141,15 @@ fn faces_pushed_between_leaning_neighbours() {
 fn a_join_does_not_depend_on_where_a_round_face_s_seam_falls() {
     // A rod of radius 10, 12 long, and 4 more of the same rod joined on
     // its end from a sketch whose axes are turned any way about the rod's
-    // axis: by hand, a rod 16 long each time. Drawn on the same axes the
-    // two round walls are one face; turned, their seams fall at different
-    // places and they stay two, which is the same solid.
+    // axis: by hand, a rod 16 long each time, and a rod has three faces,
+    // its two ends and one wall, wherever the seams of the two pieces fell.
     let pi = std::f64::consts::PI;
     for (x, faces) in [
         ("(1, 0, 0)", 3),
-        ("(0.6, 0.8, 0)", 4),
-        ("(0, 1, 0)", 4),
-        ("(-1, 0, 0)", 4),
-        ("(0.28, -0.96, 0)", 4),
+        ("(0.6, 0.8, 0)", 3),
+        ("(0, 1, 0)", 3),
+        ("(-1, 0, 0)", 3),
+        ("(0.28, -0.96, 0)", 3),
     ] {
         let text = format!(
             "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nsketch top on plane(origin: (0, 0, 12), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude more {{\n  sketch = top\n  distance = 4\n  operation = join\n  body = rod\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\nexpect area(rod) = {} within 0.0000001 %\nexpect faces(rod) = {faces}\n",
@@ -2197,8 +2196,10 @@ fn joins_of_cones_balls_and_rings_do_not_depend_on_their_seams() {
     }
     for x in ["(1, 0, 0)", "(0.6, 0.8, 0)", "(0, 1, 0)", "(-1, 0, 0)"] {
         let cone = format!(
-            "{HEAD}sketch wide on xy {{\n  point o at (0, 0)\n  circle rim centre o radius 20\n}}\n\nsketch middle on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nloft cone {{\n  sketch = wide\n  to = middle\n}}\n\nsketch again on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nsketch narrow on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 10\n}}\n\nloft rest {{\n  sketch = again\n  to = narrow\n  operation = join\n  body = cone\n}}\n\nexpect volume(cone) = {} within 0.0000001 %\n",
-            pi * 30.0 / 3.0 * (400.0 + 200.0 + 100.0)
+            "{HEAD}sketch wide on xy {{\n  point o at (0, 0)\n  circle rim centre o radius 20\n}}\n\nsketch middle on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nloft cone {{\n  sketch = wide\n  to = middle\n}}\n\nsketch again on plane(origin: (0, 0, 15), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 15\n}}\n\nsketch narrow on plane(origin: (0, 0, 30), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle rim centre o radius 10\n}}\n\nloft rest {{\n  sketch = again\n  to = narrow\n  operation = join\n  body = cone\n}}\n\nexpect volume(cone) = {} within 0.0000001 %\nexpect area(cone) = {} within 0.0000001 %\nexpect faces(cone) = 3\n",
+            pi * 30.0 / 3.0 * (400.0 + 200.0 + 100.0),
+            // Its two ends, and its side: pi (R + r) times the slant.
+            pi * (400.0 + 100.0) + pi * 30.0 * (900.0_f64 + 100.0).sqrt()
         );
         let r = build(&cone);
         assert!(r.error.is_none(), "cone turned to {x}: {:?}", r.error);
@@ -2657,4 +2658,41 @@ fn deleting_pockets_bosses_and_rounds() {
             e.message
         );
     }
+}
+
+#[test]
+fn pieces_of_one_round_wall_are_one_face() {
+    // A rod of radius 10 made of three pieces, 12, 4 and 6 long, each
+    // drawn on axes turned differently about the rod's axis, so that
+    // their three seams fall at three places: by hand a rod 22 long, with
+    // three faces. And the same with a hole of radius 2 drilled across the
+    // first piece before the others are joined on, which is then a wall
+    // with holes in it and not a plain band: the faces are the rod's
+    // three and the hole's one, and the volume less the hole's, which is
+    // not worked out here.
+    let pi = std::f64::consts::PI;
+    let piece = |name: &str, at: f64, x: &str, long: f64| {
+        format!(
+            "sketch on_{name} on plane(origin: (0, 0, {at}), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude {name} {{\n  sketch = on_{name}\n  distance = {long}\n  operation = join\n  body = rod\n}}\n\n"
+        )
+    };
+    let rod = "sketch base on xy {\n  point o at (0, 0)\n  circle c centre o radius 10\n}\n\nextrude rod {\n  sketch = base\n  distance = 12\n}\n\n";
+    let cross = "sketch side on plane(origin: (0, -15, 6), normal: (0, 1, 0), x: (1, 0, 0)) {\n  point o at (0, 0)\n  circle c centre o radius 2\n}\n\nextrude drill {\n  sketch = side\n  distance = 30\n  operation = cut\n  body = rod\n}\n\n";
+    let more = format!(
+        "{}{}",
+        piece("second", 12.0, "(0.6, 0.8, 0)", 4.0),
+        piece("third", 16.0, "(-0.28, 0.96, 0)", 6.0)
+    );
+    let plain = format!(
+        "{HEAD}{rod}{more}expect volume(rod) = {} within 0.0000001 %\nexpect area(rod) = {} within 0.0000001 %\nexpect faces(rod) = 3\n",
+        pi * 100.0 * 22.0,
+        2.0 * pi * 100.0 + 2.0 * pi * 10.0 * 22.0
+    );
+    let r = build(&plain);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let drilled = format!("{HEAD}{rod}{cross}{more}expect faces(rod) = 4\n");
+    let r = build(&drilled);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
 }

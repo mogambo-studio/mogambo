@@ -1,0 +1,211 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "base"
+    },
+    {
+      "sketch": "base",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "rod",
+      "faces": 3,
+      "edges": 3,
+      "vertices": 2
+    },
+    {
+      "sketch": "turned"
+    },
+    {
+      "sketch": "turned",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "rod",
+      "faces": 3,
+      "edges": 3,
+      "vertices": 2
+    },
+    {
+      "sketch": "again"
+    },
+    {
+      "sketch": "again",
+      "degrees_of_freedom": 3,
+      "under_defined": [
+        {
+          "id": "c",
+          "free": 3
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "rod",
+      "faces": 3,
+      "edges": 3,
+      "vertices": 2
+    },
+    {
+      "volume": 6911.503837897546,
+      "area": 2010.6192982974662,
+      "centroid": [
+        -1.7763568394002505e-15,
+        1.1434273780898873e-15,
+        10.999999999999993
+      ],
+      "inertia": [
+        [
+          451551.5840759741,
+          -6.14398232672015e-11,
+          -2.3283064365386963e-10
+        ],
+        [
+          -6.14398232672015e-11,
+          451551.5840759737,
+          6.873591515288731e-11
+        ],
+        [
+          -2.3283064365386963e-10,
+          6.873591515288731e-11,
+          345575.19189487695
+        ]
+      ]
+    },
+    {
+      "file": "reseamed.step",
+      "bytes": 3421,
+      "checksum": "1c2d88ee1b52e5a7"
+    },
+    {
+      "file": "reseamed.stl",
+      "triangles": 280,
+      "bytes": 14084,
+      "checksum": "8226820dea3bc829"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "again": {
+        "origin": [
+          0.0,
+          0.0,
+          16.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          -0.28,
+          0.96,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "c": 10.0
+        },
+        "constraints": 0
+      },
+      "base": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "c": 10.0
+        },
+        "constraints": 0
+      },
+      "turned": {
+        "origin": [
+          0.0,
+          0.0,
+          12.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          0.6,
+          0.8,
+          0.0
+        ],
+        "points": {
+          "o": [
+            0.0,
+            0.0
+          ]
+        },
+        "radii": {
+          "c": 10.0
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "rod": {
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2
+      }
+    }
+  }
+}

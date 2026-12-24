@@ -242,7 +242,11 @@ how the surface was written down, not a feature of the solid. A boolean
 must give the same solid wherever seams fall. Joining two bands of one
 cylinder end to end used to fail unless their seams lined up, because the
 bands were made one face and their two seams, at different places, became
-slits that ended nowhere. Such bands now stay two faces, meeting at the
-circle between them, unless their seams run on into each other. The solid
-is the same either way; making them one face under a single seam is a
-tidying still to do.
+slits that ended nowhere. Now, before faces are joined, a plain band of a
+cylinder or cone, a strip between two circles, whose seam falls elsewhere
+than its neighbour's has its seam drawn again as the neighbour's carried
+on across it, and is put on the neighbour's surface; the two are then one
+face, and a rod built in pieces has one wall however the pieces were
+drawn. Bands of a ball or a ring, and bands with holes in them, are left
+as they are and stay two faces meeting at the circle between them, which
+is the same solid.

@@ -1244,8 +1244,8 @@ impl Work {
     /// Step 6b: sew the kept fragments into a body. Fragments on the same
     /// surface that meet along an edge become one face, and edges that
     /// continue one another through a vertex become one edge.
-    fn assemble(&self, fragments: &[Fragment], kept: &[Kept]) -> Result<Body, BooleanError> {
-        let faces: Vec<RFace> = kept
+    fn assemble(&mut self, fragments: &[Fragment], kept: &[Kept]) -> Result<Body, BooleanError> {
+        let mut faces: Vec<RFace> = kept
             .iter()
             .enumerate()
             .map(|(k, kp)| {
@@ -1266,6 +1266,8 @@ impl Work {
                 }
             })
             .collect();
+        self.check_closed(&faces, &self.edges)?;
+        self.reseam(&mut faces);
         self.check_closed(&faces, &self.edges)?;
         let mut faces = self.merge_faces(faces)?;
         let mut edges = self.edges.clone();
@@ -1444,6 +1446,250 @@ impl Work {
         uses().any(|u| u.1 == Sense::Same) && uses().any(|u| u.1 == Sense::Reversed)
     }
 
+    /// The edges of a result face that it uses both ways: its seams.
+    fn seams(f: &RFace) -> BTreeSet<usize> {
+        let halves: Vec<(usize, Sense)> = f.loops.iter().flatten().copied().collect();
+        halves
+            .iter()
+            .filter(|(x, s)| {
+                *s == Sense::Same && halves.iter().any(|(y, t)| y == x && *t == Sense::Reversed)
+            })
+            .map(|h| h.0)
+            .collect()
+    }
+
+    /// The vertices at which the seams of a result face end.
+    fn seam_ends(&self, f: &RFace) -> BTreeSet<usize> {
+        Self::seams(f)
+            .into_iter()
+            .flat_map(|e| [self.edges[e].v0, self.edges[e].v1])
+            .collect()
+    }
+
+    /// Gives two bands of one cylinder or cone that meet round a circle,
+    /// their seams at different places, one seam: the second band's is
+    /// drawn again as the first's carried on across it, and the band is
+    /// put on the first's surface, so that the two are then joined as one
+    /// face. Where a seam falls is an accident of how a surface was
+    /// written down, and the faces of a solid should not depend on it.
+    /// A band that is not plain, a strip between two circles, is left
+    /// alone and stays a face of its own.
+    fn reseam(&mut self, faces: &mut [RFace]) {
+        let mut tried = BTreeSet::new();
+        loop {
+            let mut found = None;
+            for (&e, u) in &users(faces) {
+                let (k1, k2) = (u[0].0, u[1].0);
+                if k1 == k2 {
+                    continue;
+                }
+                let (a, b) = (&faces[k1], &faces[k2]);
+                if a.face == b.face
+                    || !matches!(
+                        self.faces[a.face].surface,
+                        Surface::Cylinder(_) | Surface::Cone(_)
+                    )
+                {
+                    continue;
+                }
+                let edge = &self.edges[e];
+                let mid = edge.curve.point((edge.t0 + edge.t1) / 2.0);
+                if geom::surface_surface(
+                    &self.tol,
+                    &self.faces[a.face].surface,
+                    &self.faces[b.face].surface,
+                ) != SurfaceSurface::Coincident
+                    || self.outward(a, mid).dot(self.outward(b, mid)) <= 0.0
+                {
+                    continue;
+                }
+                let (ends_a, ends_b) = (self.seam_ends(a), self.seam_ends(b));
+                if ends_a.is_empty() || ends_b.is_empty() || !ends_a.is_disjoint(&ends_b) {
+                    continue;
+                }
+                // The band whose seam ends on this edge keeps it.
+                for v in [edge.v0, edge.v1] {
+                    for (keep, turn, ends) in [(k1, k2, &ends_a), (k2, k1, &ends_b)] {
+                        if found.is_none() && ends.contains(&v) && !tried.contains(&(keep, turn)) {
+                            found = Some((keep, turn, v));
+                        }
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
+            let Some((keep, turn, at)) = found else {
+                return;
+            };
+            tried.insert((keep, turn));
+            self.reseam_band(faces, keep, turn, at);
+        }
+    }
+
+    /// Draws the seam of band `turn` again as the seam of band `keep`,
+    /// which ends at vertex `at` on the circle between them, carried on
+    /// across it. Returns whether it did.
+    fn reseam_band(&mut self, faces: &mut [RFace], keep: usize, turn: usize, at: usize) -> bool {
+        let res = self.res();
+        let [outline] = &faces[turn].loops[..] else {
+            return false;
+        };
+        let outline = outline.clone();
+        let own = Self::seams(&faces[turn]);
+        let kept: BTreeSet<usize> = faces[keep].loops.iter().flatten().map(|h| h.0).collect();
+        // The seam that is kept, a straight line through `at`.
+        let Some(&seam) = Self::seams(&faces[keep])
+            .iter()
+            .find(|&&e| self.edges[e].v0 == at || self.edges[e].v1 == at)
+        else {
+            return false;
+        };
+        let line = self.edges[seam].curve.clone();
+        if !matches!(line, Curve::Line(_)) {
+            return false;
+        }
+        let t_at = if self.edges[seam].v0 == at {
+            self.edges[seam].t0
+        } else {
+            self.edges[seam].t1
+        };
+        // The band is a strip between two circles: what is not its seam
+        // lies on the circle it shares with the other band, or on one far
+        // circle.
+        let far: Vec<usize> = outline
+            .iter()
+            .map(|h| h.0)
+            .filter(|e| !own.contains(e) && !kept.contains(e))
+            .collect();
+        let Some(Curve::Circle(circle)) = far.first().map(|&e| self.edges[e].curve.clone()) else {
+            return false;
+        };
+        let (centre, axis) = (circle.frame().origin(), circle.frame().z());
+        let round = |e: usize| match &self.edges[e].curve {
+            Curve::Circle(k) => Some((k.frame().origin(), k.radius())),
+            _ => None,
+        };
+        if outline
+            .iter()
+            .any(|h| !own.contains(&h.0) && round(h.0).is_none())
+            || far.iter().any(|&e| {
+                round(e).is_none_or(|(o, r)| {
+                    o.distance(centre) > res || (r - circle.radius()).abs() > res
+                })
+            })
+        {
+            return false;
+        }
+        // Where the kept seam, carried on, meets the far circle.
+        let height = |t: f64| (line.point(t) - centre).dot(axis);
+        let (h0, h1) = (height(t_at), height(t_at + 1.0));
+        if (h1 - h0).abs() <= 1e-12 || h0.abs() <= res {
+            return false;
+        }
+        let t_far = t_at - h0 / (h1 - h0);
+        let p = line.point(t_far);
+        if ((p - centre).norm() - circle.radius()).abs() > res {
+            return false;
+        }
+        // The far edge it falls on, divided there unless it falls on a
+        // vertex.
+        let mut on = None;
+        for &e in &far {
+            let edge = &self.edges[e];
+            let mut t = edge.curve.closest_parameter(p);
+            if let Some(period) = edge.curve.period() {
+                while t < edge.t0 - 1e-12 {
+                    t += period;
+                }
+                while t > edge.t1 + 1e-12 {
+                    t -= period;
+                }
+            }
+            if t >= edge.t0 - 1e-12 && edge.curve.point(t).distance(p) <= res {
+                on = Some((e, t));
+                break;
+            }
+        }
+        let Some((e, t)) = on else {
+            return false;
+        };
+        let v = self.vertex(p);
+        if v != self.edges[e].v0 && v != self.edges[e].v1 {
+            let whole = self.edges[e].clone();
+            let second = self.edges.len();
+            self.edges[e] = WEdge {
+                t1: t,
+                v1: v,
+                ..whole.clone()
+            };
+            self.edges.push(WEdge {
+                t0: t,
+                v0: v,
+                ..whole
+            });
+            let divide = |l: &mut Loop| {
+                *l = l
+                    .iter()
+                    .flat_map(|&(x, s)| match (x == e, s) {
+                        (false, _) => vec![(x, s)],
+                        (true, Sense::Same) => vec![(e, s), (second, s)],
+                        (true, Sense::Reversed) => vec![(second, s), (e, s)],
+                    })
+                    .collect();
+            };
+            faces.iter_mut().flat_map(|f| &mut f.loops).for_each(divide);
+            self.faces
+                .iter_mut()
+                .flat_map(|f| &mut f.loops)
+                .for_each(divide);
+        }
+        // The band's outline again: round the far circle from the new
+        // seam, along the seam, round the shared circle, and back.
+        let outline = faces[turn].loops[0].clone();
+        let chain = |shared: bool, from: usize| -> Option<Loop> {
+            let start = outline.iter().position(|h| own.contains(&h.0))?;
+            let mut halves: Loop = (0..outline.len())
+                .map(|i| outline[(start + i) % outline.len()])
+                .filter(|h| !own.contains(&h.0) && kept.contains(&h.0) == shared)
+                .collect();
+            let first = halves.iter().position(|&h| self.start_vertex(h) == from)?;
+            halves.rotate_left(first);
+            let joined = halves
+                .windows(2)
+                .all(|w| self.end_vertex(w[0]) == self.start_vertex(w[1]));
+            (joined && self.end_vertex(*halves.last()?) == from).then_some(halves)
+        };
+        let (Some(far_side), Some(near_side)) = (chain(false, v), chain(true, at)) else {
+            return false;
+        };
+        let forward = t_at < t_far;
+        let carried = self.edges.len();
+        let model = self.edges[seam].clone();
+        self.edges.push(WEdge {
+            t0: t_at.min(t_far),
+            t1: t_at.max(t_far),
+            v0: if forward { at } else { v },
+            v1: if forward { v } else { at },
+            splits: Vec::new(),
+            ..model
+        });
+        let (out, back) = if forward {
+            (Sense::Same, Sense::Reversed)
+        } else {
+            (Sense::Reversed, Sense::Same)
+        };
+        let mut again = far_side;
+        again.push((carried, back));
+        again.extend(near_side);
+        again.push((carried, out));
+        let (face, reversed) = (faces[keep].face, faces[keep].reversed);
+        faces[turn].loops = vec![again];
+        faces[turn].face = face;
+        faces[turn].reversed = reversed;
+        true
+    }
+
     /// Joins faces that lie on one surface, facing the same way, across
     /// the edges between them.
     fn merge_faces(&self, faces: Vec<RFace>) -> Result<Vec<RFace>, BooleanError> {
@@ -1472,18 +1718,7 @@ impl Work {
                 // nowhere. Where a seam falls is an accident of how a
                 // surface was written down, and the solid is the same
                 // either way.
-                let seam_ends = |f: &RFace| -> BTreeSet<usize> {
-                    let halves: Vec<(usize, Sense)> = f.loops.iter().flatten().copied().collect();
-                    halves
-                        .iter()
-                        .filter(|(x, s)| {
-                            *s == Sense::Same
-                                && halves.iter().any(|(y, t)| y == x && *t == Sense::Reversed)
-                        })
-                        .flat_map(|&h| [self.start_vertex(h), self.end_vertex(h)])
-                        .collect()
-                };
-                let (ends_a, ends_b) = (seam_ends(a), seam_ends(b));
+                let (ends_a, ends_b) = (self.seam_ends(a), self.seam_ends(b));
                 if a.face != b.face
                     && !ends_a.is_empty()
                     && !ends_b.is_empty()

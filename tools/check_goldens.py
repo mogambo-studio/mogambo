@@ -160,6 +160,12 @@ HAND = {
         ],
         1e-12,
     ),
+    "reseamed": (
+        # A rod of radius 10 in three pieces, 12, 4 and 6 long, each drawn
+        # on axes turned differently about the rod's axis: a rod 22 long.
+        [(pi * 100 * 22, 2 * pi * 100 + 2 * pi * 10 * 22)],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

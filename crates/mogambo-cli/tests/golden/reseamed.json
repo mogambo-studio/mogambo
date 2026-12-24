@@ -1,0 +1,153 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "base",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "base",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 10
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "rod",
+      "sketch": "base",
+      "distance": 12
+    },
+    {
+      "op": "sketch.create",
+      "id": "turned",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          12
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          0.6,
+          0.8,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "turned",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 10
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "more",
+      "sketch": "turned",
+      "distance": 4,
+      "operation": "join",
+      "body": "rod"
+    },
+    {
+      "op": "sketch.create",
+      "id": "again",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          16
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "x_axis": [
+          -0.28,
+          0.96,
+          0
+        ]
+      }
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "again",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "circle",
+          "id": "c",
+          "center": "o",
+          "radius": 10
+        }
+      ]
+    },
+    {
+      "op": "feature.extrude",
+      "id": "last",
+      "sketch": "again",
+      "distance": 6,
+      "operation": "join",
+      "body": "rod"
+    },
+    {
+      "op": "measure.mass",
+      "body": "rod"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "rod"
+      ],
+      "file": "reseamed.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "rod"
+      ],
+      "file": "reseamed.stl"
+    }
+  ]
+}

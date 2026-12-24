@@ -363,7 +363,9 @@ struct FaceIntegrator<'a> {
     v_period: Option<f64>,
     /// The fixed lower limit of every inner integral over `u`.
     u0: f64,
-    /// On a freeform face, the natural size of each moment over it.
+    /// The natural size of each moment over the face: on a freeform face
+    /// from the face itself, on any other from its edges, and there only
+    /// if one of them is a B-spline, since no other is settled against it.
     size: [f64; 11],
     /// What sums across the face, and along its edges, did not settle by.
     across: Cell<[f64; 11]>,
@@ -472,7 +474,7 @@ fn face_moments(
         u0,
         size: match surface {
             Surface::Nurbs(n) => size_of(n, origin),
-            _ => [0.0; 11],
+            _ => size_within(body, f, origin),
         },
         across: Cell::new([0.0; 11]),
         along: Cell::new([0.0; 11]),
@@ -562,6 +564,37 @@ fn face_moments(
         }
     }
     Ok((total, it.along.get()))
+}
+
+/// The natural size of each moment over a face on an analytic surface
+/// that has a B-spline among its edges: the area a circle as long round
+/// as its edges would hold, which no flat face exceeds and a round one
+/// is of the order of, and its furthest reach from `origin` along them.
+/// Nothing, when no edge is a B-spline.
+fn size_within(body: &Body, f: &mogambo_topology::Face, origin: Point3) -> [f64; 11] {
+    let edges = || {
+        f.loops()
+            .iter()
+            .flat_map(|&l| body.loop_(l).coedges())
+            .map(|&c| body.edge(body.coedge(c).edge()))
+    };
+    let b_spline = |e: &mogambo_topology::Edge| {
+        matches!(body.curve(e.curve()), mogambo_geometry::Curve::Nurbs(_))
+    };
+    if !edges().any(b_spline) {
+        return [0.0; 11];
+    }
+    let (mut around, mut reach) = (0.0, 0.0_f64);
+    for e in edges() {
+        let curve = body.curve(e.curve());
+        let [t0, t1] = e.interval();
+        let at = |k: usize| curve.point(t0 + (t1 - t0) * k as f64 / 16.0);
+        for k in 0..16 {
+            around += at(k).distance(at(k + 1));
+            reach = reach.max((at(k) - origin).norm());
+        }
+    }
+    natural(around * around / (4.0 * scalar::PI), reach)
 }
 
 /// The natural size of each moment over a freeform surface: its area,
@@ -663,16 +696,19 @@ fn coedge_moments(
     } else {
         spans.iter().flat_map(|&(a, b)| nodes(a, b, None)).collect()
     };
-    if matches!(it.surface, Surface::Nurbs(_)) {
-        // Round a freeform face the sum along each stretch is settled
-        // too: neither the face nor its edge need be a polynomial.
-        let stretches: Vec<(f64, f64)> = if spans.len() == pieces {
+    // The stretches the nodes above cover, one rule each.
+    let stretches = || -> Vec<(f64, f64)> {
+        if spans.len() == pieces {
             (0..pieces)
                 .map(|k| (from + step * k as f64, from + step * (k + 1) as f64))
                 .collect()
         } else {
             spans.clone()
-        };
+        }
+    };
+    if matches!(it.surface, Surface::Nurbs(_)) {
+        // Round a freeform face the sum along each stretch is settled
+        // too: neither the face nor its edge need be a polynomial.
         // A sum across the face that did not settle puts each point
         // along the edge in doubt by as much: the worst of them, over the
         // whole of `v`, is what the stretch may be out by for it.
@@ -683,7 +719,7 @@ fn coedge_moments(
             }
             _ => 1.0,
         };
-        for (a, b) in stretches {
+        for (a, b) in stretches() {
             let mut worst = [0.0_f64; 11];
             let mut at = |t: f64| {
                 let d = curve.derivatives(t);
@@ -705,6 +741,25 @@ fn coedge_moments(
                 *sum += w * whole_v;
             }
             it.along.set(along);
+        }
+    } else if matches!(curve, mogambo_geometry::Curve::Nurbs(_)) {
+        // A B-spline edge of a flat or round face: across the face the
+        // sum is exact, but along the edge it is a polynomial's only if
+        // the edge has no weights and the face is flat, so it is settled
+        // as it is round a freeform face.
+        for (a, b) in stretches() {
+            let mut at = |t: f64| {
+                let d = curve.derivatives(t);
+                here = it.uv(d.point, here);
+                let dv = it.dv_dt(here.0, here.1, d.first);
+                let mut m = Moments::default();
+                if dv != 0.0 {
+                    m.add_scaled(&it.inner(here.0, here.1), dv);
+                }
+                m
+            };
+            let along = WORK.with(Cell::get).1;
+            total.add(&settled(&mut at, (a, b), along, &it.size, &it.along));
         }
     } else {
         for (t, w) in all {

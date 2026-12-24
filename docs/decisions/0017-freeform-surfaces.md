@@ -321,6 +321,15 @@ a document counts it against itself: it is met only if the difference and
 what the measure may be out by are together within its tolerance. No part
 in the tests or the golden reports has anything unsettled.
 
+A flat or round face is summed exactly across itself, but along an edge
+that is a B-spline the sum is a polynomial's only when the edge has no
+weights and the face is flat. So along such an edge it is settled in the
+same way, against the area a circle as long round as the face's edges
+would hold and the face's reach. Before this a cylinder whose round edges
+were written as rational B-splines, as another system may write them,
+measured three parts in a million million from pi r^2 h and said nothing
+was in doubt; it now measures to the last digit.
+
 What this does not reach is an edge that is itself not exact. Where two
 surfaces meet in a curve with no closed form, the edge is traced, to
 within a fraction of the resolution, and a face measured out to that edge

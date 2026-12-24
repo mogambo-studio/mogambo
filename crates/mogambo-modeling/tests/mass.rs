@@ -167,3 +167,119 @@ fn random_plates_match_the_closed_form() {
         assert!((m.centroid.x - cx_expected).abs() < 1e-10 * w, "centroid");
     }
 }
+
+/// A cylinder of radius `r` and height `h` whose two round edges are
+/// rational B-splines, four quarter arcs each, as another system might
+/// write them, in place of circles.
+fn cylinder_with_b_spline_edges(r: f64, h: f64) -> mogambo_topology::Body {
+    use mogambo_geometry::{Curve, NurbsCurve, Surface, arc_weight};
+    use mogambo_topology::{BodyBuilder, BodyKind, Sense};
+    let tol = Tolerance::default();
+    let mut b = BodyBuilder::new(BodyKind::Solid, tol);
+    let top = b.names().generated("f", "top", &[]).unwrap();
+    let bottom = b.names().generated("f", "bottom", &[]).unwrap();
+    let side = b.names().generated("f", "side", &[]).unwrap();
+    let seam = b.names().generated("f", "seam", &[]).unwrap();
+    let w = arc_weight(PI / 2.0);
+    let round = |z: f64| {
+        // On the circle at 0, 90, 180, 270 degrees and at 0 again, with
+        // the corners of the square round it between.
+        let at = [
+            (1.0, 0.0),
+            (1.0, 1.0),
+            (0.0, 1.0),
+            (-1.0, 1.0),
+            (-1.0, 0.0),
+            (-1.0, -1.0),
+            (0.0, -1.0),
+            (1.0, -1.0),
+            (1.0, 0.0),
+        ];
+        let knots = vec![
+            0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0,
+        ];
+        let curve = NurbsCurve::new(
+            &tol,
+            2,
+            knots,
+            at.iter()
+                .map(|&(x, y)| Point3::new(r * x, r * y, z))
+                .collect(),
+            (0..9).map(|k| if k % 2 == 1 { w } else { 1.0 }).collect(),
+        )
+        .unwrap();
+        Curve::Nurbs(std::sync::Arc::new(curve))
+    };
+    let (low, high) = (Point3::new(r, 0.0, 0.0), Point3::new(r, 0.0, h));
+    let v_low = {
+        let name = b.names().vertex(&[side, bottom]).unwrap();
+        b.add_vertex(low, name)
+    };
+    let v_high = {
+        let name = b.names().vertex(&[side, top]).unwrap();
+        b.add_vertex(high, name)
+    };
+    let c_low = b.add_curve(round(0.0));
+    let c_high = b.add_curve(round(h));
+    let c_seam = b.add_curve(Curve::line(&tol, low, Vec3::Z).unwrap());
+    let e_low = {
+        let name = b.names().edge(bottom, side).unwrap();
+        b.add_edge(c_low, [0.0, 1.0], v_low, v_low, name)
+    };
+    let e_high = {
+        let name = b.names().edge(top, side).unwrap();
+        b.add_edge(c_high, [0.0, 1.0], v_high, v_high, name)
+    };
+    let e_seam = b.add_edge(c_seam, [0.0, h], v_low, v_high, seam);
+    let up = Frame3::new(Point3::new(0.0, 0.0, h), Vec3::Z, Vec3::X).unwrap();
+    let down = Frame3::new(Point3::ORIGIN, -Vec3::Z, Vec3::X).unwrap();
+    let s_top = b.add_surface(Surface::plane(&tol, up).unwrap());
+    let s_bottom = b.add_surface(Surface::plane(&tol, down).unwrap());
+    let s_side = b.add_surface(Surface::cylinder(&tol, Frame3::WORLD, r).unwrap());
+    let f_top = b.add_face(s_top, Sense::Same, top);
+    b.add_loop(f_top, &[(e_high, Sense::Same)]);
+    let f_bottom = b.add_face(s_bottom, Sense::Same, bottom);
+    b.add_loop(f_bottom, &[(e_low, Sense::Reversed)]);
+    let f_side = b.add_face(s_side, Sense::Same, side);
+    b.add_loop(
+        f_side,
+        &[
+            (e_low, Sense::Same),
+            (e_seam, Sense::Same),
+            (e_high, Sense::Reversed),
+            (e_seam, Sense::Reversed),
+        ],
+    );
+    let shell = b.add_shell(&[f_top, f_bottom, f_side]);
+    b.add_lump(&[shell]);
+    b.finish().unwrap()
+}
+
+#[test]
+fn rational_edges_on_flat_and_round_faces_are_settled() {
+    // pi r^2 h and 2 pi r (r + h), whatever its edges are written as. A
+    // rational edge is no polynomial, so one rule to a span does not sum
+    // along it exactly; the sum is settled as a freeform face's is, and
+    // whatever is left in doubt covers what the measure is out by.
+    let (r, h) = (7.0, 3.0);
+    let mp = mass_properties(&cylinder_with_b_spline_edges(r, h)).unwrap();
+    let (volume, area) = (PI * r * r * h, 2.0 * PI * r * (r + h));
+    assert!(
+        (mp.volume - volume).abs() <= mp.volume_error + 1e-14 * volume,
+        "volume {} vs {volume}, in doubt {}",
+        mp.volume,
+        mp.volume_error
+    );
+    assert!(
+        (mp.area - area).abs() <= mp.area_error + 1e-14 * area,
+        "area {} vs {area}, in doubt {}",
+        mp.area,
+        mp.area_error
+    );
+    assert!(
+        (mp.volume - volume).abs() <= 1e-13 * volume,
+        "{}",
+        mp.volume
+    );
+    assert!((mp.area - area).abs() <= 1e-13 * area, "{}", mp.area);
+}

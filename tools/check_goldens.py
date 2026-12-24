@@ -116,7 +116,14 @@ HAND = {
     ),
     "offset": (
         # A cone leaning over has the volume of one standing: its sections
-        # are the same circles. Its sides are freeform, so less exact.
+        # are the same circles. Alone it agrees to the last digit. With
+        # the plate joined on, the plate's top cuts the cone's freeform
+        # side in a curve that is traced, to within a fraction of the
+        # resolution, and not a circle known exactly: the second volume is
+        # out by about a part in a thousand million for that, which was
+        # found by joining the plate below the cone instead, where the
+        # edges are the cone's own circle and the volume agrees to the
+        # last digit again.
         [(frustum(20, 10, 30), None), (60 * 60 * 5 + frustum(AT_FIVE, 10, 25) - pi * 16 * 30, None)],
         1e-8,
     ),

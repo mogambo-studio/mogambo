@@ -188,6 +188,129 @@ fn nodes(a: f64, b: f64, max: Option<f64>) -> impl Iterator<Item = (f64, f64)> {
     })
 }
 
+/// How closely a sum over a freeform face is settled: a stretch is halved
+/// until halving it again changes its sum, in each of the moments, by
+/// less than this part of that moment's natural size over the stretch:
+/// the area swept, times the reach from the reference point to the power
+/// the moment has. A moment that is nothing by symmetry is then held to
+/// the size it could have had, and not to its own rounding. The change on
+/// halving an eight-point Gauss rule overstates the error left in the
+/// halves many times over, so what is left is smaller still. The bound is
+/// relative, a thousand times the rounding of the numbers themselves,
+/// and far inside the document resolution for any part that fits the
+/// modelling space.
+const SETTLED: f64 = 1e-13;
+
+/// The most times a stretch is halved to settle it. Where what is summed
+/// has a kink, as the size of a surface's normal has where the normal
+/// all but vanishes, each halving closes in on the kink and costs two
+/// rules, and this many bring the piece left about it down to the
+/// rounding of its place.
+const HALVINGS: u32 = 48;
+
+/// The most rules spent settling one stretch across a face, and one
+/// along an edge of it. A kink takes four to a halving, so these close
+/// in on one two dozen times across a face and half a dozen along an
+/// edge. A stretch that is rough all along would take twice as many at
+/// each halving, without end, and is given up when these are spent,
+/// summed as finely as they reached. Each sum along an edge holds a sum
+/// across the face at every point, so the two multiply, and are kept
+/// small enough that a face rough everywhere is still measured in a
+/// moment.
+const ACROSS: u32 = 96;
+const ALONG: u32 = 24;
+
+/// An integrand's moments at a point, with the area it sweeps there and
+/// its reach from the reference point; and a sum of them, with the area
+/// summed and the furthest reach.
+type Sized = (Moments, f64, f64);
+
+/// The natural size of each moment over an area at a reach.
+fn natural(area: f64, reach: f64) -> [f64; 11] {
+    let (first, second) = (area * reach * reach, area * reach * reach * reach);
+    [
+        area * reach,
+        area,
+        first,
+        first,
+        first,
+        second,
+        second,
+        second,
+        second,
+        second,
+        second,
+    ]
+}
+
+/// One eight-point rule over `[a, b]`.
+fn rule(f: &mut dyn FnMut(f64) -> Sized, a: f64, b: f64) -> Sized {
+    let mut sum = (Moments::default(), 0.0, 0.0_f64);
+    for (t, w) in nodes(a, b, None) {
+        let (m, area, reach) = f(t);
+        sum.0.add_scaled(&m, w);
+        sum.1 += (area * w).abs();
+        sum.2 = sum.2.max(reach);
+    }
+    sum
+}
+
+/// The integral of `f` over `[a, b]`, settled as [`SETTLED`] says.
+fn settled(f: &mut dyn FnMut(f64) -> Sized, a: f64, b: f64, rules: u32) -> Sized {
+    fn halve(
+        f: &mut dyn FnMut(f64) -> Sized,
+        (a, b): (f64, f64),
+        whole: Moments,
+        size: &[f64; 11],
+        depth: u32,
+        left_to_spend: &mut u32,
+    ) -> Moments {
+        if *left_to_spend < 2 {
+            return whole;
+        }
+        *left_to_spend -= 2;
+        let middle = (a + b) / 2.0;
+        let (left, ..) = rule(f, a, middle);
+        let (right, ..) = rule(f, middle, b);
+        let mut both = left;
+        both.add(&right);
+        let close = (0..11).all(|k| (both.0[k] - whole.0[k]).abs() <= SETTLED * size[k]);
+        if close || depth >= HALVINGS {
+            return both;
+        }
+        let mut sum = halve(f, (a, middle), left, size, depth + 1, left_to_spend);
+        sum.add(&halve(
+            f,
+            (middle, b),
+            right,
+            size,
+            depth + 1,
+            left_to_spend,
+        ));
+        sum
+    }
+    if a == b {
+        return (Moments::default(), 0.0, 0.0);
+    }
+    let (whole, area, reach) = rule(f, a, b);
+    // Where no area is swept there is nothing to settle.
+    if area == 0.0 || reach == 0.0 {
+        return (whole, area, reach);
+    }
+    (
+        halve(
+            f,
+            (a, b),
+            whole,
+            &natural(area, reach),
+            0,
+            &mut rules.clone(),
+        ),
+        area,
+        reach,
+    )
+}
+
 /// Moves `raw` by whole periods to lie nearest `previous`.
 fn unwrap(raw: f64, previous: f64, period: Option<f64>) -> f64 {
     match period {
@@ -218,14 +341,21 @@ impl FaceIntegrator<'_> {
 
     /// `M(u, v)`: the integrands integrated over `u` from `u0`.
     fn inner(&self, u: f64, v: f64) -> Moments {
+        self.inner_sized(u, v).0
+    }
+
+    /// `M(u, v)`, with the area it sweeps and its furthest reach, which
+    /// are reckoned only on a freeform surface.
+    fn inner_sized(&self, u: f64, v: f64) -> Sized {
         let mut m = Moments::default();
         let max = self.u_period.map(|_| MAX_ANGLE);
         // A NURBS surface is smooth only within each knot span, and a
         // rational one, as a stretched circle is, is no polynomial there:
-        // four rules to a span, which one rule alone put the area of an
-        // ellipse's wall out by a part in a million.
+        // each span is settled by halving, where one rule alone put the
+        // area of an ellipse's wall out by a part in a million.
         if let Surface::Nurbs(n) = self.surface {
             let (lo, hi) = (self.u0.min(u), self.u0.max(u));
+            let (mut area, mut reach) = (0.0, 0.0_f64);
             let mut cuts = vec![self.u0];
             let mut inside: Vec<f64> = n
                 .knots()
@@ -241,21 +371,24 @@ impl FaceIntegrator<'_> {
             cuts.extend(inside);
             cuts.push(u);
             for w2 in cuts.windows(2) {
-                let quarter = (w2[1] - w2[0]).abs() / 4.0;
-                for (s, w) in nodes(w2[0], w2[1], Some(quarter).filter(|q| *q > 0.0)) {
+                let mut at = |s: f64| {
                     let d = self.surface.derivatives(s, v);
-                    let n = d.du.cross(d.dv);
-                    m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);
-                }
+                    let (p, n) = (d.point - self.origin, d.du.cross(d.dv));
+                    (Moments::at(p, n, self.sense), n.norm(), p.norm())
+                };
+                let (sum, swept, far) = settled(&mut at, w2[0], w2[1], ACROSS);
+                m.add(&sum);
+                area += swept;
+                reach = reach.max(far);
             }
-            return m;
+            return (m, area, reach);
         }
         for (s, w) in nodes(self.u0, u, max) {
             let d = self.surface.derivatives(s, v);
             let n = d.du.cross(d.dv);
             m.add_scaled(&Moments::at(d.point - self.origin, n, self.sense), w);
         }
-        m
+        (m, 0.0, 0.0)
     }
 
     /// `dv/dt` where a curve with tangent `t` crosses the surface at `(u, v)`:
@@ -456,7 +589,41 @@ fn coedge_moments(
     } else {
         spans.iter().flat_map(|&(a, b)| nodes(a, b, None)).collect()
     };
-    {
+    if matches!(it.surface, Surface::Nurbs(_)) {
+        // Round a freeform face the sum along each stretch is settled
+        // too: neither the face nor its edge need be a polynomial.
+        let stretches: Vec<(f64, f64)> = if spans.len() == pieces {
+            (0..pieces)
+                .map(|k| (from + step * k as f64, from + step * (k + 1) as f64))
+                .collect()
+        } else {
+            spans.clone()
+        };
+        // The size of what is summed along a stretch is the area swept
+        // up to the edge, across the whole of `v`: where the edge runs
+        // along `v` and adds nothing, its sum is held to that, and not
+        // to its own rounding.
+        let across = match it.surface {
+            Surface::Nurbs(n) => {
+                let (_, (v0, v1)) = n.domain();
+                v1 - v0
+            }
+            _ => 1.0,
+        };
+        for (a, b) in stretches {
+            let whole_v = across / (b - a).abs().max(f64::MIN_POSITIVE);
+            let mut at = |t: f64| {
+                let d = curve.derivatives(t);
+                here = it.uv(d.point, here);
+                let dv = it.dv_dt(here.0, here.1, d.first);
+                let (inner, area, reach) = it.inner_sized(here.0, here.1);
+                let mut m = Moments::default();
+                m.add_scaled(&inner, dv);
+                (m, area * (dv.abs() + whole_v), reach)
+            };
+            total.add(&settled(&mut at, a, b, ALONG).0);
+        }
+    } else {
         for (t, w) in all {
             let d = curve.derivatives(t);
             here = it.uv(d.point, here);

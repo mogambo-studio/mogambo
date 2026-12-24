@@ -2984,7 +2984,7 @@ fn ellipses_are_drawn_and_extruded() {
     // same turned 30 degrees, and extruded the other way.
     for (angle, distance) in [("", "5"), (" angle 30 deg", "5"), (" angle 30 deg", "-5")] {
         let text = format!(
-            "{HEAD}sketch base on xy {{\n  point o at (3, 4)\n  ellipse e centre o radii (20, 10){angle}\n}}\n\nextrude egg {{\n  sketch = base\n  distance = {distance}\n}}\n\nexpect volume(egg) = {} within 0.0000001 %\nexpect area(egg) = {} within 0.000001 %\nexpect faces(egg) = 4\n",
+            "{HEAD}sketch base on xy {{\n  point o at (3, 4)\n  ellipse e centre o radii (20, 10){angle}\n}}\n\nextrude egg {{\n  sketch = base\n  distance = {distance}\n}}\n\nexpect volume(egg) = {} within 0.0000001 %\nexpect area(egg) = {} within 0.0000000001 %\nexpect faces(egg) = 4\n",
             pi * 200.0 * 5.0,
             2.0 * pi * 200.0 + 5.0 * round_an_ellipse(20.0, 10.0)
         );
@@ -3004,7 +3004,7 @@ fn ellipses_are_drawn_and_extruded() {
     // turned it would reach past the bar's sides and take less.
     let bar = "sketch base on xy {\n  point a at (15, 0)\n  point b at (25, 0)\n  point c at (25, 30)\n  point d at (15, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude bar {\n  sketch = base\n  distance = 10\n}\n\n";
     let text = format!(
-        "{HEAD}{bar}sketch slot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (20, 15)\n  ellipse e centre o radii (12, 3) angle 90 deg\n}}\n\nextrude hole {{\n  sketch = slot\n  distance = -10\n  operation = cut\n  body = bar\n}}\n\nexpect volume(bar) = {} within 0.0000001 %\nexpect area(bar) = {} within 0.000001 %\nexpect faces(bar) = 8\n",
+        "{HEAD}{bar}sketch slot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (20, 15)\n  ellipse e centre o radii (12, 3) angle 90 deg\n}}\n\nextrude hole {{\n  sketch = slot\n  distance = -10\n  operation = cut\n  body = bar\n}}\n\nexpect volume(bar) = {} within 0.0000001 %\nexpect area(bar) = {} within 0.0000000001 %\nexpect faces(bar) = 8\n",
         3000.0 - 360.0 * pi,
         2.0 * (300.0 + 100.0 + 300.0) - 2.0 * 36.0 * pi + 10.0 * round_an_ellipse(12.0, 3.0)
     );

@@ -152,7 +152,7 @@ Steps 2, 3 and 4 are done for ruled lofts. NURBS are variants of `Curve`
 and `Surface`, and every algorithm handles them: signed distance and ray
 casting by projection, roots along curves by sampling each knot span and
 refining, marching traces that stop exactly where they leave a patch, mass
-properties integrated one Gauss rule per knot span, meshes spaced by the
+properties integrated span by span to a stated bound (below), meshes spaced by the
 patch's curvature, and STEP reading and writing of B-spline curves and
 surfaces, rational or not. Lofts join two profiles of lines and arcs with
 ruled surfaces, quadratic along the profile and linear across, written as
@@ -250,3 +250,53 @@ face, and a rod built in pieces has one wall however the pieces were
 drawn. Bands of a ball or a ring, and bands with holes in them, are left
 as they are and stay two faces meeting at the circle between them, which
 is the same solid.
+
+## How closely freeform faces are measured
+
+Mass properties are sums round a face's edges of sums across the face.
+On the analytic surfaces the things summed are polynomials and sines, and
+a fixed Gauss rule over a small enough stretch has them to rounding. On a
+freeform face they are not: a rational span, as a stretched circle's is,
+is no polynomial, and one eight-point rule to a knot span, which is how
+these faces were first measured, put the area of an elliptical wall out by
+a part in five million. A hand figure caught it.
+
+Both sums on a freeform face are now settled by halving. A stretch is
+summed by one eight-point rule and again by one on each half, and is
+halved on until the two differ, in every moment, by less than 1e-13 of
+that moment's natural size over the stretch: the area swept, times the
+reach from the reference point to the power the moment has. The natural
+size and not the moment's own, because a moment that is nothing by
+symmetry would otherwise be held to its own rounding and never settle;
+and along an edge the area is taken across the whole of the face's second
+parameter, because an edge that runs along it adds nothing and is held
+the same way. The change on halving an eight-point rule overstates what
+error is left in the halves many times over, so the bound is a generous
+one. The bound is relative, a thousand times the rounding of the numbers
+themselves, and far inside the resolution for any part that fits the
+modelling space.
+
+The work is bounded as well as the error. Where what is summed has a
+kink, as the size of a surface's normal has where the normal all but
+vanishes, each halving closes in on the kink at the cost of four rules,
+and the piece left about it shrinks by half each time. A stretch across
+a face may spend 96 rules, which closes in two dozen times, and a
+stretch along an edge 24; a stretch still unsettled when they are spent
+is summed as finely as they reached, and nothing says so yet. The two
+multiply, since each point along an edge holds a sum across the face,
+which is why they are small. A duct lofted along a guide has such a
+place in every span, in its area only, and is measured in a few seconds
+where a deeper search took minutes; how close its area then is, is not
+known, there being no hand figure for it. Elliptical walls now agree with their hand
+figures to a part in a million million, and a leaning cone's volume to
+the last digit.
+
+What this does not reach is an edge that is itself not exact. Where two
+surfaces meet in a curve with no closed form, the edge is traced, to
+within a fraction of the resolution, and a face measured out to that edge
+is out by as much. A plate whose top cuts a leaning cone's freeform side
+measures a part in a thousand million from its hand figure for that
+reason, and joined below the cone instead, where the edges are the cone's
+own circle, to the last digit. That is the tracing's stated accuracy and
+not the measuring's; knowing such a curve exactly where it is a conic is
+work still to do.

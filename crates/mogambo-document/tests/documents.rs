@@ -2417,9 +2417,21 @@ fn faces_are_named_by_a_point_on_them() {
         assert!(r.error.is_none(), "{what}: {:?}", r.error);
         assert!(r.is_ok(), "{what}: {:?}", r.expectations);
     }
-    // The test is exact: a point a thousandth in from an edge is on its
-    // face, a point off the solid finds none, even a thousandth off, and
-    // one on an edge lies on two.
+    // A point is caught within a hundredth of a face and given to the
+    // nearest, measured exactly: a thousandth in from an edge it is on its
+    // face, and five thousandths above the top it is still the top's; two
+    // hundredths off it finds none, and on an edge it lies on two.
+    let above = format!(
+        "{cube}{}expect volume(cube) = 1500\n",
+        push("up", "5, 5, 10.005", 5.0)
+    );
+    let r = build_in(&above, &files, &|_| Vec::new());
+    assert!(
+        r.error.is_none() && r.is_ok(),
+        "{:?} {:?}",
+        r.error,
+        r.expectations
+    );
     let near_edge = format!(
         "{cube}{}expect volume(cube) = 1500\n",
         push("up", "9.999, 5, 10", 5.0)
@@ -2434,7 +2446,7 @@ fn faces_are_named_by_a_point_on_them() {
     for (at, why) in [
         ("5, 5, 12", "no face"),
         ("5, 5, 5", "no face"),
-        ("5, 5, 10.001", "no face"),
+        ("5, 5, 10.02", "no face"),
         ("10, 5, 10", "meet"),
     ] {
         let e = build_in(&format!("{cube}{}", push("up", at, 5.0)), &files, &|_| {
@@ -2457,8 +2469,8 @@ fn faces_are_named_by_a_point_on_them() {
     assert!(r.error.is_none(), "rod: {:?}", r.error);
     assert!(r.is_ok(), "rod: {:?}", r.expectations);
     // Its round wall is found by a point on it, on its seam or off it,
-    // and is not flat.
-    for at in ["10, 0, 6", "0, 10, 6", "-6, 8, 3"] {
+    // or written to two places only, and is not flat.
+    for at in ["10, 0, 6", "0, 10, 6", "-6, 8, 3", "7.07, 7.07, 6"] {
         let text = format!("{rod}push out {{\n  face = at(rod, {at})\n  distance = 1\n}}\n");
         let e = build(&text).error.unwrap();
         assert!(
@@ -2468,4 +2480,62 @@ fn faces_are_named_by_a_point_on_them() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_point_finds_a_face_of_a_freeform_body() {
+    // The barrel: radii 10, 15 and 10 at heights 0, 10 and 20, 3600 pi.
+    // Its top is found by a point on it, and a boss of radius 2, 3 high,
+    // is joined there: by hand, 12 pi more. Its freeform side is found by
+    // points on its widest ring, written exactly or to three places.
+    let pi = core::f64::consts::PI;
+    let ring = |name: &str, z: f64, r: f64| {
+        format!(
+            "sketch {name} on plane(origin: (0, 0, {z}), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (0, 0)\n  circle rim centre o radius {r}\n}}\n\n"
+        )
+    };
+    let barrel = format!(
+        "{HEAD}{}{}{}loft barrel {{\n  sketch = bottom\n  through = middle\n  to = top\n}}\n\n",
+        ring("bottom", 0.0, 10.0),
+        ring("middle", 10.0, 15.0),
+        ring("top", 20.0, 10.0)
+    );
+    let text = format!(
+        "{barrel}sketch foot on at(barrel, 3, -4, 20) {{\n  point o at (0, 0)\n  circle c centre o radius 2\n}}\n\nextrude boss {{\n  sketch = foot\n  distance = 3\n  operation = join\n  body = barrel\n}}\n\nexpect volume(barrel) = {} within 0.000001 %\n",
+        3600.0 * pi + 12.0 * pi
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    for at in ["0, 15, 10", "0, -15, 10", "10.607, 10.607, 10"] {
+        let e = build(&format!(
+            "{barrel}push out {{\n  face = at(barrel, {at})\n  distance = 1\n}}\n"
+        ))
+        .error
+        .unwrap();
+        assert!(
+            e.message.contains("barrel:") && e.message.contains("is not flat"),
+            "{at}: {}",
+            e.message
+        );
+    }
+    // The side is two faces, meeting along the barrel where y is nothing:
+    // a point there is on their edge, and is told so.
+    let e = build(&format!(
+        "{barrel}push out {{\n  face = at(barrel, 15, 0, 10)\n  distance = 1\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(e.message.contains("meet"), "{}", e.message);
+    // Off the barrel there is no face, and it says which is nearest.
+    let e = build(&format!(
+        "{barrel}push out {{\n  face = at(barrel, 16, 0, 10)\n  distance = 1\n}}\n"
+    ))
+    .error
+    .unwrap();
+    assert!(
+        e.message.contains("no face") && e.message.contains("away"),
+        "{}",
+        e.message
+    );
 }

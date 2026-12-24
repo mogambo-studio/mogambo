@@ -946,67 +946,67 @@ impl Engine {
     }
 
     /// The name of the face of `body` that the point `at` lies on. The
-    /// point is placed against the faces exactly: it must be within ten
-    /// resolutions of a face's surface, and inside the face. On an edge it
-    /// lies on two faces, and neither is chosen for it.
+    /// point is caught by any face it lies within a hundredth of a
+    /// millimetre of, measured exactly to the face's own surface and
+    /// inside its own edges, and the nearest of those is the face. Two
+    /// faces equally near, as on the edge between them, are an error; a
+    /// face's own seam is no edge.
     pub fn face_at(&self, body: &str, at: [f64; 3]) -> Result<String, CommandError> {
         use mogambo_modeling::OnFace;
         let solid = self.body(body)?;
         let p = crate::engine::finite_point(Point3::from_array(at), "at")?;
-        let near = 10.0 * self.tolerance.resolution();
+        let catch = 0.01 / self.tolerance.unit().millimetres();
+        let same = 10.0 * self.tolerance.resolution();
         let name = |f| solid.names().text(solid.face(f).name()).to_owned();
-        let mut inside: Vec<String> = Vec::new();
-        let mut edges: Vec<String> = Vec::new();
-        let mut nearest: Option<(f64, String)> = None;
+        // Each face the point lands on, inside or on an edge, with how far
+        // the point was from it; and the faces that could not be tried.
+        let mut landed: Vec<(f64, String)> = Vec::new();
+        let mut untried: Vec<String> = Vec::new();
         for face in solid.face_ids() {
-            let (off, place) = mogambo_modeling::point_on_face(solid, face, p).map_err(|e| {
-                CommandError::new(
-                    ErrorCode::Unsupported,
-                    format!("{} cannot be tried for the point: {e}", name(face)),
-                )
-            })?;
-            match place {
-                OnFace::Inside if off <= near => inside.push(name(face)),
-                OnFace::Edge if off <= near => edges.push(name(face)),
-                OnFace::Inside | OnFace::Edge => {
-                    if nearest.as_ref().is_none_or(|(d, _)| off < *d) {
-                        nearest = Some((off, name(face)));
-                    }
-                }
-                OnFace::Outside => {}
+            match mogambo_modeling::point_on_face(solid, face, p) {
+                Ok((off, OnFace::Inside | OnFace::Edge)) => landed.push((off, name(face))),
+                Ok((_, OnFace::Outside)) => {}
+                Err(_) => untried.push(name(face)),
             }
         }
+        landed.sort_by(|a, b| a.0.total_cmp(&b.0));
         let place = format!("({}, {}, {})", at[0], at[1], at[2]);
-        match (&inside[..], &edges[..]) {
-            ([one], _) => Ok(one.clone()),
-            // On an edge of one face and of no other: the face's own seam,
-            // which is no edge of the solid.
-            ([], [seamed]) => Ok(seamed.clone()),
-            ([], []) => Err(CommandError::new(
-                ErrorCode::UnknownEntity,
-                match nearest {
+        match landed.first() {
+            Some((nearest, _)) if *nearest <= catch => {
+                let tied: Vec<String> = landed
+                    .iter()
+                    .take_while(|(off, _)| off - nearest <= same)
+                    .map(|(_, n)| n.clone())
+                    .collect();
+                match &tied[..] {
+                    [one] => Ok(one.clone()),
+                    several => Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!(
+                            "{place} is where {} meet; give a point inside one face",
+                            several.join(" and ")
+                        ),
+                    )
+                    .with_involved(several.to_vec())),
+                }
+            }
+            found => {
+                let mut why = match found {
                     Some((d, n)) => format!(
                         "no face of \"{body}\" is at {place}; the nearest under it, {n}, is {d} away"
                     ),
                     None => format!("no face of \"{body}\" is at {place}"),
-                },
-            )),
-            ([], on) => Err(CommandError::new(
-                ErrorCode::InvalidValue,
-                format!(
-                    "{place} is on an edge, where {} meet; give a point inside one face",
-                    on.join(" and ")
-                ),
-            )
-            .with_involved(on.to_vec())),
-            (several, _) => Err(CommandError::new(
-                ErrorCode::InvalidValue,
-                format!(
-                    "{place} is where {} meet; give a point inside one face",
-                    several.join(" and ")
-                ),
-            )
-            .with_involved(several.to_vec())),
+                };
+                // Said only now: a face that could not be tried may be
+                // the one meant.
+                if !untried.is_empty() {
+                    why.push_str(&format!(
+                        "; {} could not be tried, its outline being of a kind not drawn yet",
+                        untried.join(" and ")
+                    ));
+                }
+                Err(CommandError::new(ErrorCode::UnknownEntity, why))
+            }
         }
     }
 

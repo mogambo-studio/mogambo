@@ -1,0 +1,113 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "s"
+    },
+    {
+      "sketch": "s",
+      "degrees_of_freedom": 2,
+      "under_defined": [
+        {
+          "id": "e",
+          "free": 2
+        },
+        {
+          "id": "o",
+          "free": 2
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "part",
+      "faces": 4,
+      "edges": 6,
+      "vertices": 4
+    },
+    {
+      "volume": 9869.604401089358,
+      "area": 3357.875040794748,
+      "volume_error": 0.0,
+      "area_error": 0.0,
+      "centroid": [
+        12.719249505358718,
+        0.20087112802704254,
+        -22.030386377426588
+      ],
+      "inertia": [
+        [
+          1059844.229841655,
+          -23969.74145063164,
+          -1054222.2609636085
+        ],
+        [
+          -23969.74145063164,
+          3171131.2135737017,
+          41516.81003678276
+        ],
+        [
+          -1054222.2609636085,
+          41516.81003678276,
+          2277155.2421477227
+        ]
+      ]
+    },
+    {
+      "file": "ringed.step",
+      "bytes": 10558,
+      "checksum": "b55663fd7483cb45"
+    },
+    {
+      "file": "ringed.stl",
+      "triangles": 102138,
+      "bytes": 5106984,
+      "checksum": "6774e20f6faf502b"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "s": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "o": [
+            30.0,
+            0.0
+          ]
+        },
+        "ellipses": {
+          "e": [
+            10.0,
+            5.0,
+            20.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "part": {
+        "faces": 4,
+        "edges": 6,
+        "vertices": 4
+      }
+    }
+  }
+}

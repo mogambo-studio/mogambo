@@ -1,0 +1,58 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "s",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "s",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "o",
+          "at": [
+            30,
+            0
+          ]
+        },
+        {
+          "kind": "ellipse",
+          "id": "e",
+          "center": "o",
+          "major": 10,
+          "minor": 5,
+          "angle": 20
+        }
+      ]
+    },
+    {
+      "op": "feature.revolve",
+      "id": "part",
+      "sketch": "s",
+      "axis": "y",
+      "angle": 120
+    },
+    {
+      "op": "measure.mass",
+      "body": "part"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "part"
+      ],
+      "file": "ringed.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "part"
+      ],
+      "file": "ringed.stl"
+    }
+  ]
+}

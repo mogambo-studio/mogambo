@@ -35,8 +35,8 @@ adds geometry and constraints, then solves. Entities:
 - `{"kind": "circle", "id": "c1", "center": "p1", "radius": 5}`
 - `{"kind": "ellipse", "id": "e1", "center": "p1", "major": 20, "minor": 10, "angle": 30}`:
   a whole ellipse, its larger radius turned `angle` degrees from the
-  sketch's X axis (0 if left out). So far a profile by itself, extruded or
-  lofted.
+  sketch's X axis (0 if left out). So far a profile by itself, extruded,
+  lofted or revolved.
 - `{"kind": "arc", "id": "a1", "center": "o", "from": "p1", "to": "p2"}`,
   anticlockwise from `from` to `to`.
 - `{"kind": "spline", "id": "s1", "through": ["p1", "p2", "p3"], "closed": false}`:
@@ -45,7 +45,7 @@ adds geometry and constraints, then solves. Entities:
   stops bending at its ends and joins an outline as a line does; `closed`
   (three or more) it runs on through its first point and is an outline by
   itself. It follows its points, and no constraint refers to it yet. So
-  far extruded, as one outline without holes, or lofted. A sketch's
+  far extruded or lofted, as one outline without holes, or revolved. A sketch's
   snapshot gives each one under `splines` as points along it, close
   enough together to draw it by.
 
@@ -102,6 +102,11 @@ turns the profile about an axis in the sketch plane: `"x"`, `"y"`, or
 `{"origin": [x, y], "direction": [x, y]}` in sketch coordinates. `angle` is
 in degrees, defaults to 360, and may be negative. The profile must lie on
 one side of the axis, and may touch it, making cone tips and sphere poles.
+A spline or an ellipse in the profile sweeps an exact freeform surface:
+one face for part of a turn, and for a whole turn two, the second named
+`f:side.far(...)`, since such a face cannot close on itself. A closed
+spline or an ellipse is swept as two halves, `c.1` and `c.2`. A spline may
+not end on the axis yet.
 `operation` and `body` work as for extrusions.
 
 `{"op": "feature.pattern", "id": "p", "feature": "hole", "count": 6, "circular": {"origin": [0, 0, 0], "axis": [0, 0, 1], "angle": 360}}`

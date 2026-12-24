@@ -179,9 +179,9 @@ An ellipse's radii are its larger and then its smaller, and its angle
 turns the larger from the sketch's X axis, anticlockwise. Its centre is a
 point, and moves with it; its radii and angle are as written, and no
 constraint or dimension refers to it yet. So far an ellipse is a profile
-by itself: it is extruded, joined or cut, its wall an exact surface, and
-lofted from or to; with other curves in its sketch, revolved, swept,
-offset or trimmed it is refused with the reason.
+by itself: it is extruded, joined or cut, its wall an exact surface,
+lofted from or to, and revolved into a ring; with other curves in its
+sketch, swept, offset or trimmed it is refused with the reason.
 
 A spline is the smooth curve through its points in order: a cubic from
 each point to the next, joined so that neither its direction nor its bend
@@ -193,8 +193,13 @@ others and the curve follows; no constraint refers to the spline itself
 yet, and a point named `closed` cannot be one of its points. Only its end
 points may end another curve. A sketch with a spline in one outline, with
 no hole in it, is extruded, joined or cut, the spline's wall one exact
-face, and lofted from or to, to any curve; revolved, swept along, used as
-a path or a guide, offset or trimmed it is refused with the reason. Where
+face, and lofted from or to, to any curve. Any outline with a spline in
+it is revolved, with holes or without, about an axis it does not cross:
+each spline sweeps an exact surface, in one face for part of a turn and
+two for a whole one, and a closed spline or an ellipse sweeps a ring. A
+spline that ends on the axis, which would come to a point there, is
+refused. Swept along, used as a path or a guide, offset or trimmed, a
+spline is refused with the reason. Where
 a spline crosses itself or another curve the sketch is refused; that is
 found by walking it in short steps, so a bare touch is not.
 

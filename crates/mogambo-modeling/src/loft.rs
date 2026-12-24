@@ -414,7 +414,7 @@ fn analytic_side(
 /// The knots of a curve of `degree` along a profile piece in `spans` equal
 /// spans, each knot inside repeated `degree` times, so the spans are
 /// Bézier pieces joined as their control points join them.
-fn profile_knots(spans: usize, degree: usize) -> Vec<f64> {
+pub(crate) fn profile_knots(spans: usize, degree: usize) -> Vec<f64> {
     let mut knots = vec![0.0; degree + 1];
     for s in 1..spans {
         knots.extend(vec![s as f64 / spans as f64; degree]);
@@ -1027,7 +1027,7 @@ fn guided_sides(
 }
 
 /// `v` turned about unit `axis` by `angle` radians (Rodrigues).
-fn rotate(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
+pub(crate) fn rotate(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
     let (s, c) = scalar::sin_cos(angle);
     v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
 }

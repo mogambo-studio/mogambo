@@ -3019,9 +3019,9 @@ fn ellipses_are_drawn_and_extruded() {
             "major radius is its larger",
         ),
         (
-            "  point o at (30, 0)\n  ellipse e centre o radii (10, 5)\n",
+            "  point o at (8, 0)\n  ellipse e centre o radii (10, 5)\n",
             "revolve f {\n  sketch = s\n  axis = y\n}\n",
-            "not revolved yet",
+            "far side of the axis",
         ),
         (
             "  point o at (0, 0)\n  ellipse e centre o radii (10, 5)\n  point q at (0, 0.5)\n  circle c centre q radius 2\n",
@@ -3159,9 +3159,9 @@ fn splines_are_drawn_extruded_cut_and_lofted() {
     // What a spline cannot do yet is said, and what it is not.
     for (sketch, feature, why) in [
         (
-            "  point a at (20, 0)\n  point b at (30, 5)\n  point c at (20, 10)\n  line ac from c to a\n  spline s through a b c\n",
+            "  point a at (0, 0)\n  point b at (5, 5)\n  point c at (0, 10)\n  line ca from c to a\n  spline s through a b c\n",
             "revolve f {\n  sketch = s\n  axis = y\n}\n",
-            "not revolved yet",
+            "a cone's tip or a sphere's pole",
         ),
         (
             "  point a at (0, 0)\n  point b at (20, 0)\n  point c at (10, 20)\n  spline s through a b c closed\n  point o at (10, 5)\n  circle h centre o radius 1\n",
@@ -3184,4 +3184,81 @@ fn splines_are_drawn_extruded_cut_and_lofted() {
             .unwrap_or_else(|| panic!("{why}: built"));
         assert!(e.message.contains(why), "{why}: {}", e.message);
     }
+}
+
+#[test]
+fn splines_and_ellipses_revolve() {
+    let pi = std::f64::consts::PI;
+    // A wall bulging 10 out from a straight side 10 long and 20 from the
+    // axis: the spline through (20, 0), (30, 5) and (20, 10), which is
+    // x = 20 + 10 f(t) at y = 5t and its mirror, f(u) = 1.5u - 0.5u^3.
+    // Turned about the y axis, a slice is a ring from 20 out to
+    // 20 + 10f, so the volume is 10 pi times the integral of
+    // 400 f + 100 f^2: with 5/8 for f and 17/35 for f^2, 250 + 340/7.
+    // In area, the bore and what the spline sweeps: 2 pi times its
+    // distance from the axis summed along its length.
+    let swept = 2.0
+        * pi
+        * 2.0
+        * simpson(|t| {
+            let f = 1.5 * t - 0.5 * t * t * t;
+            let out = 15.0 * (1.0 - t * t);
+            (20.0 + 10.0 * f) * (25.0 + out * out).sqrt()
+        });
+    let wall = "sketch s on xy {\n  point a at (20, 0)\n  point b at (30, 5)\n  point c at (20, 10)\n  line ca from c to a\n  spline bulge through a b c\n}\n\n";
+    let (volume, area) = (
+        10.0 * pi * (250.0 + 340.0 / 7.0),
+        2.0 * pi * 20.0 * 10.0 + swept,
+    );
+    let text = format!(
+        "{HEAD}{wall}revolve bead {{\n  sketch = s\n  axis = y\n}}\n\nexpect volume(bead) = {volume} within 0.0000001 %\nexpect area(bead) = {area} within 0.000000001 %\nexpect faces(bead) = 3\n"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // A third of the turn: a third of each, and two ends, each the
+    // outline: 1.25 * 5 * 10 = 62.5.
+    let text = format!(
+        "{HEAD}{wall}revolve bead {{\n  sketch = s\n  axis = y\n  angle = 120 deg\n}}\n\nexpect volume(bead) = {} within 0.0000001 %\nexpect area(bead) = {} within 0.000000001 %\nexpect faces(bead) = 4\n",
+        volume / 3.0,
+        area / 3.0 + 2.0 * 62.5
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+
+    // Rings, by Pappus: the area times the path of its centre, and the
+    // length round it times the same. An ellipse of radii 10 and 5 with
+    // its centre 30 out, a whole turn and a quarter of one.
+    for (angle, share, ends) in [("", 1.0, 0.0), ("  angle = -90 deg\n", 0.25, 2.0)] {
+        let text = format!(
+            "{HEAD}sketch s on xy {{\n  point o at (30, 0)\n  ellipse e centre o radii (10, 5) angle 20 deg\n}}\n\nrevolve ring {{\n  sketch = s\n  axis = y\n{angle}}}\n\nexpect volume(ring) = {} within 0.0000001 %\nexpect area(ring) = {} within 0.000000001 %\nexpect faces(ring) = 4\n",
+            share * 2.0 * pi * 30.0 * 50.0 * pi,
+            share * 2.0 * pi * 30.0 * round_an_ellipse(10.0, 5.0) + ends * 50.0 * pi
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{angle}: {:?}", r.error);
+        assert!(r.is_ok(), "{angle}: {:?}", r.expectations);
+    }
+    // The closed spline through the corners of a square 10 out, 305 in
+    // outline, its centre 30 out.
+    let ring = "sketch s on xy {\n  point e at (40, 0)\n  point n at (30, 10)\n  point w at (20, 0)\n  point s at (30, -10)\n  spline c through e n w s closed\n}\n\n";
+    let text = format!(
+        "{HEAD}{ring}revolve ring {{\n  sketch = s\n  axis = y\n}}\n\nexpect volume(ring) = {} within 0.0000001 %\nexpect faces(ring) = 4\n",
+        2.0 * pi * 30.0 * 305.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // The same ring cut out of a block that holds the half of it on one
+    // side of the axis: 60 by 40 by 120, less half the ring. The block's
+    // face through the axis cuts the ring's faces, so the cut's edges are
+    // traced and the volume is held less closely.
+    let text = format!(
+        "{HEAD}sketch base on plane(origin: (0, 0, -60), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point p at (0, -20)\n  point q at (60, -20)\n  point r at (60, 20)\n  point t at (0, 20)\n  line pq from p to q\n  line qr from q to r\n  line rt from r to t\n  line tp from t to p\n}}\n\nextrude block {{\n  sketch = base\n  distance = 120\n}}\n\n{ring}revolve groove {{\n  sketch = s\n  axis = y\n  operation = cut\n  body = block\n}}\n\nexpect volume(block) = {} within 0.00001 %\n",
+        60.0 * 40.0 * 120.0 - pi * 30.0 * 305.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
 }

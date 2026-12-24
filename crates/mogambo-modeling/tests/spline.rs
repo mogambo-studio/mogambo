@@ -265,22 +265,191 @@ fn bad_splines_are_explained() {
     few.add_spline("s", &["a", "b"], false).unwrap();
 }
 
+/// The area the arch sweeps in a full turn about a line `below` its ends
+/// and along them: 2 pi times the sum of its distance from the line along
+/// its length.
+fn arch_swept(below: f64) -> f64 {
+    let pi = scalar::PI;
+    2.0 * pi
+        * 2.0
+        * simpson(|t| {
+            let f = 1.5 * t - 0.5 * t * t * t;
+            let rise = 9.0 * (1.0 - t * t);
+            (below + 6.0 * f) * scalar::sqrt(64.0 + rise * rise)
+        })
+}
+
 #[test]
-fn what_is_not_made_with_a_spline_yet_says_so() {
-    // Revolved.
-    let err = revolve(
+fn a_spline_revolves() {
+    let pi = scalar::PI;
+    // The arched block about a line 7 below its base and along it. A
+    // slice across the axis is a ring from 7 out to 10 + 6f, and x runs 8
+    // to each half of the arch, so the volume is 16 pi times the integral
+    // of (10 + 6f)^2 - 49: with 5/8 for f and 17/35 for f^2, that is
+    // 51 + 75 + 612/35. Its faces are the bore, two flat rings, and the
+    // arch's in two halves.
+    let volume = 16.0 * pi * (126.0 + 612.0 / 35.0);
+    let area = 2.0 * pi * 7.0 * 16.0 + 2.0 * pi * (100.0 - 49.0) + arch_swept(10.0);
+    let sketch = arched(0.0, true);
+    let whole = revolve("f", "k", &sketch, at(0.0), [0.0, -10.0], [1.0, 0.0], 360.0).unwrap();
+    meshed(&whole);
+    assert_eq!(whole.face_ids().count(), 5);
+    let mp = mass_properties(&whole).unwrap();
+    close("volume", mp.volume, volume, 1e-12);
+    close("area", mp.area, area, 1e-11);
+    // A quarter of the turn, either way: a quarter of each, and the two
+    // ends, each the block's outline, 108.
+    for angle in [90.0, -90.0] {
+        let part = revolve("f", "k", &sketch, at(0.0), [0.0, -10.0], [1.0, 0.0], angle).unwrap();
+        meshed(&part);
+        assert_eq!(part.face_ids().count(), 6);
+        let mp = mass_properties(&part).unwrap();
+        close("quarter volume", mp.volume, volume / 4.0, 1e-12);
+        close("quarter area", mp.area, area / 4.0 + 2.0 * 108.0, 1e-11);
+    }
+    // Three quarters: the arch's face is one, in three arcs.
+    let most = revolve("f", "k", &sketch, at(0.0), [0.0, -10.0], [1.0, 0.0], 270.0).unwrap();
+    meshed(&most);
+    assert_eq!(most.face_ids().count(), 6);
+    let mp = mass_properties(&most).unwrap();
+    close("most volume", mp.volume, volume * 0.75, 1e-12);
+    close("most area", mp.area, area * 0.75 + 2.0 * 108.0, 1e-11);
+    // About its own base: slices are discs out to 3 + 6f, so 16 pi times
+    // 9 + 36 * 5/8 + 612/35; two flat ends of radius 3 and the arch.
+    let solid = revolve("f", "k", &sketch, at(0.0), [0.0, -3.0], [1.0, 0.0], 360.0).unwrap();
+    assert_eq!(solid.face_ids().count(), 4);
+    let mp = mass_properties(&solid).unwrap();
+    close(
+        "solid volume",
+        mp.volume,
+        16.0 * pi * (31.5 + 612.0 / 35.0),
+        1e-12,
+    );
+    close(
+        "solid area",
+        mp.area,
+        2.0 * pi * 9.0 + arch_swept(3.0),
+        1e-11,
+    );
+    meshed(&solid);
+}
+
+/// The length round an ellipse, by the Gauss-Kummer series.
+fn round_an_ellipse(a: f64, b: f64) -> f64 {
+    let h = ((a - b) / (a + b)) * ((a - b) / (a + b));
+    let (mut sum, mut term) = (1.0, 1.0);
+    for n in 1..60 {
+        let ratio = (2.0 * n as f64 - 3.0) / (2.0 * n as f64);
+        term *= ratio * ratio * h;
+        sum += term;
+    }
+    scalar::PI * (a + b) * sum
+}
+
+#[test]
+fn closed_curves_revolve_into_rings() {
+    let pi = scalar::PI;
+    // By Pappus: a flat shape turned about a line in its plane sweeps its
+    // area times the path of its centre, and its outline its length times
+    // the same path. Both shapes here have their centre in the middle.
+    //
+    // The closed spline 10 out, its centre 20 from the axis.
+    let (area, length) = (61.0 * 100.0 / 20.0, round_length(10.0));
+    let ring = revolve(
         "f",
         "k",
-        &arched(0.0, true),
+        &round(10.0),
         at(0.0),
         [-20.0, 0.0],
         [0.0, 1.0],
         360.0,
     )
-    .unwrap_err();
+    .unwrap();
+    meshed(&ring);
+    // Two halves of the curve, each in two halves of the turn.
+    assert_eq!(ring.face_ids().count(), 4);
+    let mp = mass_properties(&ring).unwrap();
+    close("ring volume", mp.volume, 2.0 * pi * 20.0 * area, 1e-12);
+    close("ring area", mp.area, 2.0 * pi * 20.0 * length, 1e-11);
+    let part = revolve(
+        "f",
+        "k",
+        &round(10.0),
+        at(0.0),
+        [-20.0, 0.0],
+        [0.0, 1.0],
+        -90.0,
+    )
+    .unwrap();
+    meshed(&part);
+    assert_eq!(part.face_ids().count(), 4);
+    let mp = mass_properties(&part).unwrap();
+    close("part volume", mp.volume, pi * 10.0 * area, 1e-12);
+    close("part area", mp.area, pi * 10.0 * length + 2.0 * area, 1e-11);
+
+    // An ellipse of radii 8 and 3, turned 30 degrees, its centre 30 out.
+    let mut egg = Sketch::new(Tolerance::default());
+    egg.add_point("o", 30.0, 5.0).unwrap();
+    egg.add_ellipse("e", "o", 8.0, 3.0, 30.0).unwrap();
+    let (area, length) = (pi * 24.0, round_an_ellipse(8.0, 3.0));
+    let ring = revolve("f", "k", &egg, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap();
+    meshed(&ring);
+    assert_eq!(ring.face_ids().count(), 4);
+    let mp = mass_properties(&ring).unwrap();
+    close("egg ring volume", mp.volume, 2.0 * pi * 30.0 * area, 1e-12);
+    close("egg ring area", mp.area, 2.0 * pi * 30.0 * length, 1e-11);
+    let part = revolve("f", "k", &egg, at(0.0), [0.0, 0.0], [0.0, 1.0], 120.0).unwrap();
+    meshed(&part);
+    assert_eq!(part.face_ids().count(), 4);
+    let mp = mass_properties(&part).unwrap();
+    close("egg part volume", mp.volume, 2.0 * pi * 10.0 * area, 1e-12);
+    close(
+        "egg part area",
+        mp.area,
+        2.0 * pi * 10.0 * length + 2.0 * area,
+        1e-11,
+    );
+    // Every name is its own.
+    let n = ring.names();
+    let mut names: Vec<String> = ring
+        .face_ids()
+        .map(|f| n.text(ring.face(f).name()).to_owned())
+        .chain(
+            ring.edge_ids()
+                .map(|e| n.text(ring.edge(e).name()).to_owned()),
+        )
+        .chain(
+            ring.vertex_ids()
+                .map(|v| n.text(ring.vertex(v).name()).to_owned()),
+        )
+        .collect();
+    let count = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), count, "{names:?}");
+
+    // An ellipse reaching across the axis is refused.
+    let mut across = Sketch::new(Tolerance::default());
+    across.add_point("o", 5.0, 0.0).unwrap();
+    across.add_ellipse("e", "o", 8.0, 3.0, 0.0).unwrap();
     assert_eq!(
-        err,
-        RevolveError::Unsupported("roof is a spline, and a spline is not revolved yet".into())
+        revolve("f", "k", &across, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap_err(),
+        RevolveError::CrossesAxis("e".into())
+    );
+}
+
+#[test]
+fn what_is_not_made_with_a_spline_yet_says_so() {
+    // A spline ending on the axis would come to a point there.
+    let mut bulb = Sketch::new(Tolerance::default());
+    for (p, x, y) in [("a", 0.0, 0.0), ("b", 5.0, 5.0), ("c", 0.0, 10.0)] {
+        bulb.add_point(p, x, y).unwrap();
+    }
+    bulb.add_spline("s", &["a", "b", "c"], false).unwrap();
+    bulb.add_line("l", "c", "a").unwrap();
+    assert_eq!(
+        revolve("f", "k", &bulb, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap_err(),
+        RevolveError::Pole("s".into())
     );
     // With a hole in the outline.
     let mut holed = arched(0.0, true);

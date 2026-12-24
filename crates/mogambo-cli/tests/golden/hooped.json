@@ -1,0 +1,84 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {
+      "op": "sketch.create",
+      "id": "s",
+      "plane": "xy"
+    },
+    {
+      "op": "sketch.add",
+      "sketch": "s",
+      "entities": [
+        {
+          "kind": "point",
+          "id": "e",
+          "at": [
+            40,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "n",
+          "at": [
+            30,
+            10
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "w",
+          "at": [
+            20,
+            0
+          ]
+        },
+        {
+          "kind": "point",
+          "id": "s",
+          "at": [
+            30,
+            -10
+          ]
+        },
+        {
+          "kind": "spline",
+          "id": "c",
+          "through": [
+            "e",
+            "n",
+            "w",
+            "s"
+          ],
+          "closed": true
+        }
+      ]
+    },
+    {
+      "op": "feature.revolve",
+      "id": "part",
+      "sketch": "s",
+      "axis": "y"
+    },
+    {
+      "op": "measure.mass",
+      "body": "part"
+    },
+    {
+      "op": "export.step",
+      "bodies": [
+        "part"
+      ],
+      "file": "hooped.step"
+    },
+    {
+      "op": "export.stl",
+      "bodies": [
+        "part"
+      ],
+      "file": "hooped.stl"
+    }
+  ]
+}

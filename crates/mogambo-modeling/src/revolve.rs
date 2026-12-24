@@ -7,27 +7,34 @@
 //! | Entity | Name |
 //! |---|---|
 //! | Face swept from sketch curve `c` | `f:side(k:c)` |
+//! | Second half of a spline's or an ellipse's face, on a full turn | `f:side.far(k:c)` |
+//! | Faces swept from an ellipse or a closed spline `c` | as above, from its halves `c.1` and `c.2` |
 //! | Face at the sketch plane, for less than a full turn | `f:cap.start` |
 //! | Face at the end of the turn | `f:cap.end` |
 //! | Caps, when the profile has several regions | `f:cap.start(k:c)`, `f:cap.end(k:c)`, `c` the first curve around the region |
 //! | Seam of a full turn on the face from `c` | `f:seam(k:c)` |
+//! | Where the halves of a spline's or an ellipse's face meet again, half a turn round | `f:seam.far(k:c)` |
 //! | Seam around the axis of a full turn of a full circle `c` | `f:seam.around(k:c)` |
 //! | Vertex on a full turn of a full circle `c` | `f:seam.vertex(k:c)` |
 //! | Other edges and vertices | named by the faces they lie between |
 //!
 //! No name depends on a dimension or the angle, except that a full turn has
-//! no caps.
+//! no caps, and that on a full turn a spline's or an ellipse's face is in
+//! two halves: such a face has no period, so it cannot close on itself.
+//! The circles its ends sweep are then in two halves too, which share a
+//! name where the faces either side are the same and are told apart by
+//! ordinals.
 //!
 //! # Deliberately not handled yet
 //!
 //! A slanted line or an arc ending on the axis makes the tip of a cone or the
 //! pole of a sphere. A point on the axis where only one swept face meets it
 //! is named `f:pole(k:p)` after its sketch point `p`. Mass properties handle these points; meshing and
-//! booleans do not yet, and say so.
+//! booleans do not yet, and say so. A spline ending on the axis is refused.
 
 use core::fmt;
 
-use mogambo_geometry::{Curve, GeometryError, Surface};
+use mogambo_geometry::{Curve, GeometryError, NurbsCurve, NurbsSurface, Surface, arc_weight};
 use mogambo_math::{Frame3, Point3, Transform3, Vec3, scalar};
 use mogambo_sketch::Sketch;
 use mogambo_topology::{
@@ -35,6 +42,7 @@ use mogambo_topology::{
     VertexId,
 };
 
+use crate::loft::{profile_knots, rotate};
 use crate::profile::{Profile, ProfileError, Segment, profiles};
 
 const TAU: f64 = 2.0 * scalar::PI;
@@ -140,23 +148,6 @@ pub fn revolve(
     }
     let d = [axis_direction[0] / len, axis_direction[1] / len];
     let regions = profiles(sketch).map_err(RevolveError::Profile)?;
-    if let Some(ellipse) = regions
-        .iter()
-        .flat_map(|r| core::iter::once(&r.outer).chain(&r.holes))
-        .flat_map(|l| &l.segments)
-        .find(|s| matches!(s, Segment::Ellipse { .. } | Segment::Spline { .. }))
-    {
-        let what = if matches!(ellipse, Segment::Spline { .. }) {
-            "a spline"
-        } else {
-            "an ellipse"
-        };
-        return Err(RevolveError::Unsupported(format!(
-            "{} is {what}, and {what} is not revolved yet",
-            ellipse.id()
-        )));
-    }
-
     // The profile's side of the axis decides which way is "outward" from it.
     let side = |p: [f64; 2]| (p[0] - axis_origin[0]) * d[1] - (p[1] - axis_origin[1]) * d[0];
     let res = tol.resolution();
@@ -206,6 +197,7 @@ pub fn revolve(
         cap_end: None,
         joints: Vec::new(),
         points: Vec::new(),
+        halves: std::collections::BTreeMap::new(),
     };
     let (start, end) = (
         b.b.names().generated(feature, "cap.start", &[])?,
@@ -247,9 +239,7 @@ fn samples(seg: &Segment) -> Vec<[f64; 2]> {
             .collect::<Vec<_>>()
     };
     match seg {
-        Segment::Ellipse { .. } | Segment::Spline { .. } => {
-            unreachable!("neither is revolved yet")
-        }
+        Segment::Ellipse { .. } | Segment::Spline { .. } => seg.polyline(),
         Segment::Line { from, to, .. } => vec![*from, *to],
         Segment::Arc {
             center,
@@ -287,6 +277,9 @@ struct Builder<'a> {
     /// faces are the same, as where a line and an arc meet twice.
     joints: Vec<(EdgeId, String)>,
     points: Vec<(VertexId, String)>,
+    /// The halves of the ellipses and closed splines, by the names of the
+    /// chords that stand for them in their loops: see `sweep_loop`.
+    halves: std::collections::BTreeMap<String, Free>,
 }
 
 /// A profile vertex and what revolving it makes.
@@ -297,10 +290,160 @@ struct Corner {
     /// or for a full turn.
     end: VertexId,
     /// The circle it sweeps, oriented in the direction of turning; `None`
-    /// on the axis.
+    /// on the axis. Next to a freeform face on a full turn it is the
+    /// first half only, as far as the vertex in `far`.
     circle: Option<EdgeId>,
+    /// On such a circle, the vertex half a turn round and the second half
+    /// of the circle, back to `start`.
+    far: Option<(VertexId, EdgeId)>,
     /// Distance from the axis.
     r: f64,
+}
+
+impl Corner {
+    /// The circle's edges in the direction of turning, or `back` against
+    /// it.
+    fn around(&self, back: bool) -> Vec<(EdgeId, Sense)> {
+        let mut edges: Vec<(EdgeId, Sense)> = self
+            .circle
+            .into_iter()
+            .chain(self.far.map(|f| f.1))
+            .map(|e| (e, Sense::Same))
+            .collect();
+        if back {
+            edges.reverse();
+            for e in &mut edges {
+                e.1 = Sense::Reversed;
+            }
+        }
+        edges
+    }
+}
+
+/// A freeform profile curve in the sketch, in loop direction: Bézier spans
+/// of one degree end to end, as control points and their weights.
+#[derive(Debug, Clone)]
+struct Free {
+    degree: usize,
+    spans: usize,
+    points: Vec<[f64; 2]>,
+    weights: Vec<f64>,
+    /// When the curve is half an ellipse, the ellipse, so that its edge is
+    /// kept as one.
+    ellipse: Option<HalfEllipse>,
+}
+
+/// Half an ellipse in the sketch.
+#[derive(Debug, Clone, Copy)]
+struct HalfEllipse {
+    centre: [f64; 2],
+    major: f64,
+    minor: f64,
+    /// The angle of the larger radius from the X axis, in degrees.
+    angle: f64,
+    /// The angle round the ellipse the half starts at, in radians.
+    from: f64,
+    /// True if it runs anticlockwise.
+    ccw: bool,
+}
+
+impl Free {
+    /// The curve of a segment that sweeps no analytic surface.
+    fn of(seg: &Segment) -> Option<Self> {
+        match seg {
+            Segment::Spline { pieces, .. } => {
+                let mut points = vec![pieces[0][0]];
+                for b in pieces {
+                    points.extend([b[1], b[2], b[3]]);
+                }
+                Some(Self {
+                    degree: 3,
+                    spans: pieces.len(),
+                    weights: vec![1.0; points.len()],
+                    points,
+                    ellipse: None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The two halves of a curve that is a loop by itself, an ellipse or
+    /// a closed spline, in loop direction from where it starts.
+    fn halves(seg: &Segment) -> Option<[Self; 2]> {
+        match seg {
+            Segment::Spline {
+                pieces,
+                closed: true,
+                ..
+            } => {
+                let half = pieces.len() / 2;
+                let part = |pieces: &[mogambo_sketch::Bezier]| {
+                    let mut points = vec![pieces[0][0]];
+                    for b in pieces {
+                        points.extend([b[1], b[2], b[3]]);
+                    }
+                    Self {
+                        degree: 3,
+                        spans: pieces.len(),
+                        weights: vec![1.0; points.len()],
+                        points,
+                        ellipse: None,
+                    }
+                };
+                Some([part(&pieces[..half]), part(&pieces[half..])])
+            }
+            Segment::Ellipse {
+                center,
+                major,
+                minor,
+                angle,
+                ccw,
+                ..
+            } => {
+                // A circle stretched, so with a circle's weights: two
+                // quarter turns to a half.
+                let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(*angle));
+                let way = if *ccw { 1.0 } else { -1.0 };
+                let on = |t: f64, scale: f64| {
+                    let (s, c) = scalar::sin_cos(t);
+                    let (x, y) = (major * c * scale, minor * s * way * scale);
+                    [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos]
+                };
+                let w = arc_weight(TAU / 4.0);
+                let part = |from: f64| Self {
+                    degree: 2,
+                    spans: 2,
+                    points: (0..5)
+                        .map(|k| {
+                            let t = from + TAU / 8.0 * k as f64;
+                            on(t, if k % 2 == 1 { 1.0 / w } else { 1.0 })
+                        })
+                        .collect(),
+                    weights: vec![1.0, w, 1.0, w, 1.0],
+                    ellipse: Some(HalfEllipse {
+                        centre: *center,
+                        major: *major,
+                        minor: *minor,
+                        angle: *angle,
+                        from,
+                        ccw: *ccw,
+                    }),
+                };
+                Some([part(0.0), part(TAU / 2.0)])
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The names of a loop's side faces: each segment's, the name of its
+/// second half where a freeform one is in two on a full turn (elsewhere
+/// the same name again), and whether it is freeform.
+struct Sides<'a> {
+    near: &'a [NameId],
+    far: &'a [NameId],
+    free: &'a [bool],
 }
 
 /// One profile segment's edges at the start and end of the turn, oriented
@@ -403,18 +546,66 @@ impl Builder<'_> {
         &mut self,
         segments: &[Segment],
     ) -> Result<(Vec<FaceId>, Vec<Rim>), RevolveError> {
+        // An ellipse or a closed spline has no corners of its own. It is
+        // swept as two halves, each standing in the loop as the chord
+        // between its ends, with the half itself kept by the chord's name.
+        let stand_ins: Vec<Segment>;
+        let segments = match segments {
+            [whole] if Free::halves(whole).is_some() => {
+                let halves = Free::halves(whole).expect("just found");
+                let id = whole.id();
+                let ends = [halves[0].points[0], halves[1].points[0]];
+                let chord = |k: usize| Segment::Line {
+                    id: format!("{id}.{}", k + 1),
+                    from: ends[k],
+                    to: ends[1 - k],
+                    from_point: format!("{id}.{}", ["a", "b"][k]),
+                    to_point: format!("{id}.{}", ["b", "a"][k]),
+                };
+                stand_ins = vec![chord(0), chord(1)];
+                for (chord, half) in stand_ins.iter().zip(halves) {
+                    self.halves.insert(chord.id().to_owned(), half);
+                }
+                &stand_ins[..]
+            }
+            _ => segments,
+        };
         let n = segments.len();
         let sides: Vec<NameId> = segments
             .iter()
             .map(|s| self.side_name(s))
             .collect::<Result<_, _>>()?;
-        let on_axis: Vec<bool> = segments.iter().map(|s| self.segment_on_axis(s)).collect();
+        let free: Vec<Option<Free>> = segments.iter().map(|s| self.free(s)).collect();
+        let on_axis: Vec<bool> = segments
+            .iter()
+            .zip(&free)
+            .map(|(s, f)| f.is_none() && self.segment_on_axis(s))
+            .collect();
+        // A freeform face cannot close on itself, so on a full turn it is
+        // made in two halves; the second has a name of its own.
+        let mut fars = sides.clone();
+        if self.full {
+            for (i, seg) in segments.iter().enumerate() {
+                if free[i].is_some() {
+                    let source = self.b.names().generated(self.sketch, seg.id(), &[])?;
+                    fars[i] = self
+                        .b
+                        .names()
+                        .generated(self.feature, "side.far", &[source])?;
+                }
+            }
+        }
+        let names = Sides {
+            near: &sides,
+            far: &fars,
+            free: &free.iter().map(Option::is_some).collect::<Vec<_>>(),
+        };
 
         // Corners: where segment i-1 ends and segment i begins.
         let mut corners = Vec::with_capacity(n);
         for i in 0..n {
             let before = (i + n - 1) % n;
-            corners.push(self.corner(segments, i, &sides, before, &on_axis)?);
+            corners.push(self.corner(segments, i, &names, before, &on_axis)?);
         }
 
         let mut faces = Vec::new();
@@ -429,7 +620,7 @@ impl Builder<'_> {
             let (a, z) = (corners[i].as_ref(), corners[(i + 1) % n].as_ref());
             // A full turn of a segment on the axis makes nothing, and of one
             // square to it makes a flat face bounded by circles alone.
-            let flat = on_axis[i] || square_to_axis(self, seg);
+            let flat = free[i].is_none() && (on_axis[i] || square_to_axis(self, seg));
             if self.full && flat {
                 if !on_axis[i] {
                     faces.push(self.flat_ring(seg, sides[i], a, z)?);
@@ -440,7 +631,9 @@ impl Builder<'_> {
                 return Err(RevolveError::Pole(seg.id().to_owned()));
             };
             let rim = self.rim(seg, sides[i], a, z, on_axis[i])?;
-            if !on_axis[i] {
+            if let (Some(curve), true) = (&free[i], self.full) {
+                faces.extend(self.free_halves(seg, curve, (sides[i], fars[i]), (a, z), &rim)?);
+            } else if !on_axis[i] {
                 faces.push(self.side(seg, sides[i], a, z, &rim)?);
             }
             rims.push(rim);
@@ -461,10 +654,11 @@ impl Builder<'_> {
         &mut self,
         segments: &[Segment],
         i: usize,
-        sides: &[NameId],
+        names: &Sides<'_>,
         before: usize,
         on_axis: &[bool],
     ) -> Result<Option<Corner>, RevolveError> {
+        let sides = names.near;
         let seg = &segments[i];
         let Some(p2) = start_of(seg) else {
             // Full circles have their own vertex; see `ring`.
@@ -479,6 +673,9 @@ impl Builder<'_> {
             }
         }
         if r <= self.tol.resolution() {
+            if let Some(&k) = [before, i].iter().find(|&&k| names.free[k]) {
+                return Err(RevolveError::Pole(segments[k].id().to_owned()));
+            }
             // On the axis. On a full turn a vertex is needed only where a
             // curved face ends in a point: a cone's tip or a sphere's pole.
             let pointed = [before, i]
@@ -509,6 +706,7 @@ impl Builder<'_> {
                 start: v,
                 end: v,
                 circle: None,
+                far: None,
                 r: 0.0,
             }));
         }
@@ -534,19 +732,45 @@ impl Builder<'_> {
         } else {
             return Err(RevolveError::Invalid(Vec::new()));
         };
+        // Next to a freeform face on a full turn, the circle is in two
+        // halves, as that face is.
+        let far = if self.full && (names.free[before] || names.free[i]) {
+            let (f0, f1) = (names.far[before], names.far[i]);
+            let vertex = self.b.names().vertex(&[f0, f1])?;
+            let mid = self.b.add_vertex(self.half_turn().apply_point(p), vertex);
+            let far_name = self.b.names().edge(f0, f1)?;
+            Some((mid, far_name))
+        } else {
+            None
+        };
         let span = if self.full { TAU } else { self.theta };
-        let edge = self.b.add_edge(circle, [0.0, span], start, end, name);
+        let (edge, far) = match far {
+            Some((mid, far_name)) => (
+                self.b.add_edge(circle, [0.0, TAU / 2.0], start, mid, name),
+                Some((
+                    mid,
+                    self.b
+                        .add_edge(circle, [TAU / 2.0, TAU], mid, start, far_name),
+                )),
+            ),
+            None => (self.b.add_edge(circle, [0.0, span], start, end, name), None),
+        };
         if let Some(point) = seg.from_point() {
             self.joints.push((edge, point.to_owned()));
             self.points.push((start, point.to_owned()));
             if end != start {
                 self.points.push((end, point.to_owned()));
             }
+            if let Some((mid, half)) = far {
+                self.joints.push((half, point.to_owned()));
+                self.points.push((mid, point.to_owned()));
+            }
         }
         Ok(Some(Corner {
             start,
             end,
             circle: Some(edge),
+            far,
             r,
         }))
     }
@@ -614,9 +838,50 @@ impl Builder<'_> {
             None => c,
         };
         let f = self.sketch_plane;
+        if let Some(Free {
+            ellipse:
+                Some(HalfEllipse {
+                    centre,
+                    major,
+                    minor,
+                    angle,
+                    from,
+                    ccw,
+                }),
+            ..
+        }) = self.free(seg)
+        {
+            // Half an ellipse keeps its exact curve, which runs
+            // anticlockwise; a half that runs the other way is the stretch
+            // from where it ends, backwards.
+            let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(angle));
+            let frame = Frame3::new(self.at(centre), f.z(), f.vector_to_world(cos, sin, 0.0))
+                .expect("a frame's axes");
+            let c = self
+                .b
+                .add_curve(moved(Curve::ellipse(&self.tol, frame, major, minor)?));
+            let half = TAU / 2.0;
+            return Ok(if ccw {
+                (
+                    self.b.add_edge(c, [from, from + half], v0, v1, name),
+                    Sense::Same,
+                )
+            } else {
+                let lo = half - from;
+                (
+                    self.b.add_edge(c, [lo, lo + half], v1, v0, name),
+                    Sense::Reversed,
+                )
+            });
+        }
+        if let Some(free) = self.free(seg) {
+            let curve = Curve::Nurbs(std::sync::Arc::new(self.free_curve(&free)?));
+            let c = self.b.add_curve(moved(curve));
+            return Ok((self.b.add_edge(c, [0.0, 1.0], v0, v1, name), Sense::Same));
+        }
         match seg {
             Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                unreachable!("neither is revolved yet")
+                unreachable!("made above, or not revolved yet")
             }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
@@ -676,14 +941,9 @@ impl Builder<'_> {
         // the end of the turn, back along the end circle, back along the
         // profile edge at the start. That runs anticlockwise about the
         // direction (turning × tangent); reverse it if outward is opposite.
-        let mut uses: Vec<(EdgeId, Sense)> = Vec::new();
-        if let Some(e) = a.circle {
-            uses.push((e, Sense::Same));
-        }
+        let mut uses = a.around(false);
         uses.push(rim.end);
-        if let Some(e) = z.circle {
-            uses.push((e, Sense::Reversed));
-        }
+        uses.extend(z.around(true));
         uses.push((rim.start.0, rim.start.1.flipped()));
         let around = self.turning(mid).cross(tangent);
         if around.dot(outward) < 0.0 {
@@ -691,6 +951,145 @@ impl Builder<'_> {
         }
         self.b.add_loop(face, &uses);
         Ok(face)
+    }
+
+    /// The freeform curve a segment stands for or is, if it is one.
+    fn free(&self, seg: &Segment) -> Option<Free> {
+        self.halves.get(seg.id()).cloned().or_else(|| Free::of(seg))
+    }
+
+    /// Half a turn in the direction of turning.
+    fn half_turn(&self) -> Transform3 {
+        Transform3::rotation(self.axis.origin(), self.axis.z(), 180.0 * self.direction)
+    }
+
+    /// A freeform profile curve in model space, at the start of the turn,
+    /// from 0 at its start to 1 at its end.
+    fn free_curve(&self, free: &Free) -> Result<NurbsCurve, RevolveError> {
+        Ok(NurbsCurve::new(
+            &self.tol,
+            free.degree,
+            profile_knots(free.spans, free.degree),
+            free.points.iter().map(|p| self.at(*p)).collect(),
+            free.weights.clone(),
+        )?)
+    }
+
+    /// A point on a freeform profile curve, its direction there and the
+    /// outward normal there: to the right of the direction of travel, the
+    /// region lying to the left.
+    fn free_middle(&self, free: &Free) -> Result<(Point3, Vec3, Vec3), RevolveError> {
+        // The middle of the first span, clear of any joint.
+        let at = self.free_curve(free)?.derivatives(0.5 / free.spans as f64);
+        let outward = at
+            .first
+            .cross(self.sketch_plane.z())
+            .normalized()
+            .ok_or(RevolveError::BadAxis)?;
+        Ok((at.point, at.first, outward))
+    }
+
+    /// The surface a freeform profile curve sweeps from `from` radians of
+    /// the turn on by `sweep`: along the profile in u as the curve runs,
+    /// and round the axis in v, in arcs of a quarter turn at most. Each
+    /// control point of the curve goes round its own circle, so the
+    /// surface is exact.
+    fn patch(&self, free: &Free, from: f64, sweep: f64) -> Result<NurbsSurface, RevolveError> {
+        let arcs = (sweep / (TAU / 4.0) - 1e-9).ceil().max(1.0) as usize;
+        let phi = sweep / arcs as f64;
+        let w = arc_weight(phi);
+        let (o, az) = (self.axis.origin(), self.axis.z());
+        let across = 2 * arcs + 1;
+        let mut points = Vec::with_capacity(free.points.len() * across);
+        let mut weights = Vec::with_capacity(free.points.len() * across);
+        for (p, &pw) in free.points.iter().zip(&free.weights) {
+            let p = self.at(*p);
+            let centre = o + az * (p - o).dot(az);
+            for k in 0..across {
+                let angle = (from + phi * k as f64 / 2.0) * self.direction;
+                let turned = rotate(p - centre, az, angle);
+                if k % 2 == 1 {
+                    points.push(centre + turned * (1.0 / w));
+                    weights.push(pw * w);
+                } else {
+                    points.push(centre + turned);
+                    weights.push(pw);
+                }
+            }
+        }
+        Ok(NurbsSurface::new(
+            &self.tol,
+            free.degree,
+            2,
+            profile_knots(free.spans, free.degree),
+            profile_knots(arcs, 2),
+            free.points.len(),
+            across,
+            points,
+            weights,
+        )?)
+    }
+
+    /// The two faces a freeform segment sweeps in a full turn: one for
+    /// each half, meeting along the segment's edge at the start and along
+    /// the same edge half a turn round.
+    fn free_halves(
+        &mut self,
+        seg: &Segment,
+        free: &Free,
+        (near, far): (NameId, NameId),
+        (a, z): (&Corner, &Corner),
+        rim: &Rim,
+    ) -> Result<[FaceId; 2], RevolveError> {
+        let (Some(a_far), Some(z_far)) = (a.far, z.far) else {
+            return Err(RevolveError::Pole(seg.id().to_owned()));
+        };
+        let opposite = {
+            let source = self.b.names().generated(self.sketch, seg.id(), &[])?;
+            let name = self
+                .b
+                .names()
+                .generated(self.feature, "seam.far", &[source])?;
+            self.profile_edge(seg, Some(self.half_turn()), (a_far.0, z_far.0), name)?
+        };
+        let (mid, tangent, outward) = self.free_middle(free)?;
+        // As in `side`: along the first circle, along the later profile
+        // edge, back along the second circle, back along the earlier one.
+        let flip = self.turning(mid).cross(tangent).dot(outward) < 0.0;
+        let mut faces = Vec::with_capacity(2);
+        for (k, name) in [near, far].into_iter().enumerate() {
+            let from = TAU / 2.0 * k as f64;
+            let surface = self.patch(free, from, TAU / 2.0)?;
+            // A quarter turn into this half, where the profile's middle
+            // has got to and which way is outward there.
+            let (u, v) = (0.5 / free.spans as f64, 0.5);
+            let there = rotate(outward, self.axis.z(), (from + TAU / 4.0) * self.direction);
+            let same = surface.normal(u, v).dot(there) > 0.0;
+            let sid = self.b.add_surface(Surface::nurbs(surface));
+            let face = self
+                .b
+                .add_face(sid, if same { Sense::Same } else { Sense::Reversed }, name);
+            let (first, second, earlier, later) = if k == 0 {
+                (a.circle, z.circle, rim.start, opposite)
+            } else {
+                (Some(a_far.1), Some(z_far.1), opposite, rim.start)
+            };
+            let (Some(first), Some(second)) = (first, second) else {
+                return Err(RevolveError::Pole(seg.id().to_owned()));
+            };
+            let mut uses = vec![
+                (first, Sense::Same),
+                later,
+                (second, Sense::Reversed),
+                (earlier.0, earlier.1.flipped()),
+            ];
+            if flip {
+                uses = uses.iter().rev().map(|&(e, s)| (e, s.flipped())).collect();
+            }
+            self.b.add_loop(face, &uses);
+            faces.push(face);
+        }
+        Ok([faces[0], faces[1]])
     }
 
     /// A full turn of a segment square to the axis: a disc or an annulus,
@@ -714,14 +1113,11 @@ impl Builder<'_> {
         // run anticlockwise about the outward normal, a hole the other way.
         let ccw = (self.axis.z() * self.direction).dot(outward) > 0.0;
         for c in [a, z].into_iter().flatten() {
-            let Some(e) = c.circle else { continue };
             let outer = c.r >= largest;
-            let sense = if ccw == outer {
-                Sense::Same
-            } else {
-                Sense::Reversed
-            };
-            self.b.add_loop(face, &[(e, sense)]);
+            let edges = c.around(ccw != outer);
+            if !edges.is_empty() {
+                self.b.add_loop(face, &edges);
+            }
         }
         Ok(face)
     }
@@ -731,9 +1127,14 @@ impl Builder<'_> {
     fn side_surface(&self, seg: &Segment) -> Result<(Surface, Point3, Vec3, Vec3), RevolveError> {
         let f = self.sketch_plane;
         let az = self.axis.z();
+        if let Some(free) = self.free(seg) {
+            let (mid, tangent, outward) = self.free_middle(&free)?;
+            let surface = Surface::nurbs(self.patch(&free, 0.0, self.theta)?);
+            return Ok((surface, mid, tangent, outward));
+        }
         let (mid, tangent) = match seg {
             Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                unreachable!("neither is revolved yet")
+                unreachable!("made above, or not revolved yet")
             }
             Segment::Line { from, to, .. } => {
                 let m = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
@@ -767,7 +1168,7 @@ impl Builder<'_> {
             .ok_or(RevolveError::BadAxis)?;
         let surface = match seg {
             Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                unreachable!("neither is revolved yet")
+                unreachable!("made above, or not revolved yet")
             }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from), self.at(*to));
@@ -932,9 +1333,8 @@ impl Builder<'_> {
 
 fn start_of(seg: &Segment) -> Option<[f64; 2]> {
     match seg {
-        Segment::Ellipse { .. } | Segment::Spline { .. } => {
-            unreachable!("neither is revolved yet")
-        }
+        Segment::Spline { pieces, .. } => Some(pieces[0][0]),
+        Segment::Ellipse { .. } => unreachable!("an ellipse is swept as two halves"),
         Segment::Line { from, .. } | Segment::Arc { from, .. } => Some(*from),
         Segment::Circle { .. } => None,
     }

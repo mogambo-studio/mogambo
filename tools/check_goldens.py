@@ -308,6 +308,45 @@ HAND = {
         ],
         1e-12,
     ),
+    "turned": (
+        # A wall bulging 10 out from a straight side 10 long, 20 from the
+        # axis: the open spline through (20,0), (30,5), (20,10), which is
+        # x = 20 + 10 f(t) at y = 5t and its mirror. Turned about the y
+        # axis, a slice is a ring from 20 out to 20 + 10f: 10 pi times the
+        # integral of 400 f + 100 f^2, with 5/8 for f and 17/35 for f^2.
+        # In area the bore, and 2 pi times the spline's distance from the
+        # axis summed along its length.
+        [
+            (
+                10 * pi * (400 * 5 / 8 + 100 * 17 / 35),
+                2 * pi * 20 * 10
+                + 2 * pi * 2 * simpson(
+                    lambda t: (20 + 10 * spline_f(t)) * sqrt(25 + (10 * spline_df(t)) ** 2)
+                ),
+            )
+        ],
+        1e-12,
+    ),
+    "ringed": (
+        # By Pappus, an ellipse of radii 10 and 5 with its centre 30 from
+        # the axis, turned a third of the way round: a third of its area
+        # times the path of its centre, and in area a third of its length
+        # times the same path, and its two ends.
+        [
+            (
+                2 * pi * 30 * pi * 50 / 3,
+                2 * pi * 30 * round_ellipse(10, 5) / 3 + 2 * pi * 50,
+            )
+        ],
+        1e-12,
+    ),
+    "hooped": (
+        # By Pappus again, the closed spline through the corners of a
+        # square 10 out, 305 in outline, its centre 30 from the axis, all
+        # the way round.
+        [(2 * pi * 30 * 305, 2 * pi * 30 * round_spline(10))],
+        1e-12,
+    ),
     "rounded": (
         [(A * B * C + 2 * R * (A * B + B * C + C * A) + pi * R * R * (A + B + C) + 4 / 3 * pi * R**3, 2 * (A * B + B * C + C * A) + 2 * pi * R * (A + B + C) + 4 * pi * R * R)],
         1e-12,

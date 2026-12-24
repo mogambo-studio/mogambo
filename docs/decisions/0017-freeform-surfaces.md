@@ -179,6 +179,17 @@ is a loft from its outline to itself moved along, as an ellipse is, so
 one construction makes both, and a spline's wall is one face however
 many points it passes through.
 
+Revolved, a spline or an ellipse sweeps a NURBS surface that is exact:
+each control point of the profile curve goes round its own circle, in
+rational quadratic arcs of a quarter turn at most, so the surface is the
+curve's degree along the profile and quadratic round the axis. A freeform
+face cannot close on itself, its parameters having no period, so a whole
+turn is made as two half turns: the circles that the curve's ends sweep
+are then in two halves too, for every face that shares them, analytic
+ones included. An ellipse or a closed spline has no corners; it is swept
+as two halves, and an ellipse's halves keep exact ellipses for edges,
+which the flat ends of a part turn are then summed along exactly.
+
 Guide curves control position and scale, as in the systems people move
 from: one guide moves every section so its corner stays on the guide, and
 two also turn and scale it so both corners do. Sections in between are

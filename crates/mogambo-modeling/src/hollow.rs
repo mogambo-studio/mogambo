@@ -184,10 +184,14 @@ struct Work<'a> {
     body: &'a Body,
     thickness: f64,
     proud: f64,
-    /// Set when a face is being pushed out (true) or in (false) rather
-    /// than a body hollowed: the outline then keeps to the face's own
-    /// edges, but for a little room where a cut would lie along a face.
-    push: Option<bool>,
+    /// Set when a face is being pushed rather than a body hollowed:
+    /// whether out (true) or in, and how far out of the face the outline
+    /// wanted lies. The outline is then where the faces round the face,
+    /// carried on, meet a plane that far out, with a little room where a
+    /// cut would lie along a face.
+    push: Option<(bool, f64)>,
+    /// Whether any edge of such an outline was moved by a leaning face.
+    leaned: core::cell::Cell<bool>,
 }
 
 impl Work<'_> {
@@ -238,20 +242,27 @@ impl Work<'_> {
         let m = self.outward(neighbour, d.point);
         let into_other = m.cross(-along);
         let cos = into.dot(into_other);
-        if let Some(outwards) = self.push {
-            if cos.abs() > 1e-9 {
-                return Err(HollowError::Unsupported(format!(
-                    "{} does not stand square to {}",
-                    self.name(neighbour),
-                    self.name(f)
-                )));
-            }
+        if let Some((outwards, height)) = self.push {
             // What is added carries a wall on exactly, and dips a little
             // into a step that rises from the face; what is cut away
             // stands a little clear of the walls that fall from it.
             let convex = into_other.dot(n) < 0.0;
-            let grow = if outwards != convex { self.proud } else { 0.0 };
-            return Ok((d.point, into, grow));
+            let room = if outwards != convex { self.proud } else { 0.0 };
+            // A face that leans, carried on to the height, has moved
+            // sideways by then: out of the face if it leans out.
+            let across = -m.dot(into);
+            if across.abs() <= 1e-9 {
+                return Err(HollowError::Unsupported(format!(
+                    "{} lies along {}",
+                    self.name(neighbour),
+                    self.name(f)
+                )));
+            }
+            let lean = -height * m.dot(n) / across;
+            if lean.abs() > self.body.tolerance().resolution() {
+                self.leaned.set(true);
+            }
+            return Ok((d.point, into, lean + room));
         }
         let grow = if cos < -1.0 + 1e-9 {
             // The faces run on smoothly, as a round does into the flats
@@ -317,6 +328,7 @@ pub fn hollow(
         thickness,
         proud: 1000.0 * tol.resolution(),
         push: None,
+        leaned: core::cell::Cell::new(false),
     };
     let mut inside = body.clone();
     // Cylinders already given their tube, by a point on the axis, its
@@ -551,6 +563,24 @@ fn flat_outline(work: &Work<'_>, f: FaceId, lift: f64) -> Result<(Sketch, Frame3
                 None => vec![p, q],
             });
         }
+        // A straight side that has turned about, or shrunk to nothing, is
+        // an edge that the moved outline no longer has.
+        for i in 0..count {
+            if let Side::Line { out, .. } = &sides[i] {
+                let (from, to) = (
+                    joints[i].last().expect("a joint has a point"),
+                    &joints[(i + 1) % count][0],
+                );
+                // Along the side, with the face on the left: its way out,
+                // turned a quarter turn.
+                let run = (to[1] - from[1]) * out[0] - (to[0] - from[0]) * out[1];
+                if run <= tol.resolution() {
+                    return Err(HollowError::Unsupported(format!(
+                        "an edge of {name} would shrink to nothing"
+                    )));
+                }
+            }
+        }
         let mut n = 0;
         let mut point = |sketch: &mut Sketch, p: [f64; 2]| -> Result<String, HollowError> {
             n += 1;
@@ -617,29 +647,45 @@ pub fn push_face(
         return Err(HollowError::BadThickness(distance));
     }
     let outwards = distance > 0.0;
-    let work = Work {
+    let proud = 1000.0 * tol.resolution();
+    // What is added starts at the face, so that its sides run on from the
+    // body's without overlapping them; what is cut starts a little
+    // outside. Both end where the face is to be.
+    let (near, far) = if outwards {
+        (0.0, distance)
+    } else {
+        (proud, distance)
+    };
+    let at = |height: f64| Work {
         body,
         thickness: distance.abs(),
-        proud: 1000.0 * tol.resolution(),
-        push: Some(outwards),
+        proud,
+        push: Some((outwards, height)),
+        leaned: core::cell::Cell::new(false),
     };
+    let (start, end) = (at(near), at(far));
     if !matches!(body.surface(body.face(face).surface()), Surface::Plane(_)) {
         return Err(HollowError::Unsupported(format!(
             "{} is not flat",
-            work.name(face)
+            start.name(face)
         )));
     }
-    // What is added starts at the face, so that its sides run on from the
-    // body's without overlapping them; what is cut starts a little outside.
-    let lift = if outwards { 0.0 } else { work.proud };
-    let (sketch, frame) = flat_outline(&work, face, lift)?;
-    let sweep = if outwards {
-        distance
+    let (sketch, frame) = flat_outline(&start, face, near)?;
+    let (moved, moved_frame) = flat_outline(&end, face, far)?;
+    // Square to its neighbours, the outline is swept straight; where any
+    // of them leans, what is added or cut runs from the outline as it is
+    // to the outline as the neighbours, carried on, leave it.
+    let tool = if end.leaned.get() || start.leaned.get() {
+        crate::loft(
+            feature,
+            ("near", &sketch, frame),
+            ("far", &moved, moved_frame),
+        )
+        .map_err(|e| HollowError::Tool(e.to_string()))?
     } else {
-        distance - work.proud
+        extrude(feature, feature, &sketch, frame, far - near)
+            .map_err(|e| HollowError::Tool(e.to_string()))?
     };
-    let tool = extrude(feature, feature, &sketch, frame, sweep)
-        .map_err(|e| HollowError::Tool(e.to_string()))?;
     let op = if outwards {
         BooleanOp::Union
     } else {

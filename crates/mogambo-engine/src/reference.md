@@ -154,9 +154,9 @@ copies follow the sketch when it changes.
 
 `{"op": "face.push", "id": "taller", "face": "block:cap.end", "distance": 5}`
 moves a flat face out of its body by a distance, or in if it is negative,
-whatever features made the body. The faces that stand square to it carry
-on or are cut back; others are refused with the reason. The face where it
-now is, is `taller:cap.end`.
+whatever features made the body. The faces round it carry on or are cut
+back, straight where they stand square to it and in their own planes where
+they lean. The face where it now is, is `taller:cap.end`.
 
 `{"op": "body.shell", "id": "h", "body": "block", "thickness": 2, "open": ["block:cap.end"]}`
 hollows a body as it stands, whatever features made it, leaving walls

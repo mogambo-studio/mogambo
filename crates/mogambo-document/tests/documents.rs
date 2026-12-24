@@ -2076,11 +2076,63 @@ fn faces_pushed_out_and_in() {
     let r = build(&out);
     assert!(r.error.is_none(), "rod out: {:?}", r.error);
     assert!(r.is_ok(), "rod out: {:?}", r.expectations);
-    // A face whose neighbours lean is refused, with the reason.
+    // A wedge on a triangle 40 wide and 30 high, 10 long: its foot pushed
+    // out by 2 is a triangle 32 high, larger as the square of 32 over 30.
     let text = format!(
-        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (20, 30)\n  line ab from a to b\n  line bc from b to c\n  line ca from c to a\n}}\n\nextrude wedge {{\n  sketch = base\n  distance = 10\n}}\n\n{}",
-        push("side(wedge, ab)", 2.0)
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (20, 30)\n  line ab from a to b\n  line bc from b to c\n  line ca from c to a\n}}\n\nextrude wedge {{\n  sketch = base\n  distance = 10\n}}\n\n{}expect volume(wedge) = {} within 0.0000001 %\n",
+        push("side(wedge, ab)", 2.0),
+        600.0 * (32.0 / 30.0) * (32.0 / 30.0) * 10.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "wedge: {:?}", r.error);
+    assert!(r.is_ok(), "wedge: {:?}", r.expectations);
+    // A round face is not pushed yet, and says so.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n{}",
+        push("side(rod, c)", 2.0)
     );
     let e = build(&text).error.unwrap();
-    assert!(e.message.contains("square"), "{}", e.message);
+    assert!(e.message.contains("not flat"), "{}", e.message);
+}
+
+#[test]
+fn faces_pushed_between_leaning_neighbours() {
+    // A bar 10 long whose section is a trapezium: 40 wide at the foot, 20
+    // wide 20 up, so each sloping side comes in 1 for every 2 up. Pushing
+    // the top or the foot carries the sloping sides on. By hand, the
+    // section's area, half the sum of foot and top times the height, times
+    // the length:
+    let bar = "sketch section on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (30, 20)\n  point d at (10, 20)\n  line foot from a to b\n  line right from b to c\n  line top from c to d\n  line left from d to a\n}\n\nextrude bar {\n  sketch = section\n  distance = 10\n}\n\n";
+    for (what, face, distance, area) in [
+        // the top out by 5 is 15 wide, 25 up;
+        ("top out", "side(bar, top)", 5.0, (40.0 + 15.0) / 2.0 * 25.0),
+        // in by 5, 25 wide, 15 up;
+        ("top in", "side(bar, top)", -5.0, (40.0 + 25.0) / 2.0 * 15.0),
+        // the foot out by 4 is 44 wide, 24 below the top;
+        (
+            "foot out",
+            "side(bar, foot)",
+            4.0,
+            (44.0 + 20.0) / 2.0 * 24.0,
+        ),
+        // and in by 4, 36 wide, 16 below it.
+        (
+            "foot in",
+            "side(bar, foot)",
+            -4.0,
+            (36.0 + 20.0) / 2.0 * 16.0,
+        ),
+    ] {
+        let text = format!(
+            "{HEAD}{bar}push moved {{\n  face = {face}\n  distance = {distance}\n}}\n\nexpect volume(bar) = {} within 0.0000001 %\nexpect faces(bar) = 6\n",
+            area * 10.0
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    // Pushed out by 20 or more the sloping sides meet and the top is gone.
+    let text = format!("{HEAD}{bar}push moved {{\n  face = side(bar, top)\n  distance = 20\n}}\n");
+    let e = build(&text).error.unwrap();
+    assert!(e.message.contains("shrink to nothing"), "{}", e.message);
 }

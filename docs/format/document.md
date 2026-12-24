@@ -342,9 +342,11 @@ between a flat face and a round one, must be square steps; others are
 refused with the reason.
 
 A push moves a face of the body as it stands, whatever features made it:
-the faces that stand square to it carry on, or are cut back, round walls
-as well as flat ones. So far for a flat face whose neighbours stand square
-to it; others are refused with the reason.
+the faces round it carry on, or are cut back: walls square to it, flat or
+round, run straight on, and flat faces that lean are carried on in their
+own planes, so the face grows or shrinks as it goes. So far for a flat
+face; a push that would shrink one of its edges to nothing is refused with
+the reason.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

@@ -1441,3 +1441,189 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
         .map_err(HollowError::Boolean)?
         .ok_or(HollowError::TooThick)
 }
+
+/// Takes away what face `face` belongs to, leaving the body as it would
+/// be without it: a round hole or boss, by any of its round faces; a
+/// pocket, by its flat floor, or a boss, by its flat top; or a round along
+/// an edge. The solid added or cut is named after `feature`.
+pub fn remove_face(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
+    match body.surface(body.face(face).surface()) {
+        Surface::Plane(_) => remove_flat(feature, body, face),
+        Surface::Cylinder(_) | Surface::Cone(_) => {
+            let work = Work {
+                body,
+                thickness: 1000.0 * body.tolerance().resolution(),
+                proud: 1000.0 * body.tolerance().resolution(),
+                push: None,
+                leaned: core::cell::Cell::new(false),
+            };
+            match chain(&work, face)? {
+                Some(_) => remove_round(feature, body, face),
+                None => remove_edge_round(feature, body, face),
+            }
+        }
+        _ => Err(HollowError::Unsupported(format!(
+            "{} is not a face of a kind that is deleted yet",
+            body.names().text(body.face(face).name())
+        ))),
+    }
+}
+
+/// Takes away the pocket whose floor, or the boss whose top, flat face
+/// `face` is: the face is pushed back to where its walls end, so a pocket
+/// is filled to its mouth and a boss cut off at its foot.
+fn remove_flat(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let work = Work {
+        body,
+        thickness: 1000.0 * tol.resolution(),
+        proud: 1000.0 * tol.resolution(),
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let not_one = || {
+        HollowError::Unsupported(format!(
+            "{name} is not the floor of a pocket or the top of a boss: a flat face with one outline, whose walls all rise from it or all fall from it to one level"
+        ))
+    };
+    let [outline] = body.face(face).loops() else {
+        return Err(not_one());
+    };
+    let coedges = body.loop_(*outline).coedges();
+    let first = *coedges.first().ok_or_else(not_one)?;
+    let at = body.vertex(body.coedge_start(first)).point();
+    let n = work.outward(face, at);
+    // Its walls all meet it at inside corners, as a pocket's do its
+    // floor, or all at outside ones, as a boss's do its top; and how far
+    // each wall reaches from the face, which is the same for all.
+    let mut pocket = None;
+    let mut depth: Option<f64> = None;
+    for &c in coedges {
+        let inside = work.inside_corner(c, face)?;
+        if *pocket.get_or_insert(inside) != inside {
+            return Err(not_one());
+        }
+        let wall = work.across(c, face)?;
+        let way = if inside { 1.0 } else { -1.0 };
+        let mut reach: f64 = 0.0;
+        for &l in body.face(wall).loops() {
+            for &w in body.loop_(l).coedges() {
+                let p = body.vertex(body.coedge_start(w)).point();
+                reach = reach.max((p - at).dot(n) * way);
+            }
+        }
+        match depth {
+            Some(d) if (d - reach).abs() > tol.resolution() => return Err(not_one()),
+            _ => depth = Some(reach),
+        }
+        // A boss stands on something and a pocket opens in something:
+        // where the wall ends, far from the face, it turns the other way,
+        // into the face the boss stands on or the pocket's mouth is in.
+        for &l in body.face(wall).loops() {
+            for &w in body.loop_(l).coedges() {
+                let far = |p: Point3| ((p - at).dot(n) * way - reach).abs() <= tol.resolution();
+                if far(body.vertex(body.coedge_start(w)).point())
+                    && far(body.vertex(body.coedge_end(w)).point())
+                    && work.inside_corner(w, wall)? == inside
+                {
+                    return Err(not_one());
+                }
+            }
+        }
+    }
+    let (pocket, depth) = (pocket.ok_or_else(not_one)?, depth.ok_or_else(not_one)?);
+    if depth <= tol.resolution() {
+        return Err(not_one());
+    }
+    push_face(feature, body, face, if pocket { depth } else { -depth })
+}
+
+/// Takes away the round along an edge that cylinder face `face` is: the
+/// corner it rounded is put back, sharp, by joining on what lies between
+/// the round and the two flat faces it runs into, carried on to meet.
+fn remove_edge_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let work = Work {
+        body,
+        thickness: 1000.0 * tol.resolution(),
+        proud: 1000.0 * tol.resolution(),
+        push: None,
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let not_one = || {
+        HollowError::Unsupported(format!(
+            "{name} is not a round along one edge between two flat faces, ending on flat faces square to it"
+        ))
+    };
+    let Surface::Cylinder(cylinder) = body.surface(body.face(face).surface()) else {
+        return Err(not_one());
+    };
+    let (origin, axis, radius) = (
+        cylinder.frame().origin(),
+        cylinder.frame().z(),
+        cylinder.radius(),
+    );
+    let radial_of = |p: Point3| (p - origin) - axis * (p - origin).dot(axis);
+    // Its two straight edges, where it runs into the flats, and its two
+    // ends, arcs lying in flat faces square to its axis.
+    let mut tangents: Vec<Vec3> = Vec::new();
+    let mut ends: Vec<f64> = Vec::new();
+    let [outline] = body.face(face).loops() else {
+        return Err(not_one());
+    };
+    for &c in body.loop_(*outline).coedges() {
+        let other = work.across(c, face)?;
+        let start = body.vertex(body.coedge_start(c)).point();
+        let flat = |g: FaceId| matches!(body.surface(body.face(g).surface()), Surface::Plane(_));
+        match body.curve(body.edge(body.coedge(c).edge()).curve()) {
+            Curve::Line(l) if l.direction().cross(axis).norm() <= 1e-9 && flat(other) => {
+                tangents.push(radial_of(start).normalized().ok_or_else(not_one)?);
+            }
+            Curve::Circle(_)
+                if flat(other) && work.outward(other, start).cross(axis).norm() <= 1e-9 =>
+            {
+                ends.push((start - origin).dot(axis));
+            }
+            _ => return Err(not_one()),
+        }
+    }
+    let ([u1, u2], [h0, h1]) = (tangents[..].try_into().map_err(|_| not_one())?, {
+        let pair: [f64; 2] = ends[..].try_into().map_err(|_| not_one())?;
+        [pair[0].min(pair[1]), pair[0].max(pair[1])]
+    });
+    let (u1, u2): (Vec3, Vec3) = (u1, u2);
+    // The body is inside the round, towards its axis: a round that adds
+    // material, in an inside corner, is not this.
+    let on_face = origin + axis * h0 + (u1 + u2).normalized().ok_or_else(not_one)? * radius;
+    if work.outward(face, on_face).dot(radial_of(on_face)) <= 0.0 || 1.0 + u1.dot(u2) <= 1e-9 {
+        return Err(not_one());
+    }
+    // Across the edge: the corner the flats meet at, the two places the
+    // round runs into them, and the round's centre.
+    let foot = origin + axis * h0;
+    let corner = (u1 + u2) * (radius / (1.0 + u1.dot(u2)));
+    let frame = Frame3::new(foot, axis, u1).ok_or_else(not_one)?;
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    let mut sketch = Sketch::new(tol);
+    let places = [corner, u1 * radius, Vec3::ZERO, u2 * radius];
+    for (i, v) in places.iter().enumerate() {
+        let [x, y, _] = frame.to_local(foot + *v);
+        sketch.add_point(&format!("q{i}"), x, y).map_err(fail)?;
+    }
+    for i in 0..4 {
+        sketch
+            .add_line(
+                &format!("s{i}"),
+                &format!("q{i}"),
+                &format!("q{}", (i + 1) % 4),
+            )
+            .map_err(fail)?;
+    }
+    let tool = extrude(feature, feature, &sketch, frame, h1 - h0)
+        .map_err(|e| HollowError::Tool(format!("along {name}: {e}")))?;
+    boolean(body, &tool, BooleanOp::Union)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
+}

@@ -241,8 +241,9 @@ hole <name> {
 }
 
 delete <name> {
-  face = <face>                                # a face of a round hole or
-}                                              # boss, which is taken away
+  face = <face>                                # a face of a hole, pocket,
+}                                              # boss or round, which is
+                                               # taken away
 
 push <name> {
   face = <face>                                # a flat face, moved out of
@@ -381,12 +382,17 @@ one axis, as a countersunk hole is. Inside corners between flat faces, or
 between a flat face and a round one, must be square steps; others are
 refused with the reason.
 
-A delete takes away a round hole or boss of the body as it stands,
-whatever features made it or whether it came in a file: a hole is filled
-and a boss cut off, and the faces it stood in close over as if it had
-never been. Any face of it names it. So far for holes and bosses made of
-cylinders and cones about one axis, a countersunk hole among them, that
-end on flat faces square to that axis.
+A delete takes away a hole, pocket, boss or round of the body as it
+stands, whatever features made it or whether it came in a file, and the
+faces it stood in close over as if it had never been. A round hole or
+boss, made of cylinders and cones about one axis, a countersunk hole
+among them, is named by any of its round faces, and must end on flat
+faces square to that axis. A pocket is named by its flat floor and a boss
+by its flat top: a face with one outline, whose walls all rise from it or
+all fall from it to one level. A round along an edge is named by its own
+face, and the corner is put back sharp; it must run between two flat
+faces and end on flat faces square to it. Others are refused with the
+reason.
 
 A push moves a face of the body as it stands, whatever features made it:
 the faces round it carry on, or are cut back: walls square to it, flat or

@@ -2584,11 +2584,77 @@ fn deleting_a_round_hole_or_boss() {
         assert!(r.error.is_none(), "{what}: {:?}", r.error);
         assert!(r.is_ok(), "{what}: {:?}", r.expectations);
     }
-    // A flat face is not a hole or a boss, and says so.
+    // The plate's own top is not the top of a boss, for it stands on
+    // nothing, and says so.
     let e = build(&format!(
         "{HEAD}{plate}delete gone {{\n  face = end(plate)\n}}\n"
     ))
     .error
     .unwrap();
-    assert!(e.message.contains("round hole or boss"), "{}", e.message);
+    assert!(
+        e.message.contains("floor of a pocket or the top of a boss"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn deleting_pockets_bosses_and_rounds() {
+    // A 40 by 30 by 10 plate with a 10 square pocket 4 deep, or a 10
+    // square boss 5 high, or one upright edge rounded to radius 5: each
+    // taken away again by its floor, its top, or a point on the round.
+    // By hand, the plate as it was: 12 000, area 3 800, six faces.
+    let plate = "sketch base on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nextrude plate {\n  sketch = base\n  distance = 10\n}\n\nsketch mark on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point a at (15, 10)\n  point b at (25, 10)\n  point c at (25, 20)\n  point d at (15, 20)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\n";
+    let square = |distance: &str, operation: &str| {
+        format!(
+            "extrude made {{\n  sketch = mark\n  distance = {distance}\n  operation = {operation}\n  body = plate\n}}\n\n"
+        )
+    };
+    let round = "fillet made {\n  body = plate\n  edges = edge(side(plate, ab), side(plate, bc))\n  radius = 5\n}\n\n";
+    for (what, feature, face) in [
+        (
+            "a pocket, by its floor",
+            square("-4", "cut"),
+            "at(plate, 20, 15, 6)",
+        ),
+        (
+            "a pocket, by its floor's name",
+            square("-4", "cut"),
+            "end(made)",
+        ),
+        ("a boss, by its top", square("5", "join"), "end(made)"),
+        (
+            "a boss, by a point on its top",
+            square("5", "join"),
+            "at(plate, 20, 15, 15)",
+        ),
+        (
+            "a round, by a point on it",
+            round.to_owned(),
+            "at(plate, 38.5355, 1.4645, 5)",
+        ),
+    ] {
+        let text = format!(
+            "{HEAD}{plate}{feature}delete gone {{\n  face = {face}\n}}\n\nexpect volume(plate) = 12000\nexpect area(plate) = 3800\nexpect faces(plate) = 6\n"
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        assert!(r.is_ok(), "{what}: {:?}", r.expectations);
+    }
+    // A wall of the pocket is neither its floor nor a boss's top, and the
+    // plate's own top, with the pocket's mouth in it, has two outlines:
+    // each is refused with the reason.
+    for face in ["at(plate, 15, 15, 8)", "end(plate)"] {
+        let e = build(&format!(
+            "{HEAD}{plate}{}delete gone {{\n  face = {face}\n}}\n",
+            square("-4", "cut")
+        ))
+        .error
+        .unwrap();
+        assert!(
+            e.message.contains("floor of a pocket or the top of a boss"),
+            "{face}: {}",
+            e.message
+        );
+    }
 }

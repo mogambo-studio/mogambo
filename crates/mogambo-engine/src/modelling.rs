@@ -1842,12 +1842,12 @@ impl Engine {
                         format!("feature \"{id}\": no face of body \"{target}\" is called {face}"),
                     )
                 })?;
-            let left = mogambo_modeling::remove_round(id, current, one).map_err(|e| {
+            let left = mogambo_modeling::remove_face(id, current, one).map_err(|e| {
                 let (code, why) = match e {
                     mogambo_modeling::HollowError::Unsupported(what) => (
                         ErrorCode::Unsupported,
                         format!(
-                            "{what}: what is deleted so far is a round hole or boss, of cylinders and cones about one axis, that ends on flat faces square to it"
+                            "{what}: what is deleted so far is a round hole or boss about one axis, a pocket by its floor or a boss by its top, or a round along an edge"
                         ),
                     ),
                     mogambo_modeling::HollowError::TooThick => (

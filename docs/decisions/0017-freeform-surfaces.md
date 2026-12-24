@@ -186,3 +186,15 @@ be on a surface are looked for near the previous one first. Marching skips
 seeds on a patch's edge: where another surface meets a patch along its
 edge, as a flange meets the end of a loft, each of hundreds of seeds there
 would otherwise be traced and end at once.
+
+Fillet corners begin with the exact case in the table above: where three
+filleted edges of one radius meet square to one another at a convex
+corner, each edge's tool stops a radius short and a corner tool, a cube
+less the ball that touches the three faces, takes the rest, leaving a
+sphere. The corner is built from the existing booleans; what they lacked
+was the meeting of two equal cylinders whose axes cross, which is two
+ellipses crossing where the cylinders touch. That intersection is now a
+closed form, so nothing is traced through the touching points. Booleans
+through tangent contact in general are still to come: faces that cross
+through such a point, and fillets that meet with no flat between them,
+are refused with a reason.

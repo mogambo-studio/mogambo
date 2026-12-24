@@ -610,3 +610,19 @@ fn torus_pieces_keep_their_seams() {
         assert_traced(&format!("{o:?} {n:?}"), below + above, total);
     }
 }
+
+#[test]
+fn equal_pipes_crossing_are_refused_with_a_reason() {
+    // Two rods of one radius whose axes cross touch at two points, where
+    // their intersection curves cross. Fillets reach such points only at
+    // their boundaries; rods that run through them are not cut yet, and say
+    // so rather than failing somewhere else.
+    let a = rod_in("a", Frame3::WORLD, 5.0, -20.0, 20.0);
+    let frame = Frame3::new(Point3::ORIGIN, Vec3::X, Vec3::Y).unwrap();
+    let b = rod_in("b", frame, 5.0, -25.0, 25.0);
+    let e = boolean(&a, &b, BooleanOp::Intersect).unwrap_err();
+    assert!(
+        matches!(&e, BooleanError::Unsupported { what, .. } if what.contains("equal cylinders")),
+        "{e:?}"
+    );
+}

@@ -14,11 +14,11 @@
 //!   rim of a hole or a boss, where the tool is the section turned about
 //!   the cylinder's axis.
 //!
-//! Deliberately simple for now: where several rounded edges meet at a
-//! corner, each tool is cut separately rather than blended into a corner
-//! patch, and two equal fillets meeting at a corner give cylinders that
-//! touch tangentially, which booleans refuse. Corner blends are the
-//! upgrade, when rolling-ball surfaces exist.
+//! Where three filleted edges meet square to one another at a convex
+//! corner, as at the corners of a box, the rolling ball's corner is an
+//! exact sphere (record 0017): each edge's tool stops a radius short of
+//! the corner, and a corner tool, a cube less the ball, takes the rest.
+//! At other corners each tool is still cut separately, for now.
 
 use core::fmt;
 
@@ -210,6 +210,126 @@ fn opening(into: [Vec3; 2], edge: &str) -> Result<(f64, Vec3), BlendError> {
     Ok((phi, w))
 }
 
+/// A convex corner where three chosen edges meet square to one another.
+struct BallCorner {
+    vertex: mogambo_topology::VertexId,
+    at: Point3,
+    edges: [EdgeId; 3],
+    /// Unit directions along the edges, away from the corner.
+    away: [Vec3; 3],
+}
+
+/// The corners of `body` where exactly three edges meet, all of them among
+/// `edges`, straight, convex, between flat faces and square to one another,
+/// each at least a radius long.
+fn ball_corners(body: &Body, edges: &[EdgeId], radius: f64) -> Vec<BallCorner> {
+    let res = body.tolerance().resolution();
+    let straight_convex = |e: EdgeId| -> bool {
+        let edge = body.edge(e);
+        let [t0, t1] = edge.interval();
+        matches!(body.curve(edge.curve()), Curve::Line(_))
+            && sides(body, e, 0.5 * (t0 + t1)).is_some_and(|s| {
+                matches!(s.surfaces, [Surface::Plane(_), Surface::Plane(_)])
+                    && s.into[1].dot(s.normal[0]) < 0.0
+            })
+    };
+    let mut out = Vec::new();
+    for v in body.vertex_ids() {
+        let at = body.vertex(v).point();
+        let meeting: Vec<EdgeId> = body
+            .edge_ids()
+            .filter(|&e| body.edge(e).start() == v || body.edge(e).end() == v)
+            .collect();
+        let [a, b, c] = meeting[..] else { continue };
+        if ![a, b, c]
+            .iter()
+            .all(|e| edges.contains(e) && straight_convex(*e))
+        {
+            continue;
+        }
+        let away = [a, b, c].map(|e| {
+            let edge = body.edge(e);
+            let other = if edge.start() == v {
+                edge.end()
+            } else {
+                edge.start()
+            };
+            body.vertex(other).point() - at
+        });
+        if away.iter().any(|d| d.norm() < radius - res) {
+            continue;
+        }
+        let unit = away.map(|d| d * (1.0 / d.norm()));
+        let square = |i: usize, j: usize| unit[i].dot(unit[j]).abs() <= 1e-9;
+        if square(0, 1) && square(1, 2) && square(0, 2) {
+            out.push(BallCorner {
+                vertex: v,
+                at,
+                edges: [a, b, c],
+                away: unit,
+            });
+        }
+    }
+    out
+}
+
+/// What a fillet of `radius` removes at a ball corner: the cube a radius
+/// along each edge, standing a little proud of the faces, less the ball
+/// that touches all three faces.
+fn corner_tool(
+    tol: &mogambo_math::Tolerance,
+    id: &str,
+    corner: &BallCorner,
+    radius: f64,
+) -> Result<Body, BlendError> {
+    let fail = |e: String| BlendError::Tool(e);
+    let sk_fail = |e: mogambo_sketch::SketchError| BlendError::Tool(e.to_string());
+    let [d1, d2, d3] = corner.away;
+    let proud = 1000.0 * tol.resolution();
+    let side = radius + proud;
+    // The cube, from just outside the corner.
+    let origin = corner.at - (d1 + d2 + d3) * proud;
+    let frame =
+        Frame3::new(origin, d3, d1).ok_or_else(|| fail(String::from("a corner's frame")))?;
+    // The sketch's y axis is d3 × d1: d2, or against it.
+    let y = if frame.y().dot(d2) > 0.0 { side } else { -side };
+    let mut sq = Sketch::new(*tol);
+    for (n, px, py) in [
+        ("a", 0.0, 0.0),
+        ("b", side, 0.0),
+        ("c", side, y),
+        ("d", 0.0, y),
+    ] {
+        sq.add_point(n, px, py).map_err(sk_fail)?;
+    }
+    for (n, p, q) in [
+        ("ab", "a", "b"),
+        ("bc", "b", "c"),
+        ("cd", "c", "d"),
+        ("da", "d", "a"),
+    ] {
+        sq.add_line(n, p, q).map_err(sk_fail)?;
+    }
+    let cube = extrude(id, "cube", &sq, frame, side).map_err(|e| fail(e.to_string()))?;
+    // The ball, turned about an axis whose poles and seam lie outside the
+    // cube: along d1 − d2, its seam towards d1 + d2 + d3.
+    let centre = corner.at + (d1 + d2 + d3) * radius;
+    let axis = d1 - d2;
+    let frame = Frame3::new(centre, axis.cross(d1 + d2 + d3), axis)
+        .ok_or_else(|| fail(String::from("a ball's frame")))?;
+    let mut semi = Sketch::new(*tol);
+    semi.add_point("o", 0.0, 0.0).map_err(sk_fail)?;
+    semi.add_point("n", radius, 0.0).map_err(sk_fail)?;
+    semi.add_point("s", -radius, 0.0).map_err(sk_fail)?;
+    semi.add_arc("round", "o", "n", "s").map_err(sk_fail)?;
+    semi.add_line("axis", "s", "n").map_err(sk_fail)?;
+    let ball = revolve(id, "ball", &semi, frame, [0.0, 0.0], [1.0, 0.0], 360.0)
+        .map_err(|e| fail(e.to_string()))?;
+    boolean(&cube, &ball, BooleanOp::Subtract)
+        .map_err(BlendError::Boolean)?
+        .ok_or(BlendError::Empty)
+}
+
 /// Blends `edges` of `body`, naming the new faces after `feature`. Edges
 /// on one circle are blended once.
 pub fn blend(
@@ -228,6 +348,16 @@ pub fn blend(
     }
     let mut tools: Vec<(Body, bool)> = Vec::new();
     let mut circles: Vec<(Point3, f64)> = Vec::new();
+    // Corners the rolling ball rounds to a sphere, and the edge ends there.
+    let corners = match blend {
+        Blend::Fillet(r) => ball_corners(body, edges, r),
+        Blend::Chamfer(_) => Vec::new(),
+    };
+    let stops_short = |e: EdgeId, v: mogambo_topology::VertexId| {
+        corners
+            .iter()
+            .any(|c| c.vertex == v && c.edges.contains(&e))
+    };
     for (k, &e) in edges.iter().enumerate() {
         let name = body.names().text(body.edge(e).name()).to_owned();
         let id = format!("{feature}.{}", k + 1);
@@ -256,6 +386,27 @@ pub fn blend(
                 let along = (end - start)
                     .normalized()
                     .ok_or_else(|| BlendError::Unsupported(name.clone()))?;
+                // A radius short of each corner a ball rounds.
+                let start = if stops_short(e, edge.start()) {
+                    start + along * size
+                } else {
+                    start
+                };
+                let end = if stops_short(e, edge.end()) {
+                    end - along * size
+                } else {
+                    end
+                };
+                let left = (end - start).dot(along);
+                if left < -tol.resolution() {
+                    return Err(BlendError::Tool(format!(
+                        "the fillets at the two ends of {name} overlap; use a smaller radius"
+                    )));
+                }
+                if left <= tol.resolution() {
+                    // The corners' balls meet: nothing of the edge is left.
+                    continue;
+                }
                 let z = sides.into[0].cross(w);
                 let origin = if z.dot(along) > 0.0 { start } else { end };
                 let frame = Frame3::new(origin, z, sides.into[0])
@@ -305,6 +456,10 @@ pub fn blend(
             _ => return Err(BlendError::Unsupported(name)),
         };
         tools.push((tool, convex));
+    }
+    for (k, c) in corners.iter().enumerate() {
+        let id = format!("{feature}.corner{}", k + 1);
+        tools.push((corner_tool(&tol, &id, c, size)?, true));
     }
     let mut out = body.clone();
     for (tool, convex) in tools {

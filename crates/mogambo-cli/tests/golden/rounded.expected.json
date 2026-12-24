@@ -1,0 +1,146 @@
+{
+  "mogambo": 0,
+  "results": [
+    {
+      "sketch": "base"
+    },
+    {
+      "sketch": "base",
+      "degrees_of_freedom": 8,
+      "under_defined": [
+        {
+          "id": "a",
+          "free": 2
+        },
+        {
+          "id": "b",
+          "free": 2
+        },
+        {
+          "id": "back",
+          "free": 4
+        },
+        {
+          "id": "c",
+          "free": 2
+        },
+        {
+          "id": "d",
+          "free": 2
+        },
+        {
+          "id": "front",
+          "free": 4
+        },
+        {
+          "id": "left",
+          "free": 4
+        },
+        {
+          "id": "right",
+          "free": 4
+        }
+      ],
+      "redundant": [],
+      "rebuilt": []
+    },
+    {
+      "body": "box",
+      "faces": 6,
+      "edges": 12,
+      "vertices": 8
+    },
+    {
+      "body": "box",
+      "faces": 26,
+      "edges": 48,
+      "vertices": 24
+    },
+    {
+      "volume": 7770.3598172711245,
+      "area": 2555.1149780902697,
+      "centroid": [
+        19.999999999999993,
+        9.999999999999998,
+        5.0
+      ],
+      "inertia": [
+        [
+          311993.0106386745,
+          1.6298145055770874e-9,
+          -1.7462298274040222e-10
+        ],
+        [
+          1.6298145055770874e-9,
+          1075400.4349835988,
+          -2.9103830456733704e-11
+        ],
+        [
+          -1.7462298274040222e-10,
+          -2.9103830456733704e-11,
+          1262769.6356423674
+        ]
+      ]
+    },
+    {
+      "file": "rounded.step",
+      "bytes": 32915,
+      "checksum": "ffdb304c118c303f"
+    },
+    {
+      "file": "rounded.stl",
+      "triangles": 1740,
+      "bytes": 87084,
+      "checksum": "50b1dabffca1cc92"
+    }
+  ],
+  "document": {
+    "units": "mm",
+    "points": {},
+    "sketches": {
+      "base": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "x_axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "points": {
+          "a": [
+            0.0,
+            0.0
+          ],
+          "b": [
+            40.0,
+            0.0
+          ],
+          "c": [
+            40.0,
+            20.0
+          ],
+          "d": [
+            0.0,
+            20.0
+          ]
+        },
+        "constraints": 0
+      }
+    },
+    "bodies": {
+      "box": {
+        "faces": 26,
+        "edges": 48,
+        "vertices": 24
+      }
+    }
+  }
+}

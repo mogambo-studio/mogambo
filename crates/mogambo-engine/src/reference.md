@@ -149,7 +149,8 @@ is a list of queries, each `{"between": [face, face]}`, `{"of": face}` or
 was split into, and a query that matches nothing is an error. Straight
 edges between flat faces and circles where a flat face meets a cylinder
 square to it are handled; a convex edge loses material, a concave one gains
-it.
+it. Where three filleted edges meet square to one another at a convex
+corner, as on a box, the corner is the exact sphere a rolling ball leaves.
 
 Faces are named after the features and sketch curves that made them, for
 example `boss:side(base:hole)`, `boss:cap.start`, `boss:cap.end`.

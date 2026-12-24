@@ -1,0 +1,31 @@
+{
+  "mogambo": 0,
+  "units": "mm",
+  "commands": [
+    {"op": "sketch.create", "id": "base", "plane": "xy"},
+    {"op": "sketch.add", "sketch": "base",
+     "entities": [
+       {"kind": "point", "id": "a", "at": [0, 0]},
+       {"kind": "point", "id": "b", "at": [40, 0]},
+       {"kind": "point", "id": "c", "at": [40, 20]},
+       {"kind": "point", "id": "d", "at": [0, 20]},
+       {"kind": "line", "id": "front", "from": "a", "to": "b"},
+       {"kind": "line", "id": "right", "from": "b", "to": "c"},
+       {"kind": "line", "id": "back", "from": "c", "to": "d"},
+       {"kind": "line", "id": "left", "from": "d", "to": "a"}
+     ]},
+    {"op": "feature.extrude", "id": "box", "sketch": "base", "distance": 10},
+    {"op": "feature.fillet", "id": "round", "body": "box", "radius": 2,
+     "edges": [
+       {"of": "box:cap.end"},
+       {"of": "box:cap.start"},
+       {"between": ["box:side(base:front)", "box:side(base:right)"]},
+       {"between": ["box:side(base:right)", "box:side(base:back)"]},
+       {"between": ["box:side(base:back)", "box:side(base:left)"]},
+       {"between": ["box:side(base:left)", "box:side(base:front)"]}
+     ]},
+    {"op": "measure.mass", "body": "box"},
+    {"op": "export.step", "bodies": ["box"], "file": "rounded.step"},
+    {"op": "export.stl", "bodies": ["box"], "file": "rounded.stl"}
+  ]
+}

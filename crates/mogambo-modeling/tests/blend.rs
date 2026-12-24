@@ -211,3 +211,50 @@ fn faces_meeting_twice_have_distinct_named_edges() {
     let want = 2.0 * pi * (20.0 + 4.0 * r / (3.0 * pi)) * (pi * r * r / 2.0);
     close("revolved D", volume(&turned), want);
 }
+
+#[test]
+fn a_box_filleted_all_round_has_spherical_corners() {
+    let b = block();
+    let all: Vec<EdgeId> = b.edge_ids().collect();
+    for r in [2.0, 4.0] {
+        let rounded = blend("f", &b, &all, Blend::Fillet(r)).unwrap();
+        // A box of the inner size grown by r: the inner box, slabs on its
+        // faces, quarter cylinders on its edges and a ball over its corners.
+        let (x, y, z) = (40.0 - 2.0 * r, 20.0 - 2.0 * r, 10.0 - 2.0 * r);
+        let want = x * y * z
+            + 2.0 * r * (x * y + y * z + x * z)
+            + PI * r * r * (x + y + z)
+            + 4.0 / 3.0 * PI * r * r * r;
+        let got = mass_properties(&rounded).unwrap().volume;
+        assert!(
+            (got - want).abs() <= 1e-9 * want,
+            "r = {r}: {got} vs {want}"
+        );
+        let spheres = rounded
+            .face_ids()
+            .filter(|&f| {
+                matches!(
+                    rounded.surface(rounded.face(f).surface()),
+                    mogambo_geometry::Surface::Sphere(_)
+                )
+            })
+            .count();
+        assert_eq!(spheres, 8, "r = {r}");
+        let o = MeshOptions::for_tolerance(rounded.tolerance());
+        let m = tessellate(&rounded, &o).unwrap();
+        assert!(m.is_closed(), "r = {r}: the mesh is open");
+    }
+    // Three edges at one corner alone: the corner is still a ball's.
+    let corner: Vec<EdgeId> = {
+        let v = b.vertex_ids().next().unwrap();
+        b.edge_ids()
+            .filter(|&e| b.edge(e).start() == v || b.edge(e).end() == v)
+            .collect()
+    };
+    assert_eq!(corner.len(), 3);
+    let one = blend("f", &b, &corner, Blend::Fillet(2.0)).unwrap();
+    let removed =
+        (4.0 - PI) * 4.0 / 4.0 * (40.0 + 20.0 + 10.0 - 3.0 * 2.0) + (8.0 - PI * 8.0 / 6.0);
+    let got = mass_properties(&one).unwrap().volume;
+    assert!((got - (8000.0 - removed)).abs() <= 1e-9 * 8000.0, "{got}");
+}

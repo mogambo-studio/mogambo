@@ -192,6 +192,52 @@ fn sinusoid_roots(a: f64, b: f64, h: f64, res: f64) -> Vec<f64> {
     roots
 }
 
+/// Where two cylinders of one radius whose axes cross meet: two ellipses
+/// through the crossing, in the planes that mirror one axis onto the other.
+/// They touch where the ellipses cross, which tracing cannot pass; fillets
+/// of one radius meeting at a corner, and tees of equal pipes, are this.
+/// `None` for any other pair.
+fn crossing_cylinders(
+    tol: &Tolerance,
+    c1: &mogambo_geometry::Cylinder,
+    c2: &mogambo_geometry::Cylinder,
+) -> Option<Vec<Curve>> {
+    let res = tol.resolution();
+    let r = c1.radius();
+    if (r - c2.radius()).abs() > res {
+        return None;
+    }
+    let (u1, u2) = (c1.frame().z(), c2.frame().z());
+    let n = u1.cross(u2);
+    let sin = n.norm();
+    if sin <= 1e-6 {
+        return None;
+    }
+    // The axes cross if the line joining them has no length.
+    let between = c2.frame().origin() - c1.frame().origin();
+    if (between.dot(n) / sin).abs() > res {
+        return None;
+    }
+    // Where: the point of axis 1 nearest axis 2.
+    let t = between.cross(u2).dot(n) / (sin * sin);
+    let centre = c1.frame().origin() + u1 * t;
+    let n = n * (1.0 / sin);
+    // Axis 2 the way that makes the angle between them at most a right
+    // angle or not: both bisectors are used, so either way will do.
+    let cos = u1.dot(u2);
+    let mut out = Vec::with_capacity(2);
+    for (major_dir, half_sin) in [
+        // In the plane across u1 − u2, the ellipse runs out along u1 + u2.
+        (u1 + u2, scalar::sqrt((1.0 - cos) / 2.0)),
+        (u1 - u2, scalar::sqrt((1.0 + cos) / 2.0)),
+    ] {
+        let normal = n.cross(major_dir);
+        let frame = Frame3::new(centre, normal, major_dir)?;
+        out.push(Curve::ellipse(tol, frame, r / half_sin, r).ok()?);
+    }
+    Some(out)
+}
+
 /// Where two surfaces meet.
 pub(crate) fn surface_surface(tol: &Tolerance, a: &Surface, b: &Surface) -> SurfaceSurface {
     let res = tol.resolution();
@@ -222,6 +268,11 @@ pub(crate) fn surface_surface(tol: &Tolerance, a: &Surface, b: &Surface) -> Surf
                 Ok(line) => SurfaceSurface::Curves(vec![line]),
                 Err(_) => SurfaceSurface::Curves(Vec::new()),
             }
+        }
+        (Surface::Cylinder(c1), Surface::Cylinder(c2))
+            if let Some(curves) = crossing_cylinders(tol, c1, c2) =>
+        {
+            SurfaceSurface::Curves(curves)
         }
         (Surface::Plane(p), Surface::Cylinder(c)) | (Surface::Cylinder(c), Surface::Plane(p)) => {
             let n = p.frame().z();

@@ -619,6 +619,30 @@ impl Work {
                     SurfaceSurface::Coincident => continue,
                     SurfaceSurface::Curves(c) => c,
                 };
+                // Equal cylinders whose axes cross touch where their two
+                // ellipses cross. Faces that only reach that point at their
+                // boundaries, as fillets at a corner do, are cut as usual;
+                // faces that run through it are not handled yet.
+                if let [Curve::Ellipse(e), Curve::Ellipse(_)] = &curves[..]
+                    && matches!(
+                        (&self.faces[fa].surface, &self.faces[fb].surface),
+                        (Surface::Cylinder(_), Surface::Cylinder(_))
+                    )
+                {
+                    let f = e.frame();
+                    for side in [1.0, -1.0] {
+                        let touch = f.origin() + f.y() * (side * e.minor_radius());
+                        if self.contains(fa, touch) == Containment::Inside
+                            && self.contains(fb, touch) == Containment::Inside
+                        {
+                            return Err(self.unsupported(
+                                &self.faces[fa].name,
+                                &self.faces[fb].name,
+                                "equal cylinders that cross through each other",
+                            ));
+                        }
+                    }
+                }
                 let mut candidates = self.vertices_on(fa);
                 candidates.extend(self.vertices_on(fb));
                 // Ends of new edges already on either face: where two face

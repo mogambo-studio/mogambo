@@ -43,6 +43,7 @@ pub fn to_text(doc: &Document) -> String {
 fn group(item: &Item) -> &'static str {
     match item.kind {
         ItemKind::Param { .. } => "param",
+        ItemKind::Plane { .. } => "plane",
         ItemKind::Sketch(_) => "sketch",
         ItemKind::Feature(_) => "feature",
         ItemKind::Expect(_) => "expect",
@@ -73,6 +74,13 @@ fn write_item(out: &mut String, item: &Item) {
             let _ = write!(out, "param {name} = {}", expr(value));
             end(out, &item.note);
         }
+        ItemKind::Plane { name, base, offset } => {
+            let _ = match offset {
+                Some(d) => write!(out, "plane {name} = offset({}, {})", plane(base), expr(d)),
+                None => write!(out, "plane {name} = {}", plane(base)),
+            };
+            end(out, &item.note);
+        }
         ItemKind::Sketch(s) => sketch(out, s, &item.note),
         ItemKind::Feature(f) => feature(out, f, &item.note),
         ItemKind::Expect(e) => {
@@ -82,8 +90,8 @@ fn write_item(out: &mut String, item: &Item) {
     }
 }
 
-fn sketch(out: &mut String, s: &Sketch, note: &Option<String>) {
-    let plane = match &s.plane {
+fn plane(p: &Plane) -> String {
+    match p {
         Plane::Named(n) => n.clone(),
         Plane::Face(e) => expr(e),
         Plane::Frame { origin, normal, x } => format!(
@@ -92,7 +100,11 @@ fn sketch(out: &mut String, s: &Sketch, note: &Option<String>) {
             tuple(normal),
             tuple(x)
         ),
-    };
+    }
+}
+
+fn sketch(out: &mut String, s: &Sketch, note: &Option<String>) {
+    let plane = plane(&s.plane);
     let _ = write!(out, "sketch {} on {plane} {{", s.id);
     end(out, note);
     for l in &s.lines {

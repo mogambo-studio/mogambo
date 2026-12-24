@@ -440,6 +440,15 @@ fn plane(v: &Value, at: &str) -> Result<PlaneSpec, String> {
         )?;
         return Ok(PlaneSpec::Named(named));
     }
+    if v.get("offset").is_some() {
+        let mut f = Fields::new(v, "a plane")?;
+        let p = PlaneSpec::Offset {
+            base: Box::new(f.req("offset", plane)?),
+            distance: f.req("distance", number)?,
+        };
+        f.finish()?;
+        return Ok(p);
+    }
     let mut f = Fields::new(v, "a plane")?;
     let p = PlaneSpec::Frame {
         origin: f.req("origin", numbers::<3>)?,

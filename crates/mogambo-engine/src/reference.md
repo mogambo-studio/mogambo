@@ -24,7 +24,8 @@ default; normal +Z), `"yz"` (normal +X, sketch x along +Y), `"zx"` (normal
 `{"origin": [x, y, z], "normal": [x, y, z], "x_axis": [x, y, z]}`, or a
 flat face's name such as `"plate:cap.end"`. A custom plane's sketch y axis
 is `normal × x_axis`; a face's plane faces out of the body and keeps the
-face's surface's origin and x axis.
+face's surface's origin and x axis. `{"offset": P, "distance": d}` is plane
+`P` moved `d` along its normal.
 
 `{"op": "sketch.add", "sketch": "s", "entities": [...], "constraints": [...]}`
 adds geometry and constraints, then solves. Entities:

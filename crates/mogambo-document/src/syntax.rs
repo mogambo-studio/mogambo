@@ -92,6 +92,16 @@ pub enum ItemKind {
         /// Its value.
         value: Expr,
     },
+    /// `plane <name> = <plane>` or `plane <name> = offset(<plane>, <length>)`:
+    /// a reference plane, for sketches to lie on.
+    Plane {
+        /// Its name.
+        name: String,
+        /// The plane it is, or is offset from.
+        base: Plane,
+        /// How far along the base's normal, if offset.
+        offset: Option<Expr>,
+    },
     /// `sketch id on plane { ... }`
     Sketch(Box<Sketch>),
     /// `extrude id { ... }` and other features.
@@ -596,6 +606,22 @@ impl Parser {
                     let value = self.expr()?;
                     (ItemKind::Param { name, value }, self.end_line()?)
                 }
+                "plane" => {
+                    let name = self.ident("the plane's name")?;
+                    self.punct('=')?;
+                    let (base, offset) = if *self.peek() == Tok::Ident(String::from("offset")) {
+                        self.next();
+                        self.punct('(')?;
+                        let base = self.plane()?;
+                        self.punct(',')?;
+                        let d = self.expr()?;
+                        self.punct(')')?;
+                        (base, Some(d))
+                    } else {
+                        (self.plane()?, None)
+                    };
+                    (ItemKind::Plane { name, base, offset }, self.end_line()?)
+                }
                 "sketch" => {
                     let (s, note) = self.sketch()?;
                     (ItemKind::Sketch(Box::new(s)), note)
@@ -613,7 +639,7 @@ impl Parser {
                     return Err(SyntaxError {
                         pos,
                         message: format!(
-                            "`{other}` is not a statement; expected param, sketch, extrude, revolve, sweep, loft, shell, pattern, mirror, fillet, chamfer, hole or expect"
+                            "`{other}` is not a statement; expected param, plane, sketch, extrude, revolve, sweep, loft, shell, pattern, mirror, fillet, chamfer, hole or expect"
                         ),
                     });
                 }
@@ -630,6 +656,15 @@ impl Parser {
     fn sketch(&mut self) -> Result<(Sketch, Option<String>)> {
         let id = self.ident("the sketch's name")?;
         self.keyword("on")?;
+        let plane = self.plane()?;
+        self.punct('{')?;
+        let note = self.end_line()?;
+        self.sketch_body(id, plane, note)
+    }
+
+    /// A plane: a coordinate or reference plane's name, `plane(...)`, or a
+    /// flat face.
+    fn plane(&mut self) -> Result<Plane> {
         let plane = if *self.peek() == Tok::Ident(String::from("plane")) {
             self.next();
             self.punct('(')?;
@@ -654,10 +689,19 @@ impl Parser {
         {
             Plane::Face(self.expr()?)
         } else {
-            Plane::Named(self.ident("a plane: xy, yz, zx, plane(...) or a flat face")?)
+            Plane::Named(
+                self.ident("a plane: xy, yz, zx, a reference plane, plane(...) or a flat face")?,
+            )
         };
-        self.punct('{')?;
-        let note = self.end_line()?;
+        Ok(plane)
+    }
+
+    fn sketch_body(
+        &mut self,
+        id: String,
+        plane: Plane,
+        note: Option<String>,
+    ) -> Result<(Sketch, Option<String>)> {
         let mut lines = Vec::new();
         loop {
             let comments = self.comments();

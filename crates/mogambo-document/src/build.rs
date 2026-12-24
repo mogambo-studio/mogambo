@@ -234,6 +234,8 @@ struct Builder {
     swept: BTreeMap<String, String>,
     /// One document unit in millimetres.
     unit_mm: f64,
+    /// Reference planes, by name.
+    planes: BTreeMap<String, PlaneSpec>,
     params: BTreeMap<String, Q>,
 }
 
@@ -285,6 +287,7 @@ impl Builder {
             engine: Engine::with_unit(unit),
             swept: BTreeMap::new(),
             unit_mm: unit.millimetres(),
+            planes: BTreeMap::new(),
             params: BTreeMap::new(),
         })
     }
@@ -297,6 +300,34 @@ impl Builder {
         let mut expects = Vec::new();
         for item in &doc.items {
             match &item.kind {
+                ItemKind::Plane { name, base, offset } => {
+                    if matches!(name.as_str(), "xy" | "yz" | "zx") || self.planes.contains_key(name)
+                    {
+                        return Err(invalid(
+                            item.pos,
+                            format!("plane `{name}` is defined already"),
+                        ));
+                    }
+                    let base = self.plane_spec(base, item.pos)?;
+                    let spec = match offset {
+                        Some(d) => PlaneSpec::Offset {
+                            base: Box::new(base),
+                            distance: self.length(d, item.pos)?,
+                        },
+                        None => base,
+                    };
+                    // Checked now, so a mistake is reported on its own line.
+                    self.engine
+                        .check_plane(&spec)
+                        .map_err(|e: CommandError| BuildError {
+                            pos: item.pos,
+                            code: e.code.as_str().to_owned(),
+                            message: e.message,
+                            hint: e.hint,
+                            involved: e.involved,
+                        })?;
+                    self.planes.insert(name.clone(), spec);
+                }
                 ItemKind::Param { name, value } => {
                     if self.params.contains_key(name) {
                         return Err(invalid(
@@ -574,18 +605,26 @@ impl Builder {
     // Sketches.
 
     fn sketch(&mut self, s: &Sketch, pos: Pos) -> R<()> {
-        let plane = match &s.plane {
-            Plane::Named(n) => PlaneSpec::Named(match n.as_str() {
-                "xy" => NamedPlane::Xy,
-                "yz" => NamedPlane::Yz,
-                "zx" => NamedPlane::Zx,
-                _ => {
-                    return Err(invalid(
+        let plane = self.plane_spec(&s.plane, pos)?;
+        self.sketch_on(s, plane, pos)
+    }
+
+    /// The plane a document names.
+    fn plane_spec(&self, plane: &Plane, pos: Pos) -> R<PlaneSpec> {
+        Ok(match plane {
+            Plane::Named(n) => match n.as_str() {
+                "xy" => PlaneSpec::Named(NamedPlane::Xy),
+                "yz" => PlaneSpec::Named(NamedPlane::Yz),
+                "zx" => PlaneSpec::Named(NamedPlane::Zx),
+                _ => self.planes.get(n).cloned().ok_or_else(|| {
+                    invalid(
                         pos,
-                        format!("`{n}` is not a plane; use xy, yz, zx or plane(...)"),
-                    ));
-                }
-            }),
+                        format!(
+                            "`{n}` is not a plane; use xy, yz, zx, a plane defined above, plane(...) or a flat face"
+                        ),
+                    )
+                })?,
+            },
             Plane::Face(e) => PlaneSpec::Face(self.face_ref(e, pos)?),
             Plane::Frame { origin, normal, x } => {
                 let three = |b: &Self, v: &[Expr; 3], length: bool| -> R<[f64; 3]> {
@@ -605,7 +644,10 @@ impl Builder {
                     x_axis: three(self, x, false)?,
                 }
             }
-        };
+        })
+    }
+
+    fn sketch_on(&mut self, s: &Sketch, plane: PlaneSpec, pos: Pos) -> R<()> {
         self.exec(
             &Command::SketchCreate {
                 id: s.id.clone(),

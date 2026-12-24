@@ -103,8 +103,16 @@ The plane is `xy`, `yz`, `zx`,
 X axis points along `x`, or a flat face: `end(<feature>)`,
 `start(<feature>)` or `side(<feature>, <curve>)`. A face's sketch faces out
 of the body and keeps the face's own origin and X axis, so a sketch on the
-end of an extrusion has the coordinates of the profile beneath it.
-Entities:
+end of an extrusion has the coordinates of the profile beneath it. A
+reference plane names any of these for later sketches, or one moved along
+its normal:
+
+```
+plane <name> = <plane>
+plane <name> = offset(<plane>, <length>)
+```
+
+A sketch's entities:
 
 ```
 point <name> at (<x>, <y>)

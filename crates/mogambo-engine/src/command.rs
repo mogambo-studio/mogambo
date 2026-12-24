@@ -478,6 +478,13 @@ pub enum NamedAxis {
 pub enum PlaneSpec {
     /// One of the three coordinate planes.
     Named(NamedPlane),
+    /// A plane moved `distance` along its own normal.
+    Offset {
+        /// The plane moved.
+        base: Box<PlaneSpec>,
+        /// How far, in document units; negative goes against the normal.
+        distance: f64,
+    },
     /// The plane of the flat face of this name, facing out of the body:
     /// its origin and X axis are the face's surface's.
     Face(String),

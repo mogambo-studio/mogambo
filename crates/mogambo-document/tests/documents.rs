@@ -847,3 +847,62 @@ extrude plate {
         "{written}"
     );
 }
+
+#[test]
+fn reference_planes() {
+    // A plate 10 thick; a plane 5 above its top holds a disc that is
+    // extruded back down to the top: a boss 5 high.
+    let text = format!(
+        "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 30)
+  point d at (0, 30)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude plate {{
+  sketch = base
+  distance = 10
+}}
+
+plane above = offset(end(plate), 5)
+plane higher = offset(above, 2.5)
+
+sketch disc on above {{
+  point o at (30, 15)
+  circle rim centre o radius 5
+}}
+
+extrude boss {{
+  sketch = disc
+  up_to = end(plate)
+  operation = join
+  body = plate
+}}
+
+expect volume(plate) = {} within 0.000001
+",
+        18000.0 + core::f64::consts::PI * 25.0 * 5.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let written = mogambo_document::format(&text).unwrap();
+    assert!(
+        written.contains("plane above = offset(end(plate), 5)"),
+        "{written}"
+    );
+    // A plane must be defined before it is used, and only once.
+    let e = build(&text.replace("on above", "on missing"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("not a plane"), "{}", e.message);
+    let e = build(&text.replace("plane higher", "plane above"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("defined already"), "{}", e.message);
+}

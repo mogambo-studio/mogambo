@@ -501,8 +501,18 @@ impl Engine {
             .ok_or_else(|| unknown(id, "body", self.state.bodies.keys().map(String::as_str)))
     }
 
+    /// Checks that a plane can be resolved now, without making anything.
+    pub fn check_plane(&self, spec: &PlaneSpec) -> Result<(), CommandError> {
+        self.plane(spec).map(|_| ())
+    }
+
     fn plane(&self, spec: &PlaneSpec) -> Result<Frame3, CommandError> {
         let frame = match spec {
+            PlaneSpec::Offset { base, distance } => {
+                let b = self.plane(base)?;
+                let d = finite(*distance, "distance")?;
+                Frame3::new(b.origin() + b.z() * d, b.z(), b.x()).expect("a frame's own axes")
+            }
             PlaneSpec::Face(name) => {
                 let (body, f) = self
                     .state

@@ -55,6 +55,15 @@ pub(crate) enum Shape {
         direction: [f64; 2],
         angle: f64,
     },
+    /// Another feature's tool, made again at places along a path drawn in
+    /// a sketch, starting from its end `from`.
+    PatternAlong {
+        source: String,
+        path: String,
+        from: String,
+        count: u32,
+        spacing: Option<f64>,
+    },
     /// The feature's body, repeated by each motion and joined to itself.
     PatternBody { motions: Vec<Transform3> },
     /// Another feature's tool, made again at each point of a sketch that
@@ -120,6 +129,7 @@ impl Feature {
         self.sketch == sketch_id
             || matches!(&self.shape, Shape::Sweep { path } if path == sketch_id)
             || matches!(&self.shape, Shape::PatternAt { points, .. } if points == sketch_id)
+            || matches!(&self.shape, Shape::PatternAlong { path, .. } if path == sketch_id)
             || matches!(&self.shape, Shape::Loft { to, through, guides }
                 if to == sketch_id
                     || through.iter().chain(guides).any(|t| t == sketch_id))
@@ -181,6 +191,7 @@ impl Engine {
             | Command::FeaturePattern { .. }
             | Command::FeaturePatternAt { .. }
             | Command::BodyPattern { .. }
+            | Command::FeaturePatternAlong { .. }
             | Command::FeatureBlend { .. }
             | Command::FeatureMirror { .. }
             | Command::FeatureSweep { .. }
@@ -273,7 +284,7 @@ impl Engine {
                             .and_then(|k| k.parse::<usize>().ok())
                             .is_some_and(|k| k >= 1 && k <= motions.len()),
                         // However many points its sketch comes to have.
-                        Shape::PatternAt { .. } => id
+                        Shape::PatternAt { .. } | Shape::PatternAlong { .. } => id
                             .strip_prefix(f.id())
                             .and_then(|rest| rest.strip_prefix('.'))
                             .is_some_and(|k| k.parse::<usize>().is_ok()),

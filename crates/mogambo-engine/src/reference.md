@@ -141,6 +141,12 @@ The copies are joined to the body, as lumps of it where they stand apart,
 and their faces are named as instances, `rack[2]{peg:cap.end}` for the
 second place.
 
+`{"op": "feature.pattern_along", "id": "p", "feature": "peg", "path": "track", "from": "start", "count": 5}`
+repeats a feature along the path of lines and arcs in a sketch, the
+original at the path's end `from`. The places are `spacing` apart along
+the path, or spread over its whole length if no spacing is given; each
+copy is moved to its place, not turned.
+
 `{"op": "feature.pattern_at", "id": "p", "feature": "peg", "sketch": "spots", "from": "first"}`
 repeats a feature at the points of a sketch: the original stands at the
 point `from`, and a copy goes to each other point no curve uses. The

@@ -277,6 +277,16 @@ pattern <name> {
 
 pattern <name> {
   feature = <feature>
+  count = <number>
+  along = <sketch>                             # along the path of lines and
+                                               # arcs drawn in it,
+  from = <point>                               # from this end of it, where
+                                               # the original stands;
+  spacing = <length>                           # optional: spread over the
+}                                              # whole path if not given
+
+pattern <name> {
+  feature = <feature>
   at = <sketch>                                # a copy at each of its points
                                                # that no curve uses,
   from = <point>                               # but this one, where the

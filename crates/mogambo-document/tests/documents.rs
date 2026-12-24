@@ -1893,3 +1893,108 @@ fn patterns_of_bodies() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.is_ok(), "{:?}", r.expectations);
 }
+
+#[test]
+fn patterns_along_a_path() {
+    // A 60 by 40 by 5 plate with a ridge 3 high along its far end, from
+    // x = 56, and a 4 square peg 3 high about (7, 7). A path on the plate
+    // runs 40 along x from the peg, then a quarter turn of radius 10 up to
+    // (57, 17): 40 and 5 pi long. By hand:
+    // five places 10 apart stand on the straight, clear of the ridge and
+    // of one another: five pegs of 48;
+    // three places spread over the whole path put the last peg at the
+    // path's end, over x from 55 to 59, where all but a 1 by 4 strip of it
+    // is already ridge: 48, 48 and 12.
+    let text = |count: u32, spacing: &str| {
+        format!(
+            "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (60, 0)
+  point c at (60, 40)
+  point d at (0, 40)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude plate {{
+  sketch = base
+  distance = 5
+}}
+
+sketch strip on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point a at (56, 0)
+  point b at (60, 0)
+  point c at (60, 40)
+  point d at (56, 40)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude ridge {{
+  sketch = strip
+  distance = 3
+  operation = join
+  body = plate
+}}
+
+sketch foot on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point a at (5, 5)
+  point b at (9, 5)
+  point c at (9, 9)
+  point d at (5, 9)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude peg {{
+  sketch = foot
+  distance = 3
+  operation = join
+  body = plate
+}}
+
+sketch track on plane(origin: (0, 0, 5), normal: (0, 0, 1), x: (1, 0, 0)) {{
+  point s at (7, 7)
+  point m at (47, 7)
+  point o at (47, 17)
+  point e at (57, 17)
+  line run from s to m
+  arc bend centre o from m to e
+}}
+
+pattern pegs {{
+  feature = peg
+  count = {count}
+  along = track
+  from = s
+{spacing}}}
+
+"
+        )
+    };
+    let base = 60.0 * 40.0 * 5.0 + 4.0 * 40.0 * 3.0;
+    for (count, spacing, pegs) in [
+        (5, "  spacing = 10\n", 5.0 * 48.0),
+        (3, "", 48.0 + 48.0 + 12.0),
+    ] {
+        let r = build(&format!(
+            "{}expect volume(plate) = {}\n",
+            text(count, spacing),
+            base + pegs
+        ));
+        assert!(r.error.is_none(), "{count}: {:?}", r.error);
+        assert!(r.is_ok(), "{count}: {:?}", r.expectations);
+    }
+    let e = build(&text(5, "  spacing = 20\n")).error.unwrap();
+    assert!(e.message.contains("too short"), "{}", e.message);
+    let e = build(&text(3, "").replace("from = s", "from = o"))
+        .error
+        .unwrap();
+    assert!(e.message.contains("not at an end"), "{}", e.message);
+}

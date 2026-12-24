@@ -150,6 +150,25 @@ pub enum Command {
         layout: PatternLayout,
     },
 
+    /// Repeats a feature along a path of lines and arcs drawn in a sketch,
+    /// each copy moved, not turned, to its place. The original stands at
+    /// the path's end `from`; the copies follow the sketch when it changes.
+    FeaturePatternAlong {
+        /// Identifier for the pattern.
+        id: String,
+        /// The feature repeated.
+        feature: String,
+        /// The sketch that holds the path.
+        path: String,
+        /// The point at the end of the path where the original stands.
+        from: String,
+        /// How many places in all, the original included: 2 to 1000.
+        count: u32,
+        /// How far apart along the path; spread over its whole length if
+        /// not given.
+        spacing: Option<f64>,
+    },
+
     /// Repeats a whole body in a row or around an axis. The copies are
     /// joined to the body, as lumps of it where they stand apart, and
     /// their faces are named as instances: `rack[2]{peg:cap.end}`.

@@ -175,6 +175,76 @@ impl Engine {
                 count,
                 layout,
             } => self.add_pattern(id, feature, *count, layout),
+            Command::FeaturePatternAlong {
+                id,
+                feature,
+                path,
+                from,
+                count,
+                spacing,
+            } => {
+                self.fresh_id(id)?;
+                let Some(original) = self
+                    .state
+                    .features
+                    .iter()
+                    .find(|f| &f.id == feature)
+                    .cloned()
+                else {
+                    return Err(unknown(
+                        feature,
+                        "feature",
+                        self.state.features.iter().map(|f| f.id.as_str()),
+                    ));
+                };
+                if matches!(
+                    original.shape,
+                    Shape::Pattern { .. } | Shape::PatternAt { .. } | Shape::PatternAlong { .. }
+                ) {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("\"{feature}\" is itself a pattern"),
+                    ));
+                }
+                let Some(target) = original.body.clone() else {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        format!("\"{feature}\" makes a new body, which a pattern cannot repeat"),
+                    )
+                    .with_hint("pattern a feature that joins, cuts or intersects a body"));
+                };
+                self.sketch_state(path)?;
+                if let Some(s) = spacing
+                    && finite(*s, "spacing")? <= 0.0
+                {
+                    return Err(CommandError::new(
+                        ErrorCode::InvalidValue,
+                        "the pattern's `spacing` must be more than nothing",
+                    ));
+                }
+                let made = Feature {
+                    id: id.clone(),
+                    sketch: original.sketch.clone(),
+                    shape: Shape::PatternAlong {
+                        source: feature.clone(),
+                        path: path.clone(),
+                        from: from.clone(),
+                        count: *count,
+                        spacing: *spacing,
+                    },
+                    operation: original.operation,
+                    body: Some(target.clone()),
+                };
+                self.build(&made)?;
+                self.state.features.push(made);
+                let body = &self.state.bodies[&target];
+                Ok(Outcome::BodyCreated {
+                    body: target,
+                    faces: body.face_ids().len(),
+                    edges: body.edge_ids().len(),
+                    vertices: body.vertex_ids().len(),
+                })
+            }
             Command::BodyPattern {
                 id,
                 body,
@@ -1581,6 +1651,7 @@ impl Engine {
                 })
             }
             Shape::Pattern { .. }
+            | Shape::PatternAlong { .. }
             | Shape::PatternBody { .. }
             | Shape::PatternAt { .. }
             | Shape::Combine { .. }
@@ -1856,6 +1927,93 @@ impl Engine {
                 .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
             let tool = self.mirrored_tool(id, sketch, &original.shape, *origin, *normal)?;
             return self.combine(id, *operation, body.as_deref(), tool);
+        }
+        if let Shape::PatternAlong {
+            source,
+            path,
+            from,
+            count,
+            spacing,
+        } = shape
+        {
+            use mogambo_modeling::PathSegment;
+            let original = self
+                .state
+                .features
+                .iter()
+                .find(|f| &f.id == source)
+                .cloned()
+                .ok_or_else(|| unknown(source, "feature", core::iter::empty()))?;
+            let failed = |why: String| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {why}"))
+            };
+            let s = self.sketch_state(path)?;
+            let start = s
+                .sketch
+                .entities()
+                .find_map(|(name, e)| match e {
+                    mogambo_sketch::Entity::Point { x, y } if name == from => {
+                        Some(s.plane.to_world(*x, *y, 0.0))
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| failed(format!("\"{from}\" is not a point of \"{path}\"")))?;
+            let segments = self.path_segments(path, start)?;
+            let length_of = |g: &PathSegment| match *g {
+                PathSegment::Line { start, end } => (end - start).norm(),
+                PathSegment::Arc {
+                    centre,
+                    start,
+                    angle,
+                    ..
+                } => (start - centre).norm() * mogambo_math::scalar::deg_to_rad(angle.abs()),
+            };
+            let first = match segments.first() {
+                Some(PathSegment::Line { start, .. } | PathSegment::Arc { start, .. }) => *start,
+                None => return Err(failed(format!("\"{path}\" has no path"))),
+            };
+            if (first - start).norm() > self.tolerance.resolution() {
+                return Err(failed(format!(
+                    "\"{from}\" is not at an end of the path in \"{path}\""
+                )));
+            }
+            let total: f64 = segments.iter().map(length_of).sum();
+            let step = spacing.unwrap_or(total / f64::from(*count - 1));
+            // Where the path is, a length `along` it from its start.
+            let place = |along: f64| -> Point3 {
+                let mut left = along;
+                for (k, g) in segments.iter().enumerate() {
+                    let l = length_of(g);
+                    if left <= l || k + 1 == segments.len() {
+                        let t = if l > 0.0 { (left / l).min(1.0) } else { 0.0 };
+                        return match *g {
+                            PathSegment::Line { start, end } => start + (end - start) * t,
+                            PathSegment::Arc {
+                                centre,
+                                axis,
+                                start,
+                                angle,
+                            } => Transform3::rotation(centre, axis, angle * t).apply_point(start),
+                        };
+                    }
+                    left -= l;
+                }
+                first
+            };
+            for k in 1..*count {
+                let along = step * f64::from(k);
+                if along > total + self.tolerance.resolution() {
+                    return Err(failed(format!(
+                        "the path in \"{path}\" is {total} long, too short for {count} places {step} apart"
+                    )));
+                }
+                let copy = format!("{id}.{k}");
+                let tool = self
+                    .tool(&copy, sketch, &original.shape)?
+                    .moved(&Transform3::translation(place(along) - first));
+                self.combine(id, *operation, body.as_deref(), tool)?;
+            }
+            return Ok(());
         }
         if let Shape::PatternBody { motions } = shape {
             let target = body.as_deref().expect("a pattern of a body acts on it");

@@ -292,6 +292,22 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "feature.pattern_along" => {
+                let count = f.req("count", number)?;
+                if count.fract() != 0.0 || !(2.0..=1000.0).contains(&count) {
+                    return Err(format!(
+                        "`count` is a whole number from 2 to 1000, not {count}"
+                    ));
+                }
+                Self::FeaturePatternAlong {
+                    id: f.req("id", string)?,
+                    feature: f.req("feature", string)?,
+                    path: f.req("path", string)?,
+                    from: f.req("from", string)?,
+                    count: count as u32,
+                    spacing: f.opt("spacing", number)?,
+                }
+            }
             "feature.pattern_at" => Self::FeaturePatternAt {
                 id: f.req("id", string)?,
                 feature: f.req("feature", string)?,

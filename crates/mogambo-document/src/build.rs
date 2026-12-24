@@ -1615,6 +1615,52 @@ impl Builder {
                 "a body is patterned `along` or `around`, not `at` a sketch",
             ));
         }
+        // Along a path drawn in a sketch: `along` names the sketch.
+        let path = match args.get("along") {
+            Some((Expr::Name(n), _)) if !matches!(n.as_str(), "x" | "y" | "z") => Some(n.clone()),
+            _ => None,
+        };
+        if let Some(path) = path {
+            if whole.is_some() {
+                return Err(invalid(
+                    pos,
+                    "a body is patterned along a direction, not along a path",
+                ));
+            }
+            let from = match args.get("from") {
+                Some((Expr::Name(n), _)) => n.clone(),
+                Some((_, p)) => return Err(invalid(*p, "`from` must be a point's name")),
+                None => {
+                    return Err(invalid(
+                        pos,
+                        "a pattern along a path needs `from = ...`, the end of the path where the original stands",
+                    ));
+                }
+            };
+            let (count_expr, count_pos) = args
+                .get("count")
+                .copied()
+                .ok_or_else(|| invalid(pos, "`pattern` needs `count = ...`"))?;
+            let count = self.as_dim(count_expr, count_pos, NONE)?;
+            if count.fract() != 0.0 || !(2.0..=1000.0).contains(&count) {
+                return Err(invalid(
+                    count_pos,
+                    "`count` is a whole number from 2 to 1000",
+                ));
+            }
+            let spacing = match args.get("spacing") {
+                Some(&(e, p)) => Some(self.length(e, p)?),
+                None => None,
+            };
+            return Ok(Command::FeaturePatternAlong {
+                id: f.id.clone(),
+                feature,
+                path,
+                from,
+                count: count as u32,
+                spacing,
+            });
+        }
         // At the points of a sketch, from the one where the original is.
         if let Some((at, ap)) = args.get("at") {
             let Expr::Name(sketch) = at else {

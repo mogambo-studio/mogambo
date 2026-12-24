@@ -1333,3 +1333,97 @@ extrude block {{
     .unwrap();
     assert!(e.message.contains("does not pass through"), "{}", e.message);
 }
+
+#[test]
+fn fillet_corners_where_edges_meet_at_other_angles() {
+    // A prism on an equilateral triangle of side 40, 10 high, its upright
+    // edges and the rim of its top rounded to radius 2: the top corners,
+    // where edges meet at 60 and 90 degrees, are a ball's. By hand: the
+    // triangle moved in by the radius, grown back round, below the round's
+    // height; above it, grown by less and less, as a quarter circle.
+    let text = format!(
+        "{HEAD}param side = 40 mm
+param height = 10 mm
+param round = 2 mm
+param root3 = 1.7320508075688772
+param pi = 3.141592653589793
+param inner = side - 2 * root3 * round
+
+sketch base on xy {{
+  point a at (0, 0)
+  point b at (side, 0)
+  point c at (side / 2, side * root3 / 2)
+  line ab from a to b
+  line bc from b to c
+  line ca from c to a
+}}
+
+extrude prism {{
+  sketch = base
+  distance = height
+}}
+
+fillet rounds {{
+  body = prism
+  edges = all(edges(end(prism)), edge(side(prism, ab), side(prism, bc)), edge(side(prism, bc), side(prism, ca)), edge(side(prism, ca), side(prism, ab)))
+  radius = round
+}}
+
+expect volume(prism) = (height - round) * (root3 / 4 * inner * inner + 3 * inner * round + pi * round * round) + root3 / 4 * inner * inner * round + 3 * inner * pi * round * round / 4 + pi * 2 * round * round * round / 3 within 0.000001 %
+expect faces(prism) = 14
+"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}
+
+#[test]
+fn fillet_corners_on_a_hexagonal_prism() {
+    // A prism on a regular hexagon of side 20, 12 high, rounded to radius 3
+    // on its upright edges and both rims: twelve corners, each where edges
+    // meet at 120 and 90 degrees. By hand, as for the triangle: the hexagon
+    // moved in by the radius has sides shorter by 2 r / root 3.
+    let text = format!(
+        "{HEAD}param side = 20 mm
+param height = 12 mm
+param round = 3 mm
+param root3 = 1.7320508075688772
+param pi = 3.141592653589793
+param inner = side - 2 * round / root3
+param core = 3 * root3 / 2 * inner * inner
+
+sketch base on xy {{
+  point p1 at (side, 0)
+  point p2 at (side / 2, side * root3 / 2)
+  point p3 at (-side / 2, side * root3 / 2)
+  point p4 at (-side, 0)
+  point p5 at (-side / 2, -side * root3 / 2)
+  point p6 at (side / 2, -side * root3 / 2)
+  line s1 from p1 to p2
+  line s2 from p2 to p3
+  line s3 from p3 to p4
+  line s4 from p4 to p5
+  line s5 from p5 to p6
+  line s6 from p6 to p1
+}}
+
+extrude prism {{
+  sketch = base
+  distance = height
+}}
+
+fillet rounds {{
+  body = prism
+  edges = all(edges(end(prism)), edges(start(prism)), edge(side(prism, s1), side(prism, s2)), edge(side(prism, s2), side(prism, s3)), edge(side(prism, s3), side(prism, s4)), edge(side(prism, s4), side(prism, s5)), edge(side(prism, s5), side(prism, s6)), edge(side(prism, s6), side(prism, s1)))
+  radius = round
+}}
+
+expect volume(prism) = (height - 2 * round) * (core + 6 * inner * round + pi * round * round) + 2 * (core * round + 6 * inner * pi * round * round / 4 + pi * 2 * round * round * round / 3) within 0.000001 %
+expect faces(prism) = 38
+"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

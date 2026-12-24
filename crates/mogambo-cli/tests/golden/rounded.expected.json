@@ -85,13 +85,13 @@
     {
       "file": "rounded.step",
       "bytes": 32915,
-      "checksum": "ffdb304c118c303f"
+      "checksum": "ef42515c13c84b55"
     },
     {
       "file": "rounded.stl",
       "triangles": 1740,
       "bytes": 87084,
-      "checksum": "50b1dabffca1cc92"
+      "checksum": "ab21272aa645ad82"
     }
   ],
   "document": {

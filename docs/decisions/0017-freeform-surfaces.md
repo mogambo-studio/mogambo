@@ -198,3 +198,13 @@ closed form, so nothing is traced through the touching points. Booleans
 through tangent contact in general are still to come: faces that cross
 through such a point, and fillets that meet with no flat between them,
 are refused with a reason.
+
+Corners at other angles follow from the same picture. The ball's centre
+is the point a radius from all three faces; each edge's fillet stops at
+the plane through that centre square to the edge, which is where its
+cylinder meets the ball in a great circle. Those three planes make a
+pyramid with its point at the centre, and the corner tool is that pyramid
+less the ball. Its tip is inside the ball, so the pyramid is made without
+it, as a loft between two triangles: no new kind of solid was needed. A
+prism on a triangle and one on a hexagon round at their corners to the
+volumes worked out by hand.

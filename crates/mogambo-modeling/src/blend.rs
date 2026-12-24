@@ -210,18 +210,26 @@ fn opening(into: [Vec3; 2], edge: &str) -> Result<(f64, Vec3), BlendError> {
     Ok((phi, w))
 }
 
-/// A convex corner where three chosen edges meet square to one another.
+/// A convex corner where three chosen edges meet, at any angles.
 struct BallCorner {
     vertex: mogambo_topology::VertexId,
     at: Point3,
     edges: [EdgeId; 3],
     /// Unit directions along the edges, away from the corner.
     away: [Vec3; 3],
+    /// The centre of the ball that touches all three faces from inside.
+    centre: Point3,
+    /// Unit normals into the body of the face opposite each edge: the one
+    /// the other two edges lie in.
+    inward: [Vec3; 3],
+    /// How far along each edge its fillet stops: where the plane through
+    /// the ball's centre, square to the edge, crosses it.
+    stops: [f64; 3],
 }
 
 /// The corners of `body` where exactly three edges meet, all of them among
-/// `edges`, straight, convex, between flat faces and square to one another,
-/// each at least a radius long.
+/// `edges`, straight, convex and between flat faces, each long enough for
+/// its fillet to stop short of the corner.
 fn ball_corners(body: &Body, edges: &[EdgeId], radius: f64) -> Vec<BallCorner> {
     let res = body.tolerance().resolution();
     let straight_convex = |e: EdgeId| -> bool {
@@ -256,26 +264,56 @@ fn ball_corners(body: &Body, edges: &[EdgeId], radius: f64) -> Vec<BallCorner> {
             };
             body.vertex(other).point() - at
         });
-        if away.iter().any(|d| d.norm() < radius - res) {
+        let unit = away.map(|d| d * (1.0 / d.norm()));
+        // The face opposite edge k holds the other two; its normal into
+        // the body leans along edge k.
+        let mut inward = [unit[0]; 3];
+        let mut flat = false;
+        for k in 0..3 {
+            let n = unit[(k + 1) % 3].cross(unit[(k + 2) % 3]);
+            match n.normalized() {
+                Some(n) if n.dot(unit[k]).abs() > 1e-9 => {
+                    inward[k] = if n.dot(unit[k]) > 0.0 { n } else { -n };
+                }
+                _ => flat = true,
+            }
+        }
+        if flat {
             continue;
         }
-        let unit = away.map(|d| d * (1.0 / d.norm()));
-        let square = |i: usize, j: usize| unit[i].dot(unit[j]).abs() <= 1e-9;
-        if square(0, 1) && square(1, 2) && square(0, 2) {
-            out.push(BallCorner {
-                vertex: v,
-                at,
-                edges: [a, b, c],
-                away: unit,
-            });
+        // The point a radius from all three faces.
+        let [n1, n2, n3] = inward;
+        let det = n1.dot(n2.cross(n3));
+        if det.abs() < 1e-12 {
+            continue;
         }
+        let offset = (n2.cross(n3) + n3.cross(n1) + n1.cross(n2)) * (radius / det);
+        let stops = unit.map(|u| offset.dot(u));
+        if (0..3).any(|k| stops[k] <= res || away[k].norm() < stops[k] - res) {
+            continue;
+        }
+        out.push(BallCorner {
+            vertex: v,
+            at,
+            edges: [a, b, c],
+            away: unit,
+            centre: at + offset,
+            inward,
+            stops,
+        });
     }
     out
 }
 
-/// What a fillet of `radius` removes at a ball corner: the cube a radius
-/// along each edge, standing a little proud of the faces, less the ball
-/// that touches all three faces.
+/// What a fillet of `radius` removes at a ball corner: what lies on the
+/// corner's side of the three planes through the ball's centre square to
+/// the edges, where the edges' fillets stop, less the ball that touches
+/// all three faces.
+///
+/// Those planes make a three-sided pyramid with its point at the ball's
+/// centre. Its tip lies inside the ball, so the tool is made without it: a
+/// loft between two triangles that the pyramid cuts from planes facing the
+/// corner, one inside the ball and one beyond the corner.
 fn corner_tool(
     tol: &mogambo_math::Tolerance,
     id: &str,
@@ -285,35 +323,54 @@ fn corner_tool(
     let fail = |e: String| BlendError::Tool(e);
     let sk_fail = |e: mogambo_sketch::SketchError| BlendError::Tool(e.to_string());
     let [d1, d2, d3] = corner.away;
+    let centre = corner.centre;
     let proud = 1000.0 * tol.resolution();
-    let side = radius + proud;
-    // The cube, from just outside the corner.
-    let origin = corner.at - (d1 + d2 + d3) * proud;
-    let frame =
-        Frame3::new(origin, d3, d1).ok_or_else(|| fail(String::from("a corner's frame")))?;
-    // The sketch's y axis is d3 × d1: d2, or against it.
-    let y = if frame.y().dot(d2) > 0.0 { side } else { -side };
-    let mut sq = Sketch::new(*tol);
-    for (n, px, py) in [
-        ("a", 0.0, 0.0),
-        ("b", side, 0.0),
-        ("c", side, y),
-        ("d", 0.0, y),
-    ] {
-        sq.add_point(n, px, py).map_err(sk_fail)?;
+    // Towards the corner from the centre, and the pyramid's three edges:
+    // each runs from the centre to where the ball touches a face, and on.
+    let facing = (-(d1 + d2 + d3))
+        .normalized()
+        .ok_or_else(|| fail(String::from("a corner's edges cancel")))?;
+    let rays = corner.inward.map(|n| -n);
+    let lean = rays.map(|r| r.dot(facing));
+    if lean.iter().any(|&l| l <= 1e-9) {
+        return Err(fail(String::from("a corner too sharp to round")));
     }
-    for (n, p, q) in [
-        ("ab", "a", "b"),
-        ("bc", "b", "c"),
-        ("cd", "c", "d"),
-        ("da", "d", "a"),
-    ] {
-        sq.add_line(n, p, q).map_err(sk_fail)?;
+    // The far triangle clears the corner and where the fillets stop; the
+    // near one is inside the ball.
+    let mut far: f64 = facing.dot(corner.at - centre);
+    for (k, d) in corner.away.iter().enumerate() {
+        far = far.max(facing.dot(corner.at + *d * corner.stops[k] - centre));
     }
-    let cube = extrude(id, "cube", &sq, frame, side).map_err(|e| fail(e.to_string()))?;
+    for l in lean {
+        far = far.max(radius * l);
+    }
+    let far = far + radius + proud;
+    let near = 0.5 * radius * lean.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+    let x_hint = rays[0] - facing * lean[0];
+    let triangle = |height: f64| -> Result<(Sketch, Frame3), BlendError> {
+        let frame = Frame3::new(centre + facing * height, facing, x_hint)
+            .ok_or_else(|| fail(String::from("a corner's frame")))?;
+        let mut sk = Sketch::new(*tol);
+        for (k, name) in ["a", "b", "c"].into_iter().enumerate() {
+            let at = centre + rays[k] * (height / lean[k]);
+            let [x, y, _] = frame.to_local(at);
+            sk.add_point(name, x, y).map_err(sk_fail)?;
+        }
+        for (n, p, q) in [("ab", "a", "b"), ("bc", "b", "c"), ("ca", "c", "a")] {
+            sk.add_line(n, p, q).map_err(sk_fail)?;
+        }
+        Ok((sk, frame))
+    };
+    let (small, small_frame) = triangle(near)?;
+    let (large, large_frame) = triangle(far)?;
+    let pyramid = crate::loft(
+        id,
+        ("near", &small, small_frame),
+        ("far", &large, large_frame),
+    )
+    .map_err(|e| fail(e.to_string()))?;
     // The ball, turned about an axis whose poles and seam lie outside the
-    // cube: along d1 − d2, its seam towards d1 + d2 + d3.
-    let centre = corner.at + (d1 + d2 + d3) * radius;
+    // pyramid: along d1 − d2, its seam towards d1 + d2 + d3.
     let axis = d1 - d2;
     let frame = Frame3::new(centre, axis.cross(d1 + d2 + d3), axis)
         .ok_or_else(|| fail(String::from("a ball's frame")))?;
@@ -325,7 +382,7 @@ fn corner_tool(
     semi.add_line("axis", "s", "n").map_err(sk_fail)?;
     let ball = revolve(id, "ball", &semi, frame, [0.0, 0.0], [1.0, 0.0], 360.0)
         .map_err(|e| fail(e.to_string()))?;
-    boolean(&cube, &ball, BooleanOp::Subtract)
+    boolean(&pyramid, &ball, BooleanOp::Subtract)
         .map_err(BlendError::Boolean)?
         .ok_or(BlendError::Empty)
 }
@@ -353,10 +410,13 @@ pub fn blend(
         Blend::Fillet(r) => ball_corners(body, edges, r),
         Blend::Chamfer(_) => Vec::new(),
     };
+    // How far short of vertex `v` the fillet of edge `e` stops, if a ball
+    // rounds the corner there.
     let stops_short = |e: EdgeId, v: mogambo_topology::VertexId| {
-        corners
-            .iter()
-            .any(|c| c.vertex == v && c.edges.contains(&e))
+        corners.iter().find_map(|c| {
+            let k = c.edges.iter().position(|&x| x == e)?;
+            (c.vertex == v).then_some(c.stops[k])
+        })
     };
     for (k, &e) in edges.iter().enumerate() {
         let name = body.names().text(body.edge(e).name()).to_owned();
@@ -387,15 +447,13 @@ pub fn blend(
                     .normalized()
                     .ok_or_else(|| BlendError::Unsupported(name.clone()))?;
                 // A radius short of each corner a ball rounds.
-                let start = if stops_short(e, edge.start()) {
-                    start + along * size
-                } else {
-                    start
+                let start = match stops_short(e, edge.start()) {
+                    Some(d) => start + along * d,
+                    None => start,
                 };
-                let end = if stops_short(e, edge.end()) {
-                    end - along * size
-                } else {
-                    end
+                let end = match stops_short(e, edge.end()) {
+                    Some(d) => end - along * d,
+                    None => end,
                 };
                 let left = (end - start).dot(along);
                 if left < -tol.resolution() {

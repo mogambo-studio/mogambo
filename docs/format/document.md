@@ -291,9 +291,9 @@ the original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the
-rim of a hole. Where three filleted edges meet square to one another at a
-convex corner, as on a box, the corner is the exact sphere a rolling ball
-leaves; at other corners each edge is cut on its own.
+rim of a hole. Where three filleted edges meet at a convex corner, at any
+angles, as on a box or a prism, the corner is the exact sphere a rolling
+ball leaves; at other corners each edge is cut on its own.
 
 A sweep moves its profile along the path, which must be tangent where its
 lines and arcs meet; the profile lies square to the path at its start.

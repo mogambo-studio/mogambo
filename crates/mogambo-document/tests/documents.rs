@@ -2136,3 +2136,29 @@ fn faces_pushed_between_leaning_neighbours() {
     let e = build(&text).error.unwrap();
     assert!(e.message.contains("shrink to nothing"), "{}", e.message);
 }
+
+#[test]
+fn a_join_does_not_depend_on_where_a_round_face_s_seam_falls() {
+    // A rod of radius 10, 12 long, and 4 more of the same rod joined on
+    // its end from a sketch whose axes are turned any way about the rod's
+    // axis: by hand, a rod 16 long each time. Drawn on the same axes the
+    // two round walls are one face; turned, their seams fall at different
+    // places and they stay two, which is the same solid.
+    let pi = std::f64::consts::PI;
+    for (x, faces) in [
+        ("(1, 0, 0)", 3),
+        ("(0.6, 0.8, 0)", 4),
+        ("(0, 1, 0)", 4),
+        ("(-1, 0, 0)", 4),
+        ("(0.28, -0.96, 0)", 4),
+    ] {
+        let text = format!(
+            "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\nsketch top on plane(origin: (0, 0, 12), normal: (0, 0, 1), x: {x}) {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude more {{\n  sketch = top\n  distance = 4\n  operation = join\n  body = rod\n}}\n\nexpect volume(rod) = {} within 0.0000001 %\nexpect area(rod) = {} within 0.0000001 %\nexpect faces(rod) = {faces}\n",
+            pi * 100.0 * 16.0,
+            2.0 * pi * 100.0 + 2.0 * pi * 10.0 * 16.0
+        );
+        let r = build(&text);
+        assert!(r.error.is_none(), "{x}: {:?}", r.error);
+        assert!(r.is_ok(), "{x}: {:?}", r.expectations);
+    }
+}

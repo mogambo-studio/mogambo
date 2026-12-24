@@ -1399,6 +1399,33 @@ impl Work {
                     &self.faces[b.face].surface,
                 ) == SurfaceSurface::Coincident;
             if same_surface && self.outward(a, mid).dot(self.outward(b, mid)) > 0.0 {
+                // Two bands of one closed surface, each with its own seam,
+                // are one face only if the seams run on into each other.
+                // Where they fall at different places round the surface
+                // the bands stay two faces, meeting at the edge between
+                // them: joined, their seams would be slits that end
+                // nowhere. Where a seam falls is an accident of how a
+                // surface was written down, and the solid is the same
+                // either way.
+                let seam_ends = |f: &RFace| -> BTreeSet<usize> {
+                    let halves: Vec<(usize, Sense)> = f.loops.iter().flatten().copied().collect();
+                    halves
+                        .iter()
+                        .filter(|(x, s)| {
+                            *s == Sense::Same
+                                && halves.iter().any(|(y, t)| y == x && *t == Sense::Reversed)
+                        })
+                        .flat_map(|&h| [self.start_vertex(h), self.end_vertex(h)])
+                        .collect()
+                };
+                let (ends_a, ends_b) = (seam_ends(a), seam_ends(b));
+                if a.face != b.face
+                    && !ends_a.is_empty()
+                    && !ends_b.is_empty()
+                    && ends_a.is_disjoint(&ends_b)
+                {
+                    continue;
+                }
                 sets.join(k1, k2);
                 // A seam stays: it is what lets a loop around a closed
                 // surface close in the surface's parameters.

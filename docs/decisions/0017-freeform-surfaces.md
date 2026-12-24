@@ -236,3 +236,13 @@ mitred, turned about the axis. That is exact at any angle between the
 pieces, a countersink's included, and leaves no two slabs sharing a cone.
 Slanted inside corners between flat faces need slabs with slanted ends,
 and are next; an offset of freeform faces is a later, larger piece.
+
+A seam is where a closed surface's parameters wrap round: an accident of
+how the surface was written down, not a feature of the solid. A boolean
+must give the same solid wherever seams fall. Joining two bands of one
+cylinder end to end used to fail unless their seams lined up, because the
+bands were made one face and their two seams, at different places, became
+slits that ended nowhere. Such bands now stay two faces, meeting at the
+circle between them, unless their seams run on into each other. The solid
+is the same either way; making them one face under a single seam is a
+tidying still to do.

@@ -2059,8 +2059,7 @@ fn faces_pushed_out_and_in() {
         assert!(r.error.is_none(), "{what}: {:?}", r.error);
         assert!(r.is_ok(), "{what}: {:?}", r.expectations);
     }
-    // A rod's end in by 4, and the face where it now is can be written;
-    // out, its round wall is not carried on yet, and it says so.
+    // A rod's end in by 4, and the face where it now is can be written.
     let text = format!(
         "{HEAD}sketch base on xy {{\n  point o at (0, 0)\n  circle c centre o radius 10\n}}\n\nextrude rod {{\n  sketch = base\n  distance = 12\n}}\n\n{}sketch mark on end(moved) {{\n  point o at (0, 0)\n  circle c centre o radius 3\n}}\n\nexpect volume(rod) = {}\n",
         push("end(rod)", -4.0),
@@ -2069,10 +2068,14 @@ fn faces_pushed_out_and_in() {
     let r = build(&text);
     assert!(r.error.is_none(), "rod: {:?}", r.error);
     assert!(r.is_ok(), "rod: {:?}", r.expectations);
-    let e = build(&text.replace("distance = -4", "distance = 4"))
-        .error
-        .unwrap();
-    assert!(e.message.contains("round wall"), "{}", e.message);
+    // Out by 4, its round wall carries on: by hand, a rod 16 long.
+    let out = text.replace("distance = -4", "distance = 4").replace(
+        &format!("{}", pi * 100.0 * 8.0),
+        &format!("{}", pi * 100.0 * 16.0),
+    );
+    let r = build(&out);
+    assert!(r.error.is_none(), "rod out: {:?}", r.error);
+    assert!(r.is_ok(), "rod out: {:?}", r.expectations);
     // A face whose neighbours lean is refused, with the reason.
     let text = format!(
         "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (20, 30)\n  line ab from a to b\n  line bc from b to c\n  line ca from c to a\n}}\n\nextrude wedge {{\n  sketch = base\n  distance = 10\n}}\n\n{}",

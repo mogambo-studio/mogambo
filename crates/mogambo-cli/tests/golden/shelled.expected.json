@@ -184,14 +184,14 @@
     },
     {
       "file": "shelled.step",
-      "bytes": 30186,
-      "checksum": "7b806b8a2ea0e4c5"
+      "bytes": 30185,
+      "checksum": "0db4456cd5182694"
     },
     {
       "file": "shelled.stl",
       "triangles": 420,
       "bytes": 21084,
-      "checksum": "b816d66a992e0c2e"
+      "checksum": "f9f73750c2667dba"
     }
   ],
   "document": {

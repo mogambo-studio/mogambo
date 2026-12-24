@@ -250,15 +250,6 @@ impl Work<'_> {
             // into a step that rises from the face; what is cut away
             // stands a little clear of the walls that fall from it.
             let convex = into_other.dot(n) < 0.0;
-            // A round wall cannot yet be carried on: that would join two
-            // pieces of one cylinder end to end.
-            if outwards && convex && !matches!(self.body.curve(edge.curve()), Curve::Line(_)) {
-                return Err(HollowError::Unsupported(format!(
-                    "{} has a round wall, {}, which is not carried on outwards yet",
-                    self.name(f),
-                    self.name(neighbour)
-                )));
-            }
             let grow = if outwards != convex { self.proud } else { 0.0 };
             return Ok((d.point, into, grow));
         }
@@ -457,7 +448,14 @@ fn flat_outline(work: &Work<'_>, f: FaceId, lift: f64) -> Result<(Sketch, Frame3
     // runs along the first edge, or any way across the face if that edge
     // is a whole circle.
     let (_, into, _) = work.past(first_coedge, f)?;
-    let frame = Frame3::new(first + n * lift, n, into.cross(n))
+    // Its axes are the face's own where it has them, so that a round wall
+    // swept from it has its seam where the body's wall has its own.
+    let own = match body.surface(face.surface()) {
+        Surface::Plane(plane) => plane.frame().x(),
+        _ => into.cross(n),
+    };
+    let frame = Frame3::new(first + n * lift, n, own)
+        .or_else(|| Frame3::new(first + n * lift, n, into.cross(n)))
         .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
     let flat = |p: Point3| {
         let [x, y, _] = frame.to_local(p);

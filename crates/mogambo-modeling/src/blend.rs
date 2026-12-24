@@ -53,6 +53,12 @@ pub enum BlendError {
     Boolean(BooleanError),
     /// The blend would remove the whole body.
     Empty,
+    /// The blend reaches further across a face than the face goes: the
+    /// edge, the face, and how far it reaches.
+    TooWide(String, String, f64),
+    /// The blends of two edges overlap on the face between them: the two
+    /// edges and the face.
+    Overlap(String, String, String),
 }
 
 impl fmt::Display for BlendError {
@@ -70,6 +76,14 @@ impl fmt::Display for BlendError {
             Self::Tool(why) => write!(f, "the blend's shape could not be made: {why}"),
             Self::Boolean(e) => write!(f, "{e}"),
             Self::Empty => f.write_str("the blend would leave nothing of the body"),
+            Self::TooWide(edge, face, reach) => write!(
+                f,
+                "the blend of edge {edge} would reach {reach} across face {face}, which is not that wide there; use a smaller size"
+            ),
+            Self::Overlap(a, b, face) => write!(
+                f,
+                "the blends of edges {a} and {b} would overlap on face {face}, which lies between them; use a smaller size"
+            ),
         }
     }
 }
@@ -85,6 +99,10 @@ struct Sides {
 }
 
 fn sides(body: &Body, e: EdgeId, at: f64) -> Option<Sides> {
+    sides_at(body, e, at)
+}
+
+fn sides_at(body: &Body, e: EdgeId, at: f64) -> Option<Sides> {
     let edge = body.edge(e);
     let curve = body.curve(edge.curve());
     let d = curve.derivatives(at);
@@ -405,6 +423,9 @@ pub fn blend(
     }
     let mut tools: Vec<(Body, bool)> = Vec::new();
     let mut circles: Vec<(Point3, f64)> = Vec::new();
+    // For each edge and each face beside it: how far its blend reaches
+    // across the face, and the point it reaches at the edge's middle.
+    let mut reaches: Vec<(EdgeId, mogambo_topology::FaceId, f64, Point3)> = Vec::new();
     // Corners the rolling ball rounds to a sphere, and the edge ends there.
     let corners = match blend {
         Blend::Fillet(r) => ball_corners(body, edges, r),
@@ -427,6 +448,40 @@ pub fn blend(
         let sides =
             sides(body, e, 0.5 * (t0 + t1)).ok_or_else(|| BlendError::Unsupported(name.clone()))?;
         let (phi, w) = opening(sides.into, &name)?;
+        // How far the blend reaches across each face from the edge: to
+        // where a round is tangent, or a chamfer's setback. It must still
+        // be on the face there, all along the edge; a blend wider than a
+        // face beside it is no blend of that edge, though the tool would
+        // cut something.
+        let reach = match blend {
+            Blend::Chamfer(d) => d,
+            Blend::Fillet(r) => {
+                let (sin, cos) = scalar::sin_cos(phi);
+                r * (1.0 + cos) / sin
+            }
+        };
+        let beside: Vec<mogambo_topology::FaceId> = edge
+            .coedges()
+            .iter()
+            .map(|&c| body.loop_(body.coedge(c).owner()).face())
+            .collect();
+        for share in [0.25, 0.5, 0.75] {
+            let t = t0 + (t1 - t0) * share;
+            let here = sides_at(body, e, t).ok_or_else(|| BlendError::Unsupported(name.clone()))?;
+            for (k, &face) in beside.iter().enumerate() {
+                let p = curve.point(t) + here.into[k] * reach;
+                if let Ok((_, crate::OnFace::Outside)) = crate::point_on_face(body, face, p) {
+                    return Err(BlendError::TooWide(
+                        name.clone(),
+                        body.names().text(body.face(face).name()).to_owned(),
+                        reach,
+                    ));
+                }
+                if share == 0.5 {
+                    reaches.push((e, face, reach, p));
+                }
+            }
+        }
         let convex = sides.into[1].dot(sides.normal[0]) < 0.0;
         // Outward into air for a cut, inward into material for an addition.
         let side = if convex { 1.0 } else { -1.0 };
@@ -514,6 +569,30 @@ pub fn blend(
             _ => return Err(BlendError::Unsupported(name)),
         };
         tools.push((tool, convex));
+    }
+    // Two blended edges with a face between them, that do not meet: each
+    // blend takes a strip of the face along its edge, and the strips may
+    // touch but not overlap.
+    for &(e, face, _, reached) in &reaches {
+        for &(other, other_face, other_reach, _) in &reaches {
+            let (a, b) = (body.edge(e), body.edge(other));
+            let meet = [a.start(), a.end()]
+                .iter()
+                .any(|v| *v == b.start() || *v == b.end());
+            if other == e || other_face != face || meet {
+                continue;
+            }
+            let curve = body.curve(b.curve());
+            let nearest = curve.point(curve.closest_parameter(reached));
+            if reached.distance(nearest) < other_reach - tol.resolution() {
+                let text = |id: EdgeId| body.names().text(body.edge(id).name()).to_owned();
+                return Err(BlendError::Overlap(
+                    text(e),
+                    text(other),
+                    body.names().text(body.face(face).name()).to_owned(),
+                ));
+            }
+        }
     }
     for (k, c) in corners.iter().enumerate() {
         let id = format!("{feature}.corner{}", k + 1);

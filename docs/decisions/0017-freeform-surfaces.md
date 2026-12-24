@@ -227,6 +227,12 @@ an order that keeps each one's ends where others have already cut. A cone
 between two circles gets the band between it and a cone like it a wall's
 thickness inside, its section drawn in a plane through the axis and
 turned; a flat face's slab follows an outline of straight edges and arcs,
-each moved out by what its own edge asks. Inside corners that are not
-square steps need slabs with slanted ends, and are next; an offset of
-freeform faces is a later, larger piece.
+each moved out by what its own edge asks. A hole or boss of several
+pieces about one axis, cylinders and cones joined at circles, gets one
+slab for the run of them rather than one each: the run is a line of
+straight pieces in a plane through the axis, and its slab is the band
+between that line and the line moved in by the wall with its corners
+mitred, turned about the axis. That is exact at any angle between the
+pieces, a countersink's included, and leaves no two slabs sharing a cone.
+Slanted inside corners between flat faces need slabs with slanted ends,
+and are next; an offset of freeform faces is a later, larger piece.

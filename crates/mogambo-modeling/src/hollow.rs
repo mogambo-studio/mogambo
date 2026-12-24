@@ -18,11 +18,15 @@
 //! and a ball's corner between three rounds the part of a ball's shell
 //! that the planes of its edges cut out.
 //!
-//! A cone between two circles gets the band between it and a cone like it
-//! a wall's thickness inside.
+//! A hole or boss of several pieces about one axis, cylinders and cones
+//! joined at circles as in a countersunk hole or a chamfered rod, gets one
+//! slab for the run of them: the band between the run and the run moved a
+//! wall's thickness into the body, its corners mitred whatever their
+//! angles.
 //!
 //! So far for bodies whose faces are flat, such cylinders and cones, or
-//! balls' corners, with concave edges only at square steps.
+//! balls' corners. Concave edges between flat faces, or between a flat
+//! face and a round one, must be square steps.
 
 use core::fmt;
 
@@ -298,7 +302,9 @@ pub fn hollow(
     // Cylinders already given their tube, by a point on the axis, its
     // direction and the radius: one cylinder may be several faces.
     let mut tubes: Vec<(Point3, Vec3, f64)> = Vec::new();
-    let mut cones: Vec<(Point3, Vec3, f64)> = Vec::new();
+    // Faces of holes and bosses of several pieces, cylinders and cones
+    // about one axis, already given their one slab.
+    let mut chained: Vec<FaceId> = Vec::new();
     // Whole holes and bosses first, then flat faces, then rounds, then
     // balls. A round's slab ends where the flats beside it have already
     // cut, and a ball's where its rounds have, so no cut grazes an edge of
@@ -336,25 +342,28 @@ pub fn hollow(
                         && a.cross(axis).norm() <= 1e-9
                         && (o - origin).cross(axis).norm() <= tol.resolution()
                 });
-                if seen {
+                if seen || chained.contains(&f) {
                     None
+                } else if let Some(run) = chain(&work, f)?.filter(|run| run.pieces.len() > 1) {
+                    chained.extend(run.pieces.iter().flat_map(|p| p.faces.iter().copied()));
+                    Some(chain_slab(&work, &id, feature, &run)?)
                 } else {
                     tubes.push((origin, axis, radius));
                     Some(tube(&work, &id, feature, f, origin, axis, radius)?)
                 }
             }
-            Surface::Cone(c) => {
-                let (origin, axis) = (c.frame().origin(), c.frame().z());
-                let seen = cones.iter().any(|&(o, a, h)| {
-                    (h - c.half_angle()).abs() <= 1e-9
-                        && a.cross(axis).norm() <= 1e-9
-                        && (o - origin).norm() <= tol.resolution()
-                });
-                if seen {
+            Surface::Cone(_) => {
+                if chained.contains(&f) {
                     None
                 } else {
-                    cones.push((origin, axis, c.half_angle()));
-                    Some(cone_slab(&work, &id, feature, f, origin, axis)?)
+                    let run = chain(&work, f)?.ok_or_else(|| {
+                        HollowError::Unsupported(format!(
+                            "{} is not a whole cone between two circles about its axis",
+                            work.name(f)
+                        ))
+                    })?;
+                    chained.extend(run.pieces.iter().flat_map(|p| p.faces.iter().copied()));
+                    Some(chain_slab(&work, &id, feature, &run)?)
                 }
             }
             Surface::Sphere(ball) => Some(ball_slab(
@@ -827,95 +836,262 @@ fn ball_slab(
         .ok_or(HollowError::TooThick)
 }
 
-/// The slab behind the whole cone that face `f` is part of, between its two
-/// end circles: the band between the cone and one like it a wall's
-/// thickness inside the body, running on past each end as [`Work::past`]
-/// says. Its section is drawn in a plane through the axis and turned.
-fn cone_slab(
-    work: &Work<'_>,
-    id: &str,
-    feature: &str,
-    f: FaceId,
+/// One piece of a hole or boss: the faces of one cylinder or cone, and the
+/// circles it runs between, each as its height along the axis and its
+/// radius.
+struct Piece {
+    faces: Vec<FaceId>,
+    ends: [[f64; 2]; 2],
+}
+
+/// A hole or boss of one or more pieces about one axis, in order from one
+/// end to the other, with how far its slab goes on past each end.
+struct Run {
     origin: Point3,
     axis: Vec3,
-) -> Result<Body, HollowError> {
+    across: Vec3,
+    pieces: Vec<Piece>,
+    past: [f64; 2],
+    /// Whether the way out of the body lies to the left of the run, going
+    /// along it with radius across and height up.
+    left: bool,
+}
+
+/// The run of whole cylinders and cones about one axis that face `f` is
+/// part of, joined end to end at circles. None if `f`'s cylinder is only
+/// part of one, as a round along an edge is.
+fn chain(work: &Work<'_>, f: FaceId) -> Result<Option<Run>, HollowError> {
     let body = work.body;
     let tol = *body.tolerance();
-    let name = work.name(f);
-    let unsupported = || {
+    let frame_of = |g: FaceId| match body.surface(body.face(g).surface()) {
+        Surface::Cylinder(c) => Some((*c.frame(), c.radius(), 0.0)),
+        Surface::Cone(c) => Some((*c.frame(), c.radius(), c.half_angle())),
+        _ => None,
+    };
+    let Some((first, _, _)) = frame_of(f) else {
+        return Ok(None);
+    };
+    let (origin, axis) = (first.origin(), first.z());
+    let coaxial = |g: FaceId| {
+        frame_of(g).is_some_and(|(fr, _, _)| {
+            fr.z().cross(axis).norm() <= 1e-9
+                && (fr.origin() - origin).cross(axis).norm() <= tol.resolution()
+        })
+    };
+    let same = |g: FaceId, h: FaceId| match (frame_of(g), frame_of(h)) {
+        (Some((a, ra, ha)), Some((b, rb, hb))) => {
+            coaxial(g)
+                && coaxial(h)
+                && (ha - hb).abs() <= 1e-9
+                && (ra - rb).abs() <= tol.resolution()
+                && (ha.abs() <= 1e-9 || (a.origin() - b.origin()).norm() <= tol.resolution())
+        }
+        _ => false,
+    };
+    let unsupported = |g: FaceId| {
         HollowError::Unsupported(format!(
-            "{name} is not a whole cone between two circles about its axis"
+            "{} is not a whole cylinder or cone between two circles about its axis",
+            work.name(g)
         ))
     };
-    let on_this = |g: FaceId| {
-        matches!(body.surface(body.face(g).surface()), Surface::Cone(c)
-            if c.frame().z().cross(axis).norm() <= 1e-9
-                && (c.frame().origin() - origin).norm() <= tol.resolution())
-    };
-    let radial_of = |p: Point3| (p - origin) - axis * (p - origin).dot(axis);
-    // Its faces, found across its seams, and its ends: for each circle,
-    // its height and radius, and how far the slab goes on past it.
-    let mut faces = vec![f];
-    let mut ends: Vec<(f64, f64, f64)> = Vec::new();
-    let mut at_face: Option<(Point3, Vec3)> = None;
-    let mut next = 0;
-    while next < faces.len() {
-        let g = faces[next];
-        next += 1;
-        for &loop_id in body.face(g).loops() {
-            for &c in body.loop_(loop_id).coedges() {
-                let other = work.across(c, g)?;
-                match body.curve(body.edge(body.coedge(c).edge()).curve()) {
-                    Curve::Line(_) if on_this(other) => {
-                        if !faces.contains(&other) {
-                            faces.push(other);
+    // Pieces, found from face to face; for each end circle of each, what
+    // lies beyond: another piece, or how far the slab goes on.
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut beyond: Vec<[Option<f64>; 2]> = Vec::new();
+    let mut queue = vec![f];
+    let mut out = None;
+    let mut across = None;
+    while let Some(start) = queue.pop() {
+        if pieces.iter().any(|p| p.faces.contains(&start)) {
+            continue;
+        }
+        let mut faces = vec![start];
+        let mut circles: Vec<([f64; 2], Option<f64>)> = Vec::new();
+        let mut next = 0;
+        while next < faces.len() {
+            let g = faces[next];
+            next += 1;
+            for &loop_id in body.face(g).loops() {
+                for &c in body.loop_(loop_id).coedges() {
+                    let other = work.across(c, g)?;
+                    match body.curve(body.edge(body.coedge(c).edge()).curve()) {
+                        Curve::Line(_) if same(g, other) => {
+                            if !faces.contains(&other) {
+                                faces.push(other);
+                            }
                         }
+                        // A straight edge to anything else: part of a
+                        // cylinder only.
+                        Curve::Line(_) => return Ok(None),
+                        Curve::Circle(_) if same(g, other) => {}
+                        Curve::Circle(k) if k.frame().z().cross(axis).norm() <= 1e-9 => {
+                            let at = [(k.frame().origin() - origin).dot(axis), k.radius()];
+                            let grow = if coaxial(other) {
+                                queue.push(other);
+                                None
+                            } else {
+                                let (p, _, grow) = work.past(c, g)?;
+                                if out.is_none() {
+                                    let radial = (p - origin) - axis * (p - origin).dot(axis);
+                                    let unit = radial.normalized().ok_or_else(|| unsupported(g))?;
+                                    let n = work.outward(g, p);
+                                    out = Some((pieces.len(), [n.dot(unit), n.dot(axis)]));
+                                    across = Some(unit);
+                                }
+                                Some(grow)
+                            };
+                            if !circles.iter().any(|(q, _)| {
+                                (q[0] - at[0]).abs() <= tol.resolution()
+                                    && (q[1] - at[1]).abs() <= tol.resolution()
+                            }) {
+                                circles.push((at, grow));
+                            }
+                        }
+                        _ => return Err(unsupported(g)),
                     }
-                    Curve::Circle(k)
-                        if k.frame().z().cross(axis).norm() <= 1e-9 && !on_this(other) =>
-                    {
-                        let (at, _, grow) = work.past(c, g)?;
-                        at_face.get_or_insert((at, work.outward(g, at)));
-                        ends.push(((k.frame().origin() - origin).dot(axis), k.radius(), grow));
-                    }
-                    Curve::Circle(_) if on_this(other) => {}
-                    _ => return Err(unsupported()),
                 }
             }
         }
+        let [a, b] = circles[..] else {
+            return Err(unsupported(start));
+        };
+        pieces.push(Piece {
+            faces,
+            ends: [a.0, b.0],
+        });
+        beyond.push([a.1, b.1]);
     }
-    let low = ends
-        .iter()
-        .copied()
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .ok_or_else(unsupported)?;
-    let high = ends
-        .iter()
-        .copied()
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .expect("as low");
-    let (at, normal) = at_face.ok_or_else(unsupported)?;
-    let across = radial_of(at).normalized().ok_or_else(unsupported)?;
-    // In the plane through the axis: radius, then height. The cone's line
-    // from its lower circle to its upper, and the way out of the body.
-    let run = [high.1 - low.1, high.0 - low.0];
-    let length = (run[0] * run[0] + run[1] * run[1]).sqrt();
-    if length <= tol.resolution() || high.0 - low.0 <= tol.resolution() {
-        return Err(unsupported());
+    // In order: from a piece with an end that meets no other piece, each
+    // next piece being the one that shares the last one's far circle.
+    let close = |p: [f64; 2], q: [f64; 2]| {
+        (p[0] - q[0]).abs() <= tol.resolution() && (p[1] - q[1]).abs() <= tol.resolution()
+    };
+    let Some(first) = (0..pieces.len()).find(|&i| beyond[i].iter().any(Option::is_some)) else {
+        return Err(unsupported(f));
+    };
+    let mut order = vec![first];
+    let mut flipped = vec![beyond[first][0].is_none()];
+    let mut past = [beyond[first][usize::from(flipped[0])].unwrap_or(0.0), 0.0];
+    loop {
+        let last = *order.last().expect("not empty");
+        let far = usize::from(!flipped[order.len() - 1]);
+        if let Some(grow) = beyond[last][far] {
+            past[1] = grow;
+            break;
+        }
+        let end = pieces[last].ends[far];
+        let Some((i, k)) = (0..pieces.len())
+            .filter(|i| !order.contains(i))
+            .find_map(|i| {
+                (0..2)
+                    .find(|&k| close(pieces[i].ends[k], end))
+                    .map(|k| (i, k))
+            })
+        else {
+            return Err(unsupported(f));
+        };
+        order.push(i);
+        flipped.push(k == 1);
     }
-    let along = [run[0] / length, run[1] / length];
-    let out = [normal.dot(across), normal.dot(axis)];
-    let (from, to) = (
-        [low.1 - along[0] * low.2, low.0 - along[1] * low.2],
-        [high.1 + along[0] * high.2, high.0 + along[1] * high.2],
-    );
-    let shifted = |p: [f64; 2], by: f64| [p[0] + out[0] * by, p[1] + out[1] * by];
-    let mut section = vec![
-        shifted(from, work.proud),
-        shifted(to, work.proud),
-        shifted(to, -work.thickness),
-        shifted(from, -work.thickness),
+    if order.len() != pieces.len() {
+        return Err(unsupported(f));
+    }
+    let (out_of, out) = out.ok_or_else(|| unsupported(f))?;
+    let across = across.ok_or_else(|| unsupported(f))?;
+    let mut sorted = Vec::with_capacity(pieces.len());
+    let mut left = false;
+    for (&i, &flip) in order.iter().zip(&flipped) {
+        let p = &pieces[i];
+        let ends = if flip { [p.ends[1], p.ends[0]] } else { p.ends };
+        // The way out is told on one piece: it lies to one side of the
+        // run, and to the same side of every piece.
+        if i == out_of {
+            let d = [ends[1][1] - ends[0][1], ends[1][0] - ends[0][0]];
+            left = d[0] * out[1] - d[1] * out[0] > 0.0;
+        }
+        sorted.push(Piece {
+            faces: p.faces.clone(),
+            ends,
+        });
+    }
+    Ok(Some(Run {
+        origin,
+        axis,
+        across,
+        pieces: sorted,
+        past,
+        left,
+    }))
+}
+
+/// The slab behind a run of cylinders and cones about one axis: the band
+/// between the run and the run moved a wall's thickness into the body, its
+/// corners mitred, drawn in a plane through the axis and turned.
+fn chain_slab(work: &Work<'_>, id: &str, feature: &str, run: &Run) -> Result<Body, HollowError> {
+    let body = work.body;
+    let tol = *body.tolerance();
+    let name = work.name(run.pieces[0].faces[0]);
+    // The run as points, radius then height, carried on past its ends.
+    let mut points: Vec<[f64; 2]> = run
+        .pieces
+        .iter()
+        .map(|p| [p.ends[0][1], p.ends[0][0]])
+        .collect();
+    let last = run.pieces.last().expect("a run has a piece").ends[1];
+    points.push([last[1], last[0]]);
+    let unit = |a: [f64; 2], b: [f64; 2]| -> Result<[f64; 2], HollowError> {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        if l <= tol.resolution() {
+            return Err(HollowError::Unsupported(format!(
+                "{name} has a piece of no length"
+            )));
+        }
+        Ok([d[0] / l, d[1] / l])
+    };
+    let count = points.len();
+    let mut along = Vec::with_capacity(count - 1);
+    for i in 0..count - 1 {
+        along.push(unit(points[i], points[i + 1])?);
+    }
+    points[0] = [
+        points[0][0] - along[0][0] * run.past[0],
+        points[0][1] - along[0][1] * run.past[0],
     ];
+    points[count - 1] = [
+        points[count - 1][0] + along[count - 2][0] * run.past[1],
+        points[count - 1][1] + along[count - 2][1] * run.past[1],
+    ];
+    // The way out of the body lies to one side of the run throughout.
+    let side = if run.left { 1.0 } else { -1.0 };
+    let normal = |d: [f64; 2]| [-d[1] * side, d[0] * side];
+    // The run moved `by` along its normals, each corner where the moved
+    // pieces before and after it cross.
+    let moved = |by: f64| -> Vec<[f64; 2]> {
+        (0..count)
+            .map(|i| {
+                let before = along[i.saturating_sub(1)];
+                let after = along[i.min(count - 2)];
+                let (n1, n2) = (normal(before), normal(after));
+                let (c1, c2) = (
+                    n1[0] * points[i][0] + n1[1] * points[i][1] + by,
+                    n2[0] * points[i][0] + n2[1] * points[i][1] + by,
+                );
+                let det = n1[0] * n2[1] - n2[0] * n1[1];
+                if det.abs() > 1e-9 {
+                    [
+                        (c1 * n2[1] - c2 * n1[1]) / det,
+                        (n1[0] * c2 - n2[0] * c1) / det,
+                    ]
+                } else {
+                    [points[i][0] + n2[0] * by, points[i][1] + n2[1] * by]
+                }
+            })
+            .collect()
+    };
+    let inner = moved(-work.thickness);
+    let mut section = moved(work.proud);
+    section.extend(inner.iter().rev().copied());
     // What would cross the axis is cut off at it.
     if section.iter().any(|p| p[0] < 0.0) {
         let mut kept = Vec::new();
@@ -931,7 +1107,7 @@ fn cone_slab(
         }
         section = kept;
     }
-    let frame = Frame3::new(origin, across.cross(axis), across)
+    let frame = Frame3::new(run.origin, run.across.cross(run.axis), run.across)
         .ok_or_else(|| HollowError::Tool(format!("{name} has no direction")))?;
     let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
     let mut sketch = Sketch::new(tol);
@@ -940,29 +1116,35 @@ fn cone_slab(
             .add_point(&format!("q{i}"), p[0], p[1])
             .map_err(fail)?;
     }
-    let count = section.len();
-    for i in 0..count {
+    let sides = section.len();
+    for i in 0..sides {
         sketch
             .add_line(
                 &format!("s{i}"),
                 &format!("q{i}"),
-                &format!("q{}", (i + 1) % count),
+                &format!("q{}", (i + 1) % sides),
             )
             .map_err(fail)?;
     }
     let mut slab = revolve(id, id, &sketch, frame, [0.0, 0.0], [0.0, 1.0], 360.0)
         .map_err(|e| HollowError::Tool(format!("behind {name}: {e}")))?;
-    // The cone a wall's thickness inside is the wall's inside: of the
-    // slab's cones, the one that does not pass through the cone's own end.
-    let probe = origin
-        + across * (low.1 - out[0] * work.thickness)
-        + axis * (low.0 - out[1] * work.thickness);
-    for g in slab.face_ids().collect::<Vec<_>>() {
-        let surface = slab.surface(slab.face(g).surface());
-        if matches!(surface, Surface::Cone(_)) {
+    // The inside of the wall behind each piece: the slab's face through
+    // the middle of that piece moved in.
+    for (i, piece) in run.pieces.iter().enumerate() {
+        let middle = [
+            0.5 * (inner[i][0] + inner[i + 1][0]),
+            0.5 * (inner[i][1] + inner[i + 1][1]),
+        ];
+        let probe = run.origin + run.across * middle[0] + run.axis * middle[1];
+        let behind = work.name(piece.faces[0]);
+        for g in slab.face_ids().collect::<Vec<_>>() {
+            let surface = slab.surface(slab.face(g).surface());
+            if !matches!(surface, Surface::Cylinder(_) | Surface::Cone(_)) {
+                continue;
+            }
             let (u, v) = surface.closest_parameters(probe);
             if surface.point(u, v).distance(probe) <= 100.0 * tol.resolution() {
-                slab.rename_face(g, &format!("{feature}[1]{{{name}}}"))
+                slab.rename_face(g, &format!("{feature}[1]{{{behind}}}"))
                     .map_err(|e| HollowError::Tool(e.to_string()))?;
             }
         }

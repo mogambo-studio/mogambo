@@ -1752,3 +1752,25 @@ fn shells_of_bodies_with_cones() {
     assert!(r.error.is_none(), "chamfered rod: {:?}", r.error);
     assert!(r.is_ok(), "chamfered rod: {:?}", r.expectations);
 }
+
+#[test]
+fn shells_of_bodies_with_countersunk_holes() {
+    // A 40 by 30 by 10 plate with a hole of radius 3 through its middle,
+    // countersunk to radius 6 at 45 degrees, hollowed to walls of 1.5. By
+    // hand: the plate's hollow is 37 by 27 by 7, from 1.5 up to 8.5, less
+    // the plug left round the hole: a cylinder of radius 4.5 up to where
+    // the countersink's inside meets it, 8.5 less 1.5 root 2, then a cone
+    // out to radius 4.5 and 1.5 root 2 at the hollow's ceiling.
+    let pi = std::f64::consts::PI;
+    let frustum = |a: f64, b: f64, h: f64| pi * h / 3.0 * (a * a + a * b + b * b);
+    let step = 1.5 * 2.0_f64.sqrt();
+    let outer = 40.0 * 30.0 * 10.0 - pi * 9.0 * 7.0 - frustum(3.0, 6.0, 3.0);
+    let plug = pi * 4.5 * 4.5 * (8.5 - step - 1.5) + frustum(4.5, 4.5 + step, step);
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude plate {{\n  sketch = base\n  distance = 10\n}}\n\nsketch spot on plane(origin: (0, 0, 10), normal: (0, 0, 1), x: (1, 0, 0)) {{\n  point o at (20, 15)\n}}\n\nhole sunk {{\n  sketch = spot\n  body = plate\n  diameter = 6\n  countersink_diameter = 12\n  countersink_angle = 90 deg\n}}\n\nshell hollow {{\n  body = plate\n  thickness = 1.5\n}}\n\nexpect volume(plate) = {} within 0.0000001 %\n",
+        outer - (37.0 * 27.0 * 7.0 - plug)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

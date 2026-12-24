@@ -933,7 +933,37 @@ fn holes_and_bosses_that_were_cut_into_are_deleted() {
             h / 2.0
         );
         let gone = |face: &str| format!("delete gone {{\n  face = {face}\n}}\n\n");
-        let cases: [(&str, String, Option<f64>); 7] = [
+        // Three holes in a row, 12 apart, and a slot 2 wide and 10 long
+        // through the second.
+        let row = format!(
+            "{}pattern row {{\n  feature = bore\n  count = 3\n  along = x\n  spacing = 12\n}}\n\nsketch through on xy {{\n  point p at (21, 7)\n  point q at (23, 7)\n  point r at (23, 17)\n  point s at (21, 17)\n  line pq from p to q\n  line qr from q to r\n  line rs from r to s\n  line sp from s to p\n}}\n\nextrude slit {{\n  sketch = through\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+            bore_at(10.0, 12.0, 3.0, h)
+        );
+        // A second hole, of radius 2, overlapping the one in the middle.
+        let second = format!(
+            "sketch spot2 on xy {{\n  point o at ({}, {})\n  circle c centre o radius 2\n}}\n\nextrude bore2 {{\n  sketch = spot2\n  distance = {h}\n  operation = cut\n  body = plate\n}}\n\n",
+            w / 2.0 + 4.0,
+            d / 2.0
+        );
+        let cases: [(&str, String, Option<f64>); 9] = [
+            (
+                // What cuts the hole's wall here is round, and how a
+                // round face would run on is not worked out.
+                "a hole another hole has cut into",
+                format!(
+                    "{base}{}{second}{}",
+                    bore_at(w / 2.0, d / 2.0, 3.0, h),
+                    gone("side(bore, c)")
+                ),
+                None,
+            ),
+            (
+                // The second hole goes; the first, the third and the
+                // slot stay.
+                "the second of a row of holes, cut in two by a slot, by its place",
+                format!("{base}{row}{}", gone("of(row, 2, side(bore, c))")),
+                Some(plain - 2.0 * 9.0 * std::f64::consts::PI * h - 20.0 * h),
+            ),
             (
                 "a half-round notch in the plate's side",
                 format!(
@@ -969,15 +999,15 @@ fn holes_and_bosses_that_were_cut_into_are_deleted() {
                 Some(plain),
             ),
             (
-                // What lies under the slot, between its sides, is hole
-                // too, and is not filled by keeping behind them.
+                // The hole goes, under the slot too, and the slot stays:
+                // 2 wide, 10 long and half the plate deep.
                 "a hole with a slot across it part of the way down",
                 format!(
                     "{base}{}{part_way}{}",
                     bore_at(w / 2.0, d / 2.0, 3.0, h),
                     gone("side(bore, c)")
                 ),
-                None,
+                Some(plain - 20.0 * h / 2.0),
             ),
         ];
         for (what, text, want) in cases {
@@ -995,14 +1025,14 @@ fn holes_and_bosses_that_were_cut_into_are_deleted() {
         }
     }
     println!(
-        "holes and bosses cut into: {right} right, {} refused, of 70",
+        "holes and bosses cut into: {right} right, {} refused, of 90",
         refused.len()
     );
-    // The ten refused are the hole cut into part of the way down.
-    assert_eq!((right, refused.len()), (60, 10), "{refused:?}");
+    // The ten refused are the hole that another hole cut into.
+    assert_eq!((right, refused.len()), (80, 10), "{refused:?}");
     assert!(
         refused.iter().all(|r| {
-            r.starts_with("a hole with a slot across it part of the way down")
+            r.starts_with("a hole another hole has cut into")
                 && r.contains("is not a piece of a round hole or boss cut by flat faces")
         }),
         "{refused:?}"

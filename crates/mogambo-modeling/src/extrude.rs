@@ -22,13 +22,15 @@
 
 use core::fmt;
 
-use mogambo_geometry::{Curve, GeometryError, Surface};
+use mogambo_geometry::{Curve, GeometryError, NurbsCurve, NurbsSurface, Surface};
 use mogambo_math::{Frame3, Point3, scalar};
 use mogambo_sketch::Sketch;
 use mogambo_topology::{
     Body, BodyBuilder, BodyKind, EdgeId, FaceId, NameError, NameId, Problem, Sense, VertexId,
 };
 
+use crate::freeform::Free;
+use crate::loft::profile_knots;
 use crate::profile::{Profile, ProfileError, Segment, profiles};
 
 const TAU: f64 = 2.0 * scalar::PI;
@@ -104,43 +106,6 @@ pub fn extrude(
         return Err(ExtrudeError::BadDistance(distance));
     }
     let found = profiles(sketch).map_err(ExtrudeError::Profile)?;
-    // An ellipse's wall is no cylinder, nor a spline's: they are made as
-    // a loft makes them, from the outline to itself moved along.
-    let has = |p: &Profile, spline: bool| {
-        core::iter::once(&p.outer)
-            .chain(&p.holes)
-            .flat_map(|l| &l.segments)
-            .any(|s| match s {
-                Segment::Spline { .. } => spline,
-                Segment::Ellipse { .. } => !spline,
-                _ => false,
-            })
-    };
-    let splined = found.iter().any(|p| has(p, true));
-    if splined || found.iter().any(|p| has(p, false)) {
-        let [only] = &found[..] else {
-            return Err(ExtrudeError::Unsupported(String::from(if splined {
-                "a spline is extruded so far only in a sketch with one outline"
-            } else {
-                "an ellipse is extruded so far only as a profile by itself"
-            })));
-        };
-        if !only.holes.is_empty() {
-            return Err(ExtrudeError::Unsupported(String::from(if splined {
-                "a spline is extruded so far only in an outline with no hole in it"
-            } else {
-                "an ellipse is extruded so far only as a profile by itself, with no hole in it and in no other curve"
-            })));
-        }
-        let moved = Frame3::new(plane.origin() + plane.z() * distance, plane.z(), plane.x())
-            .expect("a frame's axes are perpendicular");
-        return crate::loft(
-            feature,
-            (sketch_id, sketch, plane),
-            (sketch_id, sketch, moved),
-        )
-        .map_err(|e| ExtrudeError::Unsupported(e.to_string()));
-    }
     // Sweeping towards negative Z is sweeping towards positive Z in the frame
     // turned over about its X axis, with the profile reflected to match.
     let (frame, regions) = if distance > 0.0 {
@@ -166,6 +131,9 @@ struct Builder<'a> {
     /// rises from: the key that tells apart corners whose faces are the
     /// same, as where a line and an arc meet twice.
     joints: Vec<(EdgeId, VertexId, VertexId, String)>,
+    /// The halves of the ellipses and closed splines, by the names of the
+    /// chords that stand for them in their loops: see `sweep_loop`.
+    halves: std::collections::BTreeMap<String, Free>,
 }
 
 /// The edges along one segment, and the sense the loop runs along them.
@@ -203,6 +171,7 @@ impl<'a> Builder<'a> {
             cap_start,
             cap_end,
             joints: Vec::new(),
+            halves: std::collections::BTreeMap::new(),
         })
     }
 
@@ -295,6 +264,18 @@ impl<'a> Builder<'a> {
         &mut self,
         segments: &[Segment],
     ) -> Result<(Vec<FaceId>, Vec<Rim>), ExtrudeError> {
+        // An ellipse or a closed spline has no corners of its own: it is
+        // swept as two halves, so that no freeform face meets itself.
+        let stand_ins = Free::stand_ins(segments);
+        let segments = match &stand_ins {
+            Some(halves) => {
+                for (chord, half) in halves {
+                    self.halves.insert(chord.id().to_owned(), half.clone());
+                }
+                &halves.iter().map(|h| h.0.clone()).collect::<Vec<_>>()[..]
+            }
+            None => segments,
+        };
         let n = segments.len();
         let sides: Vec<NameId> = segments
             .iter()
@@ -320,8 +301,10 @@ impl<'a> Builder<'a> {
             )?;
             let surface = self.side_surface(segment)?;
             let face_sense = match segment {
+                // Along the curve and then up: outward, as a line's is.
+                _ if self.free(segment).is_some() => Sense::Same,
                 Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                    unreachable!("ellipses and splines are extruded as a loft")
+                    unreachable!("freeform, or swept as two halves")
                 }
                 Segment::Line { .. } => Sense::Same,
                 Segment::Arc { ccw, .. } | Segment::Circle { ccw, .. } => {
@@ -361,8 +344,10 @@ impl<'a> Builder<'a> {
         after: NameId,
     ) -> Result<Corner, ExtrudeError> {
         let (point, vertical_name, faces_at): (Point3, NameId, Vec<NameId>) = match segment {
-            Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                unreachable!("ellipses and splines are extruded as a loft")
+            Segment::Ellipse { .. } => unreachable!("swept as two halves"),
+            Segment::Spline { pieces, .. } => {
+                let name = self.b.names().edge(before, after)?;
+                (self.at(pieces[0][0], 0.0), name, vec![before, after])
             }
             Segment::Line { from, .. } | Segment::Arc { from, .. } => {
                 let name = self.b.names().edge(before, after)?;
@@ -395,7 +380,10 @@ impl<'a> Builder<'a> {
         let vertical = self
             .b
             .add_edge(line, [0.0, self.height], bottom, top, vertical_name);
-        if let Segment::Line { from_point, .. } | Segment::Arc { from_point, .. } = segment {
+        if let Segment::Line { from_point, .. }
+        | Segment::Arc { from_point, .. }
+        | Segment::Spline { from_point, .. } = segment
+        {
             self.joints
                 .push((vertical, bottom, top, from_point.clone()));
         }
@@ -424,8 +412,41 @@ impl<'a> Builder<'a> {
             (self.height, top_name, (start.1, end.1)),
         ] {
             let edge = match segment {
+                _ if self.free(segment).is_some() => {
+                    let free = self.free(segment).expect("just found");
+                    if let Some(half) = free.ellipse {
+                        // Half an ellipse keeps its exact curve.
+                        let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(half.angle));
+                        let frame = Frame3::new(
+                            self.at(half.centre, level),
+                            self.frame.z(),
+                            self.frame.vector_to_world(cos, sin, 0.0),
+                        )
+                        .expect("frame axes are perpendicular");
+                        let c = self
+                            .b
+                            .add_curve(Curve::ellipse(&self.tol, frame, half.major, half.minor)?);
+                        let (stretch, same) = half.stretch();
+                        if same {
+                            self.b.add_edge(c, stretch, v0, v1, name)
+                        } else {
+                            sense = Sense::Reversed;
+                            self.b.add_edge(c, stretch, v1, v0, name)
+                        }
+                    } else {
+                        let curve = NurbsCurve::new(
+                            &self.tol,
+                            free.degree,
+                            profile_knots(free.spans, free.degree),
+                            free.points.iter().map(|p| self.at(*p, level)).collect(),
+                            free.weights.clone(),
+                        )?;
+                        let c = self.b.add_curve(Curve::Nurbs(std::sync::Arc::new(curve)));
+                        self.b.add_edge(c, [0.0, 1.0], v0, v1, name)
+                    }
+                }
                 Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                    unreachable!("ellipses and splines are extruded as a loft")
+                    unreachable!("freeform, or swept as two halves")
                 }
                 Segment::Line { from, to, .. } => {
                     let (p, q) = (self.at(*from, level), self.at(*to, level));
@@ -469,6 +490,14 @@ impl<'a> Builder<'a> {
         Ok((made[0], made[1], sense))
     }
 
+    /// The freeform curve a segment stands for or is, if it is one.
+    fn free(&self, segment: &Segment) -> Option<Free> {
+        self.halves
+            .get(segment.id())
+            .cloned()
+            .or_else(|| Free::of(segment))
+    }
+
     fn circle(
         &mut self,
         center: [f64; 2],
@@ -485,8 +514,30 @@ impl<'a> Builder<'a> {
         segment: &Segment,
     ) -> Result<mogambo_topology::SurfaceId, ExtrudeError> {
         let surface = match segment {
+            _ if self.free(segment).is_some() => {
+                // The curve at the bottom joined straight up to itself at
+                // the top: the curve's degree along it, linear up.
+                let free = self.free(segment).expect("just found");
+                let mut points = Vec::with_capacity(2 * free.points.len());
+                let mut weights = Vec::with_capacity(2 * free.points.len());
+                for (p, &w) in free.points.iter().zip(&free.weights) {
+                    points.extend([self.at(*p, 0.0), self.at(*p, self.height)]);
+                    weights.extend([w, w]);
+                }
+                Surface::nurbs(NurbsSurface::new(
+                    &self.tol,
+                    free.degree,
+                    1,
+                    profile_knots(free.spans, free.degree),
+                    vec![0.0, 0.0, 1.0, 1.0],
+                    free.points.len(),
+                    2,
+                    points,
+                    weights,
+                )?)
+            }
             Segment::Ellipse { .. } | Segment::Spline { .. } => {
-                unreachable!("ellipses and splines are extruded as a loft")
+                unreachable!("freeform, or swept as two halves")
             }
             Segment::Line { from, to, .. } => {
                 let (p, q) = (self.at(*from, 0.0), self.at(*to, 0.0));

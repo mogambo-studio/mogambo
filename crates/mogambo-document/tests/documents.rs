@@ -3024,9 +3024,9 @@ fn ellipses_are_drawn_and_extruded() {
             "far side of the axis",
         ),
         (
-            "  point o at (0, 0)\n  ellipse e centre o radii (10, 5)\n  point q at (0, 0.5)\n  circle c centre q radius 2\n",
-            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
-            "only as a profile by itself",
+            "  point o at (0, 0)\n  ellipse e centre o radii (10, 5)\n",
+            "sweep f {\n  sketch = s\n  path = s\n}\n",
+            "an ellipse cannot be a path",
         ),
     ] {
         let e = build(&format!("{HEAD}sketch s on xy {{\n{sketch}}}\n\n{feature}"))
@@ -3164,11 +3164,6 @@ fn splines_are_drawn_extruded_cut_and_lofted() {
             "a cone's tip or a sphere's pole",
         ),
         (
-            "  point a at (0, 0)\n  point b at (20, 0)\n  point c at (10, 20)\n  spline s through a b c closed\n  point o at (10, 5)\n  circle h centre o radius 1\n",
-            "extrude f {\n  sketch = s\n  distance = 5\n}\n",
-            "no hole in it",
-        ),
-        (
             "  point a at (0, 0)\n  point b at (20, 0)\n  spline s through a b closed\n",
             "extrude f {\n  sketch = s\n  distance = 5\n}\n",
             "needs 3 points or more",
@@ -3184,6 +3179,31 @@ fn splines_are_drawn_extruded_cut_and_lofted() {
             .unwrap_or_else(|| panic!("{why}: built"));
         assert!(e.message.contains(why), "{why}: {}", e.message);
     }
+}
+
+#[test]
+fn splines_and_ellipses_extrude_with_holes() {
+    let pi = std::f64::consts::PI;
+    // An ellipse of radii 10 and 5 with a round hole of radius 2 through
+    // it, by 5: the ellipse less the hole, and in area the two ends, the
+    // length round the ellipse and round the hole, each times 5.
+    let text = format!(
+        "{HEAD}sketch s on xy {{\n  point o at (0, 0)\n  ellipse e centre o radii (10, 5)\n  point q at (0, 0.5)\n  circle c centre q radius 2\n}}\n\nextrude f {{\n  sketch = s\n  distance = 5\n}}\n\nexpect volume(f) = {} within 0.0000001 %\nexpect area(f) = {} within 0.000000001 %\nexpect faces(f) = 5\n",
+        (50.0 - 4.0) * pi * 5.0,
+        2.0 * 46.0 * pi + 5.0 * (round_an_ellipse(10.0, 5.0) + 4.0 * pi)
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // The closed spline through the corners of a square 10 out, 305 in
+    // outline, with a hole of radius 2 through its middle, by 5.
+    let text = format!(
+        "{HEAD}sketch s on xy {{\n  point e at (10, 0)\n  point n at (0, 10)\n  point w at (-10, 0)\n  point s at (0, -10)\n  spline c through e n w s closed\n  point o at (0, 0)\n  circle h centre o radius 2\n}}\n\nextrude f {{\n  sketch = s\n  distance = 5\n}}\n\nexpect volume(f) = {} within 0.0000001 %\nexpect faces(f) = 5\n",
+        (305.0 - 4.0 * pi) * 5.0
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
 }
 
 #[test]

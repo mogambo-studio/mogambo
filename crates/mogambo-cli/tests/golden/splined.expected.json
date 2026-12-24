@@ -137,14 +137,14 @@
     },
     {
       "file": "splined.step",
-      "bytes": 10016,
-      "checksum": "071744f130b995ab"
+      "bytes": 10017,
+      "checksum": "26371d621a6648f2"
     },
     {
       "file": "splined.stl",
       "triangles": 1452,
       "bytes": 72684,
-      "checksum": "838e6591f34d30af"
+      "checksum": "03bed222870de1c7"
     }
   ],
   "document": {

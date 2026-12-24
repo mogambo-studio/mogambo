@@ -42,6 +42,7 @@ use mogambo_topology::{
     VertexId,
 };
 
+use crate::freeform::{Free, HalfEllipse};
 use crate::loft::{profile_knots, rotate};
 use crate::profile::{Profile, ProfileError, Segment, profiles};
 
@@ -320,123 +321,6 @@ impl Corner {
     }
 }
 
-/// A freeform profile curve in the sketch, in loop direction: Bézier spans
-/// of one degree end to end, as control points and their weights.
-#[derive(Debug, Clone)]
-struct Free {
-    degree: usize,
-    spans: usize,
-    points: Vec<[f64; 2]>,
-    weights: Vec<f64>,
-    /// When the curve is half an ellipse, the ellipse, so that its edge is
-    /// kept as one.
-    ellipse: Option<HalfEllipse>,
-}
-
-/// Half an ellipse in the sketch.
-#[derive(Debug, Clone, Copy)]
-struct HalfEllipse {
-    centre: [f64; 2],
-    major: f64,
-    minor: f64,
-    /// The angle of the larger radius from the X axis, in degrees.
-    angle: f64,
-    /// The angle round the ellipse the half starts at, in radians.
-    from: f64,
-    /// True if it runs anticlockwise.
-    ccw: bool,
-}
-
-impl Free {
-    /// The curve of a segment that sweeps no analytic surface.
-    fn of(seg: &Segment) -> Option<Self> {
-        match seg {
-            Segment::Spline { pieces, .. } => {
-                let mut points = vec![pieces[0][0]];
-                for b in pieces {
-                    points.extend([b[1], b[2], b[3]]);
-                }
-                Some(Self {
-                    degree: 3,
-                    spans: pieces.len(),
-                    weights: vec![1.0; points.len()],
-                    points,
-                    ellipse: None,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    /// The two halves of a curve that is a loop by itself, an ellipse or
-    /// a closed spline, in loop direction from where it starts.
-    fn halves(seg: &Segment) -> Option<[Self; 2]> {
-        match seg {
-            Segment::Spline {
-                pieces,
-                closed: true,
-                ..
-            } => {
-                let half = pieces.len() / 2;
-                let part = |pieces: &[mogambo_sketch::Bezier]| {
-                    let mut points = vec![pieces[0][0]];
-                    for b in pieces {
-                        points.extend([b[1], b[2], b[3]]);
-                    }
-                    Self {
-                        degree: 3,
-                        spans: pieces.len(),
-                        weights: vec![1.0; points.len()],
-                        points,
-                        ellipse: None,
-                    }
-                };
-                Some([part(&pieces[..half]), part(&pieces[half..])])
-            }
-            Segment::Ellipse {
-                center,
-                major,
-                minor,
-                angle,
-                ccw,
-                ..
-            } => {
-                // A circle stretched, so with a circle's weights: two
-                // quarter turns to a half.
-                let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(*angle));
-                let way = if *ccw { 1.0 } else { -1.0 };
-                let on = |t: f64, scale: f64| {
-                    let (s, c) = scalar::sin_cos(t);
-                    let (x, y) = (major * c * scale, minor * s * way * scale);
-                    [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos]
-                };
-                let w = arc_weight(TAU / 4.0);
-                let part = |from: f64| Self {
-                    degree: 2,
-                    spans: 2,
-                    points: (0..5)
-                        .map(|k| {
-                            let t = from + TAU / 8.0 * k as f64;
-                            on(t, if k % 2 == 1 { 1.0 / w } else { 1.0 })
-                        })
-                        .collect(),
-                    weights: vec![1.0, w, 1.0, w, 1.0],
-                    ellipse: Some(HalfEllipse {
-                        centre: *center,
-                        major: *major,
-                        minor: *minor,
-                        angle: *angle,
-                        from,
-                        ccw: *ccw,
-                    }),
-                };
-                Some([part(0.0), part(TAU / 2.0)])
-            }
-            _ => None,
-        }
-    }
-}
-
 /// The names of a loop's side faces: each segment's, the name of its
 /// second half where a freeform one is in two on a full turn (elsewhere
 /// the same name again), and whether it is freeform.
@@ -546,29 +430,17 @@ impl Builder<'_> {
         &mut self,
         segments: &[Segment],
     ) -> Result<(Vec<FaceId>, Vec<Rim>), RevolveError> {
-        // An ellipse or a closed spline has no corners of its own. It is
-        // swept as two halves, each standing in the loop as the chord
-        // between its ends, with the half itself kept by the chord's name.
-        let stand_ins: Vec<Segment>;
-        let segments = match segments {
-            [whole] if Free::halves(whole).is_some() => {
-                let halves = Free::halves(whole).expect("just found");
-                let id = whole.id();
-                let ends = [halves[0].points[0], halves[1].points[0]];
-                let chord = |k: usize| Segment::Line {
-                    id: format!("{id}.{}", k + 1),
-                    from: ends[k],
-                    to: ends[1 - k],
-                    from_point: format!("{id}.{}", ["a", "b"][k]),
-                    to_point: format!("{id}.{}", ["b", "a"][k]),
-                };
-                stand_ins = vec![chord(0), chord(1)];
-                for (chord, half) in stand_ins.iter().zip(halves) {
-                    self.halves.insert(chord.id().to_owned(), half);
+        // An ellipse or a closed spline has no corners of its own: it is
+        // swept as two halves.
+        let stand_ins = Free::stand_ins(segments);
+        let segments = match &stand_ins {
+            Some(halves) => {
+                for (chord, half) in halves {
+                    self.halves.insert(chord.id().to_owned(), half.clone());
                 }
-                &stand_ins[..]
+                &halves.iter().map(|h| h.0.clone()).collect::<Vec<_>>()[..]
             }
-            _ => segments,
+            None => segments,
         };
         let n = segments.len();
         let sides: Vec<NameId> = segments
@@ -839,39 +711,29 @@ impl Builder<'_> {
         };
         let f = self.sketch_plane;
         if let Some(Free {
-            ellipse:
-                Some(HalfEllipse {
-                    centre,
-                    major,
-                    minor,
-                    angle,
-                    from,
-                    ccw,
-                }),
+            ellipse: Some(half),
             ..
         }) = self.free(seg)
         {
-            // Half an ellipse keeps its exact curve, which runs
-            // anticlockwise; a half that runs the other way is the stretch
-            // from where it ends, backwards.
+            // Half an ellipse keeps its exact curve.
+            let HalfEllipse {
+                centre,
+                major,
+                minor,
+                angle,
+                ..
+            } = half;
             let (sin, cos) = scalar::sin_cos(scalar::deg_to_rad(angle));
             let frame = Frame3::new(self.at(centre), f.z(), f.vector_to_world(cos, sin, 0.0))
                 .expect("a frame's axes");
             let c = self
                 .b
                 .add_curve(moved(Curve::ellipse(&self.tol, frame, major, minor)?));
-            let half = TAU / 2.0;
-            return Ok(if ccw {
-                (
-                    self.b.add_edge(c, [from, from + half], v0, v1, name),
-                    Sense::Same,
-                )
+            let (stretch, same) = half.stretch();
+            return Ok(if same {
+                (self.b.add_edge(c, stretch, v0, v1, name), Sense::Same)
             } else {
-                let lo = half - from;
-                (
-                    self.b.add_edge(c, [lo, lo + half], v1, v0, name),
-                    Sense::Reversed,
-                )
+                (self.b.add_edge(c, stretch, v1, v0, name), Sense::Reversed)
             });
         }
         if let Some(free) = self.free(seg) {

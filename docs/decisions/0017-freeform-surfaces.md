@@ -174,10 +174,14 @@ two points, so any two profiles' curves can be matched span for span
 without a common knot vector. Lines, arcs and ellipses are quadratic
 along the profile; where a spline is matched with one of them that curve
 is raised a degree, on its weighted control points, which leaves it the
-same curve, and the side is cubic along the profile. An extruded spline
-is a loft from its outline to itself moved along, as an ellipse is, so
-one construction makes both, and a spline's wall is one face however
-many points it passes through.
+same curve, and the side is cubic along the profile. A spline's wall is
+one face however many points it passes through. Extruded, a spline or an
+ellipse is first made as a loft from its outline to itself moved along;
+it is now made by the extrusion itself, the curve joined straight up to
+itself as one NURBS face, so that outlines with holes, and several
+outlines in a sketch, extrude as they do with lines and arcs. An ellipse
+or a closed spline is swept in two halves either way, and an ellipse's
+edges are kept as exact ellipses.
 
 Revolved, a spline or an ellipse sweeps a NURBS surface that is exact:
 each control point of the profile curve goes round its own circle, in

@@ -19,8 +19,8 @@
 
 use mogambo_math::{Frame3, Point3, Tolerance, Vec3, scalar};
 use mogambo_modeling::{
-    ExtrudeError, MeshOptions, ProfileError, RevolveError, extrude, loft, mass_properties,
-    profiles, revolve, tessellate,
+    MeshOptions, ProfileError, RevolveError, extrude, loft, mass_properties, profiles, revolve,
+    tessellate,
 };
 use mogambo_sketch::Sketch;
 use mogambo_topology::Body;
@@ -451,14 +451,77 @@ fn what_is_not_made_with_a_spline_yet_says_so() {
         revolve("f", "k", &bulb, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap_err(),
         RevolveError::Pole("s".into())
     );
-    // With a hole in the outline.
+}
+
+#[test]
+fn splines_and_ellipses_extrude_with_holes() {
+    let pi = scalar::PI;
+    // The arched block with a hole of radius 1 through it, by 4: the
+    // outline less the hole, and in area the hole's wall for its two
+    // openings.
     let mut holed = arched(0.0, true);
     holed.add_point("o", 0.0, 0.0).unwrap();
     holed.add_circle("hole", "o", 1.0).unwrap();
-    assert_eq!(
-        extrude("f", "k", &holed, at(0.0), 4.0).unwrap_err(),
-        ExtrudeError::Unsupported(
-            "a spline is extruded so far only in an outline with no hole in it".into()
-        )
+    let body = extrude("f", "k", &holed, at(0.0), 4.0).unwrap();
+    meshed(&body);
+    assert_eq!(body.face_ids().count(), 7);
+    let mp = mass_properties(&body).unwrap();
+    close("volume", mp.volume, (108.0 - pi) * 4.0, 1e-12);
+    let around = 16.0 + 3.0 + 3.0 + arch_length(8.0, 6.0);
+    close(
+        "area",
+        mp.area,
+        2.0 * (108.0 - pi) + around * 4.0 + 2.0 * pi * 4.0,
+        1e-11,
+    );
+    // A plate 40 by 20 with a hole through it that is an ellipse of
+    // radii 10 and 5, by 3, above the plane and below it.
+    for distance in [3.0, -3.0] {
+        let mut plate = Sketch::new(Tolerance::default());
+        for (p, x, y) in [
+            ("a", -20.0, -10.0),
+            ("b", 20.0, -10.0),
+            ("c", 20.0, 10.0),
+            ("d", -20.0, 10.0),
+        ] {
+            plate.add_point(p, x, y).unwrap();
+        }
+        for (l, p, q) in [
+            ("ab", "a", "b"),
+            ("bc", "b", "c"),
+            ("cd", "c", "d"),
+            ("da", "d", "a"),
+        ] {
+            plate.add_line(l, p, q).unwrap();
+        }
+        plate.add_point("o", 2.0, 1.0).unwrap();
+        plate.add_ellipse("e", "o", 10.0, 5.0, 25.0).unwrap();
+        let body = extrude("f", "k", &plate, at(0.0), distance).unwrap();
+        meshed(&body);
+        // Six of the plate's, and the hole's wall in two halves.
+        assert_eq!(body.face_ids().count(), 8);
+        let mp = mass_properties(&body).unwrap();
+        let outline = 800.0 - 50.0 * pi;
+        close("plate volume", mp.volume, outline * 3.0, 1e-12);
+        close(
+            "plate area",
+            mp.area,
+            2.0 * outline + 3.0 * (120.0 + round_an_ellipse(10.0, 5.0)),
+            1e-11,
+        );
+    }
+    // Two ellipses apart in one sketch: two lumps.
+    let mut pair = Sketch::new(Tolerance::default());
+    pair.add_point("o1", 0.0, 0.0).unwrap();
+    pair.add_point("o2", 30.0, 0.0).unwrap();
+    pair.add_ellipse("e1", "o1", 10.0, 5.0, 0.0).unwrap();
+    pair.add_ellipse("e2", "o2", 6.0, 2.0, 90.0).unwrap();
+    let body = extrude("f", "k", &pair, at(0.0), 2.0).unwrap();
+    assert_eq!(body.face_ids().count(), 8);
+    close(
+        "pair volume",
+        mass_properties(&body).unwrap().volume,
+        (50.0 + 12.0) * pi * 2.0,
+        1e-12,
     );
 }

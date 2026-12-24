@@ -35,8 +35,8 @@ adds geometry and constraints, then solves. Entities:
 - `{"kind": "circle", "id": "c1", "center": "p1", "radius": 5}`
 - `{"kind": "ellipse", "id": "e1", "center": "p1", "major": 20, "minor": 10, "angle": 30}`:
   a whole ellipse, its larger radius turned `angle` degrees from the
-  sketch's X axis (0 if left out). So far a profile by itself, extruded,
-  lofted or revolved.
+  sketch's X axis (0 if left out). An outline by itself or a hole in
+  another: extruded or revolved, and alone in its sketch lofted.
 - `{"kind": "arc", "id": "a1", "center": "o", "from": "p1", "to": "p2"}`,
   anticlockwise from `from` to `to`.
 - `{"kind": "spline", "id": "s1", "through": ["p1", "p2", "p3"], "closed": false}`:
@@ -47,7 +47,8 @@ adds geometry and constraints, then solves. Entities:
   there, in degrees anticlockwise from the sketch's X axis; `closed`
   (three or more) it runs on through its first point and is an outline by
   itself. It follows its points, and no constraint refers to it yet. So
-  far extruded or lofted, as one outline without holes, or revolved. A sketch's
+  far extruded or revolved, with holes or without, or as one outline
+  without holes lofted. A sketch's
   snapshot gives each one under `splines` as points along it, close
   enough together to draw it by.
 

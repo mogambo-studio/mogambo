@@ -8,6 +8,7 @@ mod blend;
 mod boolean;
 mod crossing;
 mod extrude;
+mod freeform;
 mod hollow;
 mod loft;
 mod mass;

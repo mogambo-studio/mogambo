@@ -19,8 +19,11 @@
 )]
 
 mod app;
-// Used where a shell can keep a key and call the service: macOS so far.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Used where a shell can keep a key and call the service.
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "linux", windows)),
+    allow(dead_code)
+)]
 mod assistant;
 mod features;
 #[cfg(target_os = "linux")]
@@ -43,6 +46,17 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            // Tries the system's keeper for the key and its sending against
+            // a stand-in for the service on this machine, and quits.
+            "--assistant-self-test" => {
+                return match args.next() {
+                    Some(url) => self_test(&url),
+                    None => {
+                        eprintln!("`--assistant-self-test` needs an address");
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             "--select" => select = args.next(),
             // A view command to run once the model shows, such as `top` or
             // `section`; may be given several times.
@@ -71,6 +85,30 @@ fn main() -> ExitCode {
         }
     };
     run(app, snapshot.is_some())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn self_test(url: &str) -> ExitCode {
+    #[cfg(windows)]
+    let system = &windows::assistant::SYSTEM;
+    #[cfg(target_os = "linux")]
+    let system = &linux::assistant::SYSTEM;
+    match assistant::self_test(system, url) {
+        Ok(()) => {
+            println!("the assistant's key was kept, sent, and forgotten");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("the assistant's self-test failed: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn self_test(_: &str) -> ExitCode {
+    eprintln!("the assistant's self-test runs on Windows and Linux");
+    ExitCode::FAILURE
 }
 
 /// A snapshot that never arrives must not hang a test run.

@@ -25,6 +25,67 @@ pub const HEADERS: &[(&str, &str)] = &[
     ("anthropic-version", "2026-10-21"),
 ];
 
+/// The name the person's key is kept under in the system's keeper.
+#[cfg(any(windows, target_os = "linux"))]
+pub const ACCOUNT: &str = "assistant-key";
+
+/// What a system gives the assistant: a keeper for a key under a name, and
+/// a way to send to the service. Each is the system's own.
+#[cfg(any(windows, target_os = "linux"))]
+pub struct System {
+    /// The key kept under a name, if one is.
+    pub key: fn(&str) -> Result<Option<String>, String>,
+    /// Keeps a key under a name.
+    pub keep: fn(&str, &str) -> Result<(), String>,
+    /// Forgets the key under a name; no error if none is kept.
+    pub forget: fn(&str) -> Result<(), String>,
+    /// Sends a body to an address with a key, and waits for the status
+    /// and the reply.
+    pub request: fn(&str, &str, &str) -> Result<(u16, String), String>,
+}
+
+/// Tries a system's keeper and its sending against a stand-in for the
+/// service on this machine: keeps a key that is no secret under a name of
+/// the test's own, reads it back, sends it as a request would, and
+/// forgets it. The person's key is never touched or sent.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn self_test(system: &System, url: &str) -> Result<(), String> {
+    const NAME: &str = "assistant-self-test";
+    const KEY: &str = "mogambo-self-test-key-not-a-secret";
+    if !(url.starts_with("https://localhost:") || url.starts_with("https://127.0.0.1:")) {
+        return Err(String::from(
+            "the self-test sends only to https://localhost or https://127.0.0.1, with a port",
+        ));
+    }
+    (system.forget)(NAME).map_err(|e| format!("forgetting an old test key: {e}"))?;
+    (system.keep)(NAME, KEY).map_err(|e| format!("keeping the test key: {e}"))?;
+    let sent = match (system.key)(NAME) {
+        Ok(Some(k)) if k == KEY => (system.request)(url, &k, r#"{"self_test":true}"#)
+            .map_err(|e| format!("sending: {e}"))
+            .and_then(|(status, body)| {
+                if status == 200 {
+                    Ok(())
+                } else {
+                    Err(format!("the stand-in answered {status}: {body}"))
+                }
+            }),
+        Ok(Some(_)) => Err(String::from("the key read back is not the key kept")),
+        Ok(None) => Err(String::from("the key kept was not found again")),
+        Err(e) => Err(format!("reading the test key: {e}")),
+    };
+    // Forgotten whatever happened, and seen to be gone.
+    let forgotten = (system.forget)(NAME).map_err(|e| format!("forgetting the test key: {e}"));
+    sent?;
+    forgotten?;
+    match (system.key)(NAME) {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err(String::from(
+            "the test key is still kept after forgetting it",
+        )),
+        Err(e) => Err(format!("reading after forgetting: {e}")),
+    }
+}
+
 /// The model used unless the person chooses another.
 pub const DEFAULT_MODEL: &str = "claude-opus-5-6";
 

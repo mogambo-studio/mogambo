@@ -57,7 +57,7 @@ pub enum Action {
 }
 
 /// True where the shell can keep a key and call the assistant's service.
-const ASSISTANT: bool = cfg!(target_os = "macos");
+const ASSISTANT: bool = cfg!(any(target_os = "macos", target_os = "linux", windows));
 
 /// The application's state.
 pub struct App {

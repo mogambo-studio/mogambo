@@ -58,6 +58,14 @@ of the text, and a failed build tells it why.
   held in native memory alone: a script that went wrong in the web view,
   through a crafted document or a fault in drawing one, would find no key
   to read. It is never written to the document, the log or disk by us.
+- **Key handling is run before it ships.** `mogambo-app
+  --assistant-self-test <address>` keeps a key that is no secret in the
+  system's real keeper under a name of the test's own, reads it back, sends
+  it as a request would to a stand-in for the service on the same machine
+  (`tools/assistant_test_server.py`, over HTTPS with a certificate the
+  machine is made to trust), and forgets it. Continuous integration runs it
+  on Windows and Linux; it never reads or sends the person's key, and sends
+  nowhere but the machine it runs on.
 - **One service at first**, called with the person's own key; the module
   boundary lets others follow. The model is the person's choice, with the
   service's current recommended one as the default.

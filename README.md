@@ -130,9 +130,10 @@ describe: it sends what you write, the conversation and the document to an
 assistant's service, which answers by rewriting the document, and each of
 its changes is an edit you can undo. It uses your own account with that
 service: **Key…** asks for your API key in a secure field and keeps it in
-your keychain, and the key is used only by the application itself to make
-those requests. Nothing is sent until you send a message. The panel is on
-macOS so far.
+your system's keeper for such things (the keychain on macOS, Credential
+Manager on Windows, the keyring on Linux), and the key is used only by the
+application itself to make those requests. Nothing is sent until you send
+a message.
 
 ## From Python
 

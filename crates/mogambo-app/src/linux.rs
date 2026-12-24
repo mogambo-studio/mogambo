@@ -20,6 +20,8 @@ use mogambo_json::Value;
 
 use crate::app::{Action, App};
 
+pub(crate) mod assistant;
+
 type P = *mut c_void;
 const NULL: P = core::ptr::null_mut();
 
@@ -104,6 +106,13 @@ api! {
     gtk_dialog_add_button: fn(P, *const c_char, c_int) -> P;
     gtk_dialog_get_content_area: fn(P) -> P;
     gtk_dialog_run: fn(P) -> c_int;
+    gtk_dialog_set_default_response: fn(P, c_int);
+    gtk_entry_new: fn() -> P;
+    gtk_entry_set_visibility: fn(P, c_int);
+    gtk_entry_set_width_chars: fn(P, c_int);
+    gtk_entry_set_activates_default: fn(P, c_int);
+    gtk_entry_get_text: fn(P) -> *const c_char;
+    g_idle_add: fn(P, P) -> u32;
     gtk_file_chooser_native_new: fn(*const c_char, P, c_int, *const c_char, *const c_char) -> P;
     gtk_native_dialog_run: fn(P) -> c_int;
     gtk_file_chooser_get_filename: fn(P) -> *mut c_char;
@@ -683,4 +692,131 @@ extern "C" fn script_message(_: P, result: P, _: P) {
     if actions.contains(&Action::Quit) {
         quit();
     }
+    assist(actions);
+}
+
+/// What the assistant's service answered: a status and a body, or why
+/// none came.
+type Reply = Result<(u16, String), String>;
+
+/// Asks the person for the key in a field that hides it, and keeps it in
+/// the desktop's keyring. Returns what to tell them. Runs a dialog: never
+/// call it with the shell's state borrowed.
+fn ask_for_key() -> String {
+    // GTK_RESPONSE_OK and GTK_RESPONSE_CANCEL.
+    const SAVE: c_int = -5;
+    const CANCEL: c_int = -6;
+    let a = api();
+    let window = with(|s| s.window);
+    // SAFETY: GtkDialog's and GtkEntry's documented functions; the entry's
+    // text is copied before the dialog, which owns it, is destroyed.
+    let (response, typed) = unsafe {
+        let dialog = (a.gtk_dialog_new)();
+        (a.gtk_window_set_transient_for)(dialog, window);
+        (a.gtk_window_set_modal)(dialog, 1);
+        let t = cs("Assistant key");
+        (a.gtk_window_set_title)(dialog, t.as_ptr());
+        let m = cs(
+            "Paste the API key of your account with the assistant's service. It is kept in \
+             your keyring and used only to send what you write in the assistant panel, with \
+             the document, to that service. Leave it empty to remove a key.",
+        );
+        let label = (a.gtk_label_new)(m.as_ptr());
+        (a.gtk_label_set_line_wrap)(label, 1);
+        let entry = (a.gtk_entry_new)();
+        (a.gtk_entry_set_visibility)(entry, 0);
+        (a.gtk_entry_set_width_chars)(entry, 40);
+        (a.gtk_entry_set_activates_default)(entry, 1);
+        let area = (a.gtk_dialog_get_content_area)(dialog);
+        (a.gtk_container_set_border_width)(area, 16);
+        (a.gtk_container_add)(area, label);
+        (a.gtk_container_add)(area, entry);
+        for (text, response) in [("_Cancel", CANCEL), ("_Save", SAVE)] {
+            let b = cs(text);
+            (a.gtk_dialog_add_button)(dialog, b.as_ptr(), response);
+        }
+        (a.gtk_dialog_set_default_response)(dialog, SAVE);
+        (a.gtk_widget_show_all)(dialog);
+        let r = (a.gtk_dialog_run)(dialog);
+        let text = (a.gtk_entry_get_text)(entry);
+        let typed = if text.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(text).to_string_lossy().into_owned()
+        };
+        (a.gtk_widget_destroy)(dialog);
+        (r, typed)
+    };
+    if response != SAVE {
+        return String::from("The key was left as it was.");
+    }
+    let typed = typed.trim();
+    match (assistant::set_person_key(typed), typed.is_empty()) {
+        (Ok(()), true) => String::from("The key was removed from your keyring."),
+        (Ok(()), false) => String::from("The key is in your keyring."),
+        (Err(why), _) => format!("The key was not changed: {why}."),
+    }
+}
+
+/// Carries out what a request or a reply asked of the assistant: asks for
+/// the key, or sends a request from another thread, whose reply comes back
+/// to the main loop.
+fn assist(actions: Vec<Action>) {
+    for action in actions {
+        match action {
+            Action::AssistantKey => {
+                let told = ask_for_key();
+                let event = Value::object([
+                    ("event", Value::from("assistant")),
+                    ("note", Value::from(told)),
+                ]);
+                with(|s| post(s.webview, &event.to_compact()));
+            }
+            Action::AssistantRequest(body) => match assistant::person_key() {
+                Ok(Some(key)) => {
+                    let idle = api().g_idle_add;
+                    std::thread::spawn(move || {
+                        let reply: Reply = assistant::request(crate::assistant::URL, &key, &body);
+                        let boxed = Box::into_raw(Box::new(reply));
+                        // SAFETY: g_idle_add may be called from any
+                        // thread; the main loop takes the box back, once.
+                        unsafe {
+                            idle(assistant_replied as *const () as P, boxed as P);
+                        }
+                    });
+                }
+                Ok(None) => replied(Err(String::from(
+                    "no key is set yet. Choose Key… above to set one",
+                ))),
+                Err(why) => replied(Err(why)),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// Called by the main loop with the reply a request's thread boxed.
+/// Answers false, so it runs once.
+extern "C" fn assistant_replied(data: P) -> c_int {
+    // SAFETY: the box `assist` passed to g_idle_add, taken back once.
+    let reply = unsafe { Box::from_raw(data as *mut Reply) };
+    replied(*reply);
+    0
+}
+
+/// Gives the application the service's reply, and does what it asks next.
+fn replied(reply: Reply) {
+    let reply = match &reply {
+        Ok((status, body)) => Ok((*status, body.as_str())),
+        Err(why) => Err(why.as_str()),
+    };
+    let actions = with(|s| {
+        let (event, actions) = s.app.assistant_reply(reply);
+        post(s.webview, &event.to_compact());
+        if actions.contains(&Action::Retitle) {
+            retitle(s);
+        }
+        actions
+    });
+    assist(actions);
 }

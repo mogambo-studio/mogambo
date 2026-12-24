@@ -23,6 +23,8 @@ use mogambo_json::Value;
 
 use crate::app::{Action, App};
 
+pub(crate) mod assistant;
+
 type P = *mut c_void;
 type Hwnd = P;
 type HResult = i32;
@@ -118,6 +120,7 @@ unsafe extern "system" {
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn PostQuitMessage(code: i32);
+    fn PostMessageW(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> i32;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
     fn UpdateWindow(hwnd: Hwnd) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
@@ -174,6 +177,9 @@ const WM_SIZE: u32 = 0x0005;
 const WM_CLOSE: u32 = 0x0010;
 const WM_COMMAND: u32 = 0x0111;
 const WM_APP_QUIT: u32 = 0x8000 + 1;
+/// The assistant's service has answered: the reply is boxed in the
+/// message's second parameter.
+const WM_APP_ASSISTANT: u32 = 0x8000 + 2;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(core::iter::once(0)).collect()
@@ -715,6 +721,7 @@ fn message_received(_: P, args: P) -> HResult {
         }
         (actions, s.window)
     });
+    let mut rest = Vec::new();
     for action in actions {
         match action {
             Action::Quit => {
@@ -722,11 +729,77 @@ fn message_received(_: P, args: P) -> HResult {
                 unsafe { crate::windows::post_quit(window) };
             }
             Action::Menu(item) => command(&item),
-            // No assistant on this system yet: the application never asks.
-            Action::Retitle | Action::AssistantRequest(_) | Action::AssistantKey => {}
+            Action::Retitle => {}
+            other => rest.push(other),
         }
     }
+    assist(rest);
     S_OK
+}
+
+/// What the assistant's service answered: a status and a body, or why
+/// none came.
+type Reply = Result<(u16, String), String>;
+
+/// Carries out what a request or a reply asked of the assistant: asks for
+/// the key, or sends a request from another thread, whose reply comes back
+/// to the window as a message.
+fn assist(actions: Vec<Action>) {
+    for action in actions {
+        match action {
+            Action::AssistantKey => {
+                // A modal dialog: the shell's state is not borrowed here.
+                let window = with(|s| s.window);
+                let told = assistant::ask_for_key(window);
+                let event = Value::object([
+                    ("event", Value::from("assistant")),
+                    ("note", Value::from(told)),
+                ]);
+                with(|s| post(s.webview, &event.to_compact()));
+            }
+            Action::AssistantRequest(body) => match assistant::person_key() {
+                Ok(Some(key)) => {
+                    // A window handle may be posted to from any thread.
+                    let window = with(|s| s.window) as usize;
+                    std::thread::spawn(move || {
+                        let reply: Reply = assistant::request(crate::assistant::URL, &key, &body);
+                        let boxed = Box::into_raw(Box::new(reply));
+                        // SAFETY: the window takes the box back in its
+                        // procedure; if it is gone, it is freed here.
+                        unsafe {
+                            if PostMessageW(window as Hwnd, WM_APP_ASSISTANT, 0, boxed as isize)
+                                == 0
+                            {
+                                drop(Box::from_raw(boxed));
+                            }
+                        }
+                    });
+                }
+                Ok(None) => assistant_replied(Err(String::from(
+                    "no key is set yet. Choose Key… above to set one",
+                ))),
+                Err(why) => assistant_replied(Err(why)),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// Gives the application the service's reply, and does what it asks next.
+fn assistant_replied(reply: Reply) {
+    let reply = match &reply {
+        Ok((status, body)) => Ok((*status, body.as_str())),
+        Err(why) => Err(why.as_str()),
+    };
+    let actions = with(|s| {
+        let (event, actions) = s.app.assistant_reply(reply);
+        post(s.webview, &event.to_compact());
+        if actions.contains(&Action::Retitle) {
+            retitle(s);
+        }
+        actions
+    });
+    assist(actions);
 }
 
 unsafe fn post_quit(window: Hwnd) {
@@ -959,6 +1032,12 @@ unsafe extern "system" fn window_proc(hwnd: Hwnd, msg: u32, w: usize, l: isize) 
                 // SAFETY: the window is ours.
                 unsafe { DestroyWindow(hwnd) };
             }
+            0
+        }
+        WM_APP_ASSISTANT => {
+            // SAFETY: the box `assist` posted, taken back once.
+            let reply = unsafe { Box::from_raw(l as *mut Reply) };
+            assistant_replied(*reply);
             0
         }
         WM_DESTROY | WM_APP_QUIT => {

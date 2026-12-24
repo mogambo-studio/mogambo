@@ -141,6 +141,28 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" \
             target/release/mogambo-app docs/format/examples/wall-bracket.mog --snapshot out/snapshot-linux.png
           test "$(wc -c < out/snapshot-linux.png)" -gt 20000
+      - name: Keep a key in the keyring and send it to a stand-in for the assistant's service
+        run: |
+          # The desktop's keyring, a session bus for it, and a certificate
+          # for the stand-in that this machine trusts.
+          sudo apt-get install -q -y --no-install-recommends gnome-keyring libsecret-1-0 dbus-daemon
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+            -keyout out/test-key.pem -out out/test-cert.pem
+          sudo cp out/test-cert.pem /usr/local/share/ca-certificates/mogambo-self-test.crt
+          sudo update-ca-certificates
+          python3 tools/assistant_test_server.py --cert out/test-cert.pem --key out/test-key.pem --port 47443 > out/stand-in.txt 2>&1 &
+          server=$!
+          sleep 2
+          set +e
+          dbus-run-session -- bash -c '
+            echo self-test | gnome-keyring-daemon --unlock > /dev/null
+            target/release/mogambo-app --assistant-self-test https://127.0.0.1:47443/v1/messages'
+          result=$?
+          kill "$server"
+          cat out/stand-in.txt
+          grep -q accepted out/stand-in.txt || result=1
+          exit "$result"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mogambo-linux
@@ -167,6 +189,24 @@ jobs:
           mkdir -p out
           target/release/mogambo-app.exe docs/format/examples/wall-bracket.mog --snapshot out/snapshot-windows.png
           test "$(wc -c < out/snapshot-windows.png)" -gt 20000
+      - name: Keep a key in Credential Manager and send it to a stand-in for the assistant's service
+        shell: bash
+        run: |
+          # A certificate for the stand-in that this machine trusts.
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+            -keyout out/test-key.pem -out out/test-cert.pem
+          certutil -addstore -f Root out/test-cert.pem
+          python tools/assistant_test_server.py --cert out/test-cert.pem --key out/test-key.pem --port 47443 > out/stand-in.txt 2>&1 &
+          server=$!
+          sleep 3
+          set +e
+          target/release/mogambo-app.exe --assistant-self-test https://127.0.0.1:47443/v1/messages 2>&1 | cat
+          result=${PIPESTATUS[0]}
+          kill "$server"
+          cat out/stand-in.txt
+          grep -q accepted out/stand-in.txt || result=1
+          exit "$result"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mogambo-windows

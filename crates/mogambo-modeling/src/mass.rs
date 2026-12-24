@@ -524,7 +524,7 @@ fn face_moments(
             let next = poles.get(i + 1).copied().unwrap_or(poles[0] + n);
             sections.push((p..next).map(|k| coedges[k % n]).collect());
         }
-        if sections.len() > 2 || it.u_period.is_none() {
+        if sections.len() > 2 {
             return Err(open());
         }
         let start_uv: Vec<(f64, f64)> = sections
@@ -539,7 +539,11 @@ fn face_moments(
             surface.closest_parameters(b).1 - surface.closest_parameters(a).1
         };
         let mut refs: Vec<f64> = vec![unwrap(start_uv[0].0, u0, it.u_period)];
-        if sections.len() == 2 {
+        if sections.len() == 2 && it.u_period.is_none() {
+            // On a surface that does not close on itself each stretch lies
+            // where it is.
+            refs.push(start_uv[1].0);
+        } else if sections.len() == 2 {
             let other = unwrap(start_uv[1].0, refs[0], it.u_period);
             // Place the second stretch so the one running up is beyond the
             // one running down, by up to a full turn, in the direction the

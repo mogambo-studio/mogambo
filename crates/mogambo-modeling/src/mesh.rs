@@ -300,7 +300,11 @@ fn face_triangles(
                     let (lu, lv) = (d.du.norm(), d.dv.norm());
                     su = su.max(lu);
                     sv = sv.max(lv);
-                    if lu > 0.0 && lv > 0.0 {
+                    // Not where one direction has shrunk to nothing beside
+                    // the other, as at the point of a dome: there these
+                    // are a rounding over a rounding, and would ask for a
+                    // sampling without end.
+                    if lu > 1e-6 * lv && lv > 1e-6 * lu {
                         bend = bend
                             .max(normal.dot(d.duu).abs() / (lu * lu))
                             .max(normal.dot(d.dvv).abs() / (lv * lv))
@@ -415,7 +419,10 @@ fn face_triangles(
             // properties: with two, the stretch running up `v` lies within a
             // turn beyond the one running down, on the side the face's
             // orientation puts its region.
-            if up.is_none() || poles.len() > 2 {
+            // Two stretches are placed a turn apart only on a surface that
+            // closes on itself. On one that does not, as half a turn of a
+            // freeform surface of revolution, each lies where it is.
+            if poles.len() > 2 {
                 return Err(fail());
             }
             let n = ring.len();
@@ -436,11 +443,10 @@ fn face_triangles(
                     (0, None) => raw,
                     _ => (unwrap(raw.0, placed[0][0].0, up), raw.1),
                 };
-                if i == 1 {
+                if let (1, Some(tau)) = (i, up) {
                     let rise = |s: &[(f64, f64)]| s.last().map_or(0.0, |l| l.1 - s[0].1);
                     let first_rise = rise(&placed[0]);
                     let want = flip * if first_rise > 0.0 { -1.0 } else { 1.0 };
-                    let tau = up.expect("checked above");
                     let base = placed[0][0].0;
                     while (start.0 - base) * want <= 0.0 {
                         start.0 += tau * want;
@@ -458,11 +464,10 @@ fn face_triangles(
                 }
                 placed.push(row);
             }
-            if placed.len() == 2 {
+            if let (2, Some(tau)) = (placed.len(), up) {
                 // The rule above can be fooled when a stretch runs along the
                 // seam; the placement that matters is the one enclosing a
                 // region the right way round, the smallest such.
-                let tau = up.expect("checked above");
                 let pole_v = |i: usize| {
                     surface
                         .closest_parameters(positions[ring[poles[i]] as usize])

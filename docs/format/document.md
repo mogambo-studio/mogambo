@@ -220,8 +220,8 @@ lofted from or to, to any curve. It is revolved, with holes or without,
 about an axis it does not cross:
 each spline sweeps an exact surface, in one face for part of a turn and
 two for a whole one, and a closed spline or an ellipse sweeps a ring. A
-spline that ends on the axis, which would come to a point there, is
-refused. Swept along, used as a path or a guide, offset or trimmed, a
+spline may end on the axis, where what it sweeps comes to a point: a dome
+or a spindle that is no sphere. Swept along, used as a path or a guide, offset or trimmed, a
 spline is refused with the reason. Where
 a spline crosses itself or another curve the sketch is refused; that is
 found by walking it in short steps, so a bare touch is not.

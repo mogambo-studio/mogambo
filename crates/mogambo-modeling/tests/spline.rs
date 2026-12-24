@@ -439,17 +439,70 @@ fn closed_curves_revolve_into_rings() {
 }
 
 #[test]
-fn what_is_not_made_with_a_spline_yet_says_so() {
-    // A spline ending on the axis would come to a point there.
+fn a_spline_ending_on_the_axis_makes_a_point() {
+    let pi = scalar::PI;
+    // The spline through (0,0), (5,5) and (0,10), with the line joining
+    // its ends on the axis: it is x = 5 f(t) at y = 5t and its mirror,
+    // f(u) = 1.5u - 0.5u^3. Turned about that line it is a spindle with a
+    // point at each end. A slice is a disc of radius 5f, so the volume is
+    // pi times 2 * 5 * 25 times the integral of f^2, 17/35: 850 pi / 7.
+    // Its skin is 2 pi times its distance from the axis summed along it.
     let mut bulb = Sketch::new(Tolerance::default());
     for (p, x, y) in [("a", 0.0, 0.0), ("b", 5.0, 5.0), ("c", 0.0, 10.0)] {
         bulb.add_point(p, x, y).unwrap();
     }
     bulb.add_spline("s", &["a", "b", "c"], false).unwrap();
     bulb.add_line("l", "c", "a").unwrap();
-    assert_eq!(
-        revolve("f", "k", &bulb, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap_err(),
-        RevolveError::Pole("s".into())
+    let volume = 850.0 * pi / 7.0;
+    let skin = 2.0
+        * pi
+        * 2.0
+        * simpson(|t| {
+            let f = 1.5 * t - 0.5 * t * t * t;
+            let out = 7.5 * (1.0 - t * t);
+            5.0 * f * scalar::sqrt(25.0 + out * out)
+        });
+    let whole = revolve("f", "k", &bulb, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap();
+    meshed(&whole);
+    // Its skin in two halves, and nothing else.
+    assert_eq!(whole.face_ids().count(), 2);
+    assert!(whole.vertex_named("f:pole(k:a)").is_some());
+    assert!(whole.vertex_named("f:pole(k:c)").is_some());
+    let mp = mass_properties(&whole).unwrap();
+    close("volume", mp.volume, volume, 1e-12);
+    close("skin", mp.area, skin, 1e-11);
+    // A quarter of the turn, either way: a quarter of each, and two flat
+    // ends, each the outline: 1.25 * 5 * 5.
+    for angle in [90.0, -90.0] {
+        let part = revolve("f", "k", &bulb, at(0.0), [0.0, 0.0], [0.0, 1.0], angle).unwrap();
+        meshed(&part);
+        assert_eq!(part.face_ids().count(), 3);
+        let mp = mass_properties(&part).unwrap();
+        close("quarter volume", mp.volume, volume / 4.0, 1e-12);
+        close("quarter skin", mp.area, skin / 4.0 + 2.0 * 31.25, 1e-11);
+    }
+    // One end on the axis and one off it: the same spline moved 3 out
+    // would not touch the axis at all, so a flat base is put under half
+    // of it. The arch's rising half, from (0,0) up to (5,5), with a line
+    // back to the axis at y = 5 and the axis down: turned, its slices are
+    // discs of radius 5f for y from 0 to 5, half the spindle.
+    let mut half = Sketch::new(Tolerance::default());
+    for (p, x, y) in [
+        ("a", 0.0, 0.0),
+        ("b", 5.0, 5.0),
+        ("c", 0.0, 10.0),
+        ("m", 0.0, 5.0),
+    ] {
+        half.add_point(p, x, y).unwrap();
+    }
+    half.add_spline("s", &["a", "b", "c"], false).unwrap();
+    half.add_line("l", "c", "a").unwrap();
+    let spindle = revolve("f", "k", &half, at(0.0), [0.0, 0.0], [0.0, 1.0], 360.0).unwrap();
+    close(
+        "spindle",
+        mass_properties(&spindle).unwrap().volume,
+        volume,
+        1e-12,
     );
 }
 

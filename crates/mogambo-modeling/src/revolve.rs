@@ -25,14 +25,15 @@
 //! name where the faces either side are the same and are told apart by
 //! ordinals.
 //!
-//! # Deliberately not handled yet
+//! # Points on the axis
 //!
 //! A slanted line or an arc ending on the axis makes the tip of a cone or the
 //! pole of a sphere. A point on the axis where only one swept face meets it
 //! is named `f:pole(k:p)` after its sketch point `p`. Such bodies are
 //! measured, meshed and cut like any other, which the stress set for poles
-//! and apexes holds them to (`tests/hard.rs`). A spline ending on the axis
-//! is refused.
+//! and apexes holds them to (`tests/hard.rs`). A spline may end on the axis
+//! too: its face is a NURBS that comes to a point there, round the axis
+//! in u as the analytic surfaces are, so the point is a pole like theirs.
 
 use core::fmt;
 
@@ -547,14 +548,12 @@ impl Builder<'_> {
             }
         }
         if r <= self.tol.resolution() {
-            if let Some(&k) = [before, i].iter().find(|&&k| names.free[k]) {
-                return Err(RevolveError::Pole(segments[k].id().to_owned()));
-            }
             // On the axis. On a full turn a vertex is needed only where a
             // curved face ends in a point: a cone's tip or a sphere's pole.
+            // A freeform face always ends in a point there: a dome's pole.
             let pointed = [before, i]
                 .iter()
-                .any(|&k| !on_axis[k] && !square_to_axis(self, &segments[k]));
+                .any(|&k| !on_axis[k] && (names.free[k] || !square_to_axis(self, &segments[k])));
             if self.full && !pointed {
                 return Ok(None);
             }
@@ -854,8 +853,11 @@ impl Builder<'_> {
     }
 
     /// The surface a freeform profile curve sweeps from `from` radians of
-    /// the turn on by `sweep`: along the profile in u as the curve runs,
-    /// and round the axis in v, in arcs of a quarter turn at most. Each
+    /// the turn on by `sweep`: round the axis in u, in arcs of a quarter
+    /// turn at most, and along the profile in v as the curve runs. Round
+    /// the axis is u, as on a cylinder, a cone or a sphere, so that where
+    /// the curve ends on the axis the surface comes to a point the way
+    /// theirs do, with u the coordinate that means nothing there. Each
     /// control point of the curve goes round its own circle, so the
     /// surface is exact.
     fn patch(&self, free: &Free, from: f64, sweep: f64) -> Result<NurbsSurface, RevolveError> {
@@ -866,11 +868,11 @@ impl Builder<'_> {
         let across = 2 * arcs + 1;
         let mut points = Vec::with_capacity(free.points.len() * across);
         let mut weights = Vec::with_capacity(free.points.len() * across);
-        for (p, &pw) in free.points.iter().zip(&free.weights) {
-            let p = self.at(*p);
-            let centre = o + az * (p - o).dot(az);
-            for k in 0..across {
-                let angle = (from + phi * k as f64 / 2.0) * self.direction;
+        for k in 0..across {
+            let angle = (from + phi * k as f64 / 2.0) * self.direction;
+            for (p, &pw) in free.points.iter().zip(&free.weights) {
+                let p = self.at(*p);
+                let centre = o + az * (p - o).dot(az);
                 let turned = rotate(p - centre, az, angle);
                 if k % 2 == 1 {
                     points.push(centre + turned * (1.0 / w));
@@ -883,12 +885,12 @@ impl Builder<'_> {
         }
         Ok(NurbsSurface::new(
             &self.tol,
-            free.degree,
             2,
-            profile_knots(free.spans, free.degree),
+            free.degree,
             profile_knots(arcs, 2),
-            free.points.len(),
+            profile_knots(free.spans, free.degree),
             across,
+            free.points.len(),
             points,
             weights,
         )?)
@@ -905,7 +907,14 @@ impl Builder<'_> {
         (a, z): (&Corner, &Corner),
         rim: &Rim,
     ) -> Result<[FaceId; 2], RevolveError> {
-        let (Some(a_far), Some(z_far)) = (a.far, z.far) else {
+        // An end on the axis is a point, the same point half a turn round,
+        // and sweeps no circle.
+        let half_way = |c: &Corner| match (c.far, c.circle) {
+            (Some(far), _) => Some((far.0, Some(far.1))),
+            (None, None) => Some((c.start, None)),
+            (None, Some(_)) => None,
+        };
+        let (Some(a_far), Some(z_far)) = (half_way(a), half_way(z)) else {
             return Err(RevolveError::Pole(seg.id().to_owned()));
         };
         let opposite = {
@@ -926,7 +935,7 @@ impl Builder<'_> {
             let surface = self.patch(free, from, TAU / 2.0)?;
             // A quarter turn into this half, where the profile's middle
             // has got to and which way is outward there.
-            let (u, v) = (0.5 / free.spans as f64, 0.5);
+            let (u, v) = (0.5, 0.5 / free.spans as f64);
             let there = rotate(outward, self.axis.z(), (from + TAU / 4.0) * self.direction);
             let same = surface.normal(u, v).dot(there) > 0.0;
             let sid = self.b.add_surface(Surface::nurbs(surface));
@@ -936,17 +945,13 @@ impl Builder<'_> {
             let (first, second, earlier, later) = if k == 0 {
                 (a.circle, z.circle, rim.start, opposite)
             } else {
-                (Some(a_far.1), Some(z_far.1), opposite, rim.start)
+                (a_far.1, z_far.1, opposite, rim.start)
             };
-            let (Some(first), Some(second)) = (first, second) else {
-                return Err(RevolveError::Pole(seg.id().to_owned()));
-            };
-            let mut uses = vec![
-                (first, Sense::Same),
-                later,
-                (second, Sense::Reversed),
-                (earlier.0, earlier.1.flipped()),
-            ];
+            let mut uses = Vec::with_capacity(4);
+            uses.extend(first.map(|e| (e, Sense::Same)));
+            uses.push(later);
+            uses.extend(second.map(|e| (e, Sense::Reversed)));
+            uses.push((earlier.0, earlier.1.flipped()));
             if flip {
                 uses = uses.iter().rev().map(|&(e, s)| (e, s.flipped())).collect();
             }

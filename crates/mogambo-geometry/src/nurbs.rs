@@ -509,8 +509,32 @@ impl NurbsSurface {
     /// The unit normal at `(u, v)`, along `∂S/∂u × ∂S/∂v`, or zero where
     /// the surface is degenerate.
     pub fn normal(&self, u: f64, v: f64) -> Vec3 {
-        let d = self.derivatives(u, v);
-        d.du.cross(d.dv).normalized().unwrap_or(Vec3::ZERO)
+        let cross = |u: f64, v: f64| {
+            let d = self.derivatives(u, v);
+            let n = d.du.cross(d.dv);
+            // Where one direction has shrunk to nothing the product is a
+            // rounding, pointing anywhere.
+            (n.norm() > 1e-9 * d.du.norm().max(d.dv.norm()) * d.du.norm().max(d.dv.norm()))
+                .then(|| n.normalized())
+                .flatten()
+        };
+        if let Some(n) = cross(u, v) {
+            return n;
+        }
+        // At a point the surface comes to, as the pole of a dome, the
+        // normal is the one it tends to from inside: taken a little way
+        // towards the middle of the surface, and a little further if that
+        // is not yet clear of the point.
+        let ((u0, u1), (v0, v1)) = self.domain();
+        let (mu, mv) = ((u0 + u1) / 2.0, (v0 + v1) / 2.0);
+        let mut share = 1e-6;
+        while share < 0.5 {
+            if let Some(n) = cross(u + (mu - u) * share, v + (mv - v) * share) {
+                return n;
+            }
+            share *= 10.0;
+        }
+        Vec3::ZERO
     }
 
     /// The parameters of the point closest to `p`.
@@ -713,8 +737,16 @@ impl NurbsSurface {
                 d.dv.dot(d.dv) + r.dot(d.dvv),
             );
             let gauss = solve(d.du.dot(d.du), d.du.dot(d.dv), d.dv.dot(d.dv));
+            // Where the surface comes to a point one coordinate moves
+            // nothing, both matrices are singular and neither step exists.
+            // Then each coordinate that does move the point is tried by
+            // itself, which leaves the pole; from beside it the steps
+            // above work again.
+            let (euu, evv) = (d.du.dot(d.du), d.dv.dot(d.dv));
+            let along_v = (!held_v && evv > 0.0 && euu <= 1e-12 * evv).then(|| (0.0, gv / evv));
+            let along_u = (!held_u && euu > 0.0 && evv <= 1e-12 * euu).then(|| (gu / euu, 0.0));
             let mut moved = false;
-            for step in [newton, gauss].into_iter().flatten() {
+            for step in [newton, gauss, along_v, along_u].into_iter().flatten() {
                 let mut k = 1.0;
                 for _ in 0..30 {
                     let (nu_, nv_) = (

@@ -109,7 +109,7 @@ A spline or an ellipse in the profile sweeps an exact freeform surface:
 one face for part of a turn, and for a whole turn two, the second named
 `f:side.far(...)`, since such a face cannot close on itself. A closed
 spline or an ellipse is swept as two halves, `c.1` and `c.2`. A spline may
-not end on the axis yet.
+end on the axis, where its face comes to a point as a sphere's does.
 `operation` and `body` work as for extrusions.
 
 `{"op": "feature.pattern", "id": "p", "feature": "hole", "count": 6, "circular": {"origin": [0, 0, 0], "axis": [0, 0, 1], "angle": 360}}`

@@ -3159,11 +3159,6 @@ fn splines_are_drawn_extruded_cut_and_lofted() {
     // What a spline cannot do yet is said, and what it is not.
     for (sketch, feature, why) in [
         (
-            "  point a at (0, 0)\n  point b at (5, 5)\n  point c at (0, 10)\n  line ca from c to a\n  spline s through a b c\n",
-            "revolve f {\n  sketch = s\n  axis = y\n}\n",
-            "a cone's tip or a sphere's pole",
-        ),
-        (
             "  point a at (0, 0)\n  point b at (20, 0)\n  spline s through a b closed\n",
             "extrude f {\n  sketch = s\n  distance = 5\n}\n",
             "needs 3 points or more",
@@ -3242,6 +3237,18 @@ fn splines_and_ellipses_revolve() {
         "{HEAD}{wall}revolve bead {{\n  sketch = s\n  axis = y\n  angle = 120 deg\n}}\n\nexpect volume(bead) = {} within 0.0000001 %\nexpect area(bead) = {} within 0.000000001 %\nexpect faces(bead) = 4\n",
         volume / 3.0,
         area / 3.0 + 2.0 * 62.5
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+
+    // A spline that ends on the axis comes to a point there. The spline
+    // through (0,0), (5,5) and (0,10) about the line joining its ends is
+    // a spindle whose slices are discs of radius 5f: pi times 2 * 5 * 25
+    // times 17/35, 850 pi / 7, its skin in two halves.
+    let text = format!(
+        "{HEAD}sketch s on xy {{\n  point a at (0, 0)\n  point b at (5, 5)\n  point c at (0, 10)\n  line ca from c to a\n  spline bulge through a b c\n}}\n\nrevolve spindle {{\n  sketch = s\n  axis = y\n}}\n\nexpect volume(spindle) = {} within 0.0000001 %\nexpect faces(spindle) = 2\n",
+        850.0 * pi / 7.0
     );
     let r = build(&text);
     assert!(r.error.is_none(), "{:?}", r.error);

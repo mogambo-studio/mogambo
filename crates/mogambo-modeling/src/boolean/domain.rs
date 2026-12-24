@@ -137,10 +137,12 @@ impl Domain {
     pub(crate) fn image(&self, p: Point3, near: [f64; 2]) -> [f64; 2] {
         let (nu, nv) = (near[0] / self.su, near[1] / self.sv);
         let (u, v) = self.surface.closest_parameters_near(p, (nu, nv), self.res);
-        let u = if self.surface.u_period().is_none() {
-            u
-        } else if self.is_pole(p) {
+        // At a pole `u` means nothing, on a surface that closes on itself
+        // or on one that does not.
+        let u = if self.is_pole(p) {
             nu
+        } else if self.surface.u_period().is_none() {
+            u
         } else {
             unwrap(u, nu)
         };
@@ -211,7 +213,9 @@ impl Domain {
             }
             return Some(segs);
         }
-        if poles.len() > 2 || self.surface.u_period().is_none() {
+        // Two stretches are placed a turn apart, which needs a surface
+        // that closes on itself; one stretch needs nothing.
+        if poles.len() > 2 {
             return None;
         }
         let n = uses.len();
@@ -239,7 +243,7 @@ impl Domain {
             }
             Some(out)
         };
-        if sections.len() == 2 {
+        if sections.len() == 2 && self.surface.u_period().is_some() {
             let period = TAU * self.su;
             let base = sections[1].clone();
             let mut best: Option<(f64, Vec<Seg2>)> = None;

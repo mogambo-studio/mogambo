@@ -61,6 +61,23 @@ impl Tally {
     /// One boolean whose result should enclose `want`, or any of `also`,
     /// figures that are as right within the model's resolution.
     fn boolean(&mut self, what: &str, a: &Body, b: &Body, op: BooleanOp, want: f64, also: &[f64]) {
+        self.boolean_to(what, (a, b), op, want, also, 1e-9);
+    }
+
+    /// As `boolean`, held to `part` of the figure. An edge where a
+    /// freeform face is cut has no closed form and is traced, to a
+    /// fraction of the resolution (record 0017), and a volume out to such
+    /// an edge is good to about a part in ten million, not a thousand
+    /// million.
+    fn boolean_to(
+        &mut self,
+        what: &str,
+        (a, b): (&Body, &Body),
+        op: BooleanOp,
+        want: f64,
+        also: &[f64],
+        part: f64,
+    ) {
         match boolean(a, b, op) {
             Err(e) => self.refused.push(format!("{what}: {e}")),
             Ok(body) => {
@@ -78,7 +95,7 @@ impl Tally {
                 // A part in a thousand million of the figure itself, however
                 // small it is, and a rounding's worth beside the bodies'
                 // own size for a figure that should be nothing.
-                let near = |w: f64| (got - w).abs() <= 1e-9 * w.abs() + 1e-11;
+                let near = |w: f64| (got - w).abs() <= part * w.abs() + 1e-11;
                 if near(want) || also.iter().any(|&w| near(w)) {
                     self.right += 1;
                 } else {
@@ -609,5 +626,44 @@ fn poles_and_apexes() {
             &[],
         );
     }
-    tally.settle("poles and apexes", 84);
+    // A spindle that is no sphere: the spline through (0,0), (5,5) and
+    // (0,10) turned about the line joining its ends, 850 pi / 7, a point
+    // at each end. Halved lengthwise through both points, and across its
+    // middle, where it is the same above and below.
+    let spindle = {
+        let mut sk = Sketch::new(Tolerance::default());
+        for (p, x, y) in [("a", 0.0, 0.0), ("b", 5.0, 5.0), ("c", 0.0, 10.0)] {
+            sk.add_point(p, x, y).unwrap();
+        }
+        sk.add_spline("s", &["a", "b", "c"], false).unwrap();
+        sk.add_line("l", "c", "a").unwrap();
+        mogambo_modeling::revolve("a", "s", &sk, Frame3::WORLD, [0.0, 0.0], [0.0, 1.0], 360.0)
+            .unwrap()
+    };
+    let spindle_v = 850.0 * PI / 7.0;
+    let across = cuboid("b", [-10.0, -10.0, -10.0], [10.0, 5.0, 10.0]);
+    // Lengthwise the cut runs along the spline itself, an edge the body
+    // has already; across, it is a new edge traced on the freeform face.
+    for (what, tool, part) in [
+        ("lengthwise through its points", &half, 1e-9),
+        ("across its middle", &across, 1e-7),
+    ] {
+        tally.boolean_to(
+            &format!("spindle halved {what}"),
+            (&spindle, tool),
+            BooleanOp::Intersect,
+            spindle_v / 2.0,
+            &[],
+            part,
+        );
+        tally.boolean_to(
+            &format!("spindle less half {what}"),
+            (&spindle, tool),
+            BooleanOp::Subtract,
+            spindle_v / 2.0,
+            &[],
+            part,
+        );
+    }
+    tally.settle("poles and apexes", 88);
 }

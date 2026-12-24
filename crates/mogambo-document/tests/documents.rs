@@ -1531,3 +1531,60 @@ fn shells_of_prisms_with_slanted_walls_and_what_is_refused() {
         e.message
     );
 }
+
+#[test]
+fn a_shell_s_inner_faces_can_be_written() {
+    // A 40 by 30 by 20 box hollowed to walls of 2. A sketch on the inside
+    // of its floor, `of(hollow, start(box))`, has its origin under a
+    // corner of the box, so of a circle of radius 6 about it three
+    // quarters lie outside the box and one over it, whichever way the
+    // axes run. A post that shape, 3 high, is joined from the floor's
+    // level: it adds the three quarters outside, and of the quarter over
+    // the box what is in the hollow, where both coordinates pass 2: by
+    // hand, the area under the arc from 2 to root 32, less a 2 high strip.
+    let (r, a, b) = (6.0_f64, 2.0_f64, 32.0_f64.sqrt());
+    let under =
+        |x: f64| 0.5 * (x * (r * r - x * x).sqrt() + r * r * mogambo_math::scalar::asin(x / r));
+    let area = 0.75 * std::f64::consts::PI * r * r + under(b) - under(a) - 2.0 * (b - a);
+    let text = format!(
+        "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (40, 0)
+  point c at (40, 30)
+  point d at (0, 30)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude box {{
+  sketch = base
+  distance = 20
+}}
+
+shell hollow {{
+  body = box
+  thickness = 2
+}}
+
+sketch mark on of(hollow, start(box)) {{
+  point o at (0, 0)
+  circle c centre o radius 6
+}}
+
+extrude post {{
+  sketch = mark
+  distance = 3
+  operation = join
+  body = box
+}}
+
+expect volume(box) = {} within 0.000001 %
+",
+        24000.0 - 36.0 * 26.0 * 16.0 + 3.0 * area
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+}

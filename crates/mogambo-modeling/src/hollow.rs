@@ -65,7 +65,9 @@ struct Side {
 }
 
 /// Hollows `body`, leaving walls `thickness` thick behind every face but
-/// those in `open`, which are removed. The slabs are named after `feature`.
+/// those in `open`, which are removed. The inside of the wall behind a
+/// face is named as `feature`'s instance of that face:
+/// `feature[1]{box:cap.end}`.
 pub fn hollow(
     feature: &str,
     body: &Body,
@@ -213,8 +215,14 @@ pub fn hollow(
             }
         }
         let id = format!("{feature}.{}", k + 1);
-        let slab = extrude(&id, &id, &sketch, frame, -(thickness + proud))
+        let mut slab = extrude(&id, &id, &sketch, frame, -(thickness + proud))
             .map_err(|e| HollowError::Tool(format!("behind {}: {e}", name(f))))?;
+        // The slab's far side becomes the wall's inside: it is named as
+        // this shell's face of the face it lies behind.
+        if let Some(far) = slab.face_named(&format!("{id}:cap.end")) {
+            slab.rename_face(far, &format!("{feature}[1]{{{}}}", name(f)))
+                .map_err(|e| HollowError::Tool(e.to_string()))?;
+        }
         inside = boolean(&inside, &slab, BooleanOp::Subtract)
             .map_err(HollowError::Boolean)?
             .ok_or(HollowError::TooThick)?;

@@ -359,6 +359,13 @@ impl Body {
         Ok(b)
     }
 
+    /// Gives a face the name written as `text`.
+    pub fn rename_face(&mut self, face: FaceId, text: &str) -> Result<(), crate::ParseError> {
+        let name = self.names.parse(text)?;
+        self.faces[face.index()].name = name;
+        Ok(())
+    }
+
     /// The face with the given canonical name, if any.
     pub fn face_named(&self, name: &str) -> Option<FaceId> {
         let id = self.names.lookup(name)?;

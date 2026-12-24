@@ -293,7 +293,9 @@ A face is named by the feature that made it: `end(<feature>)` and
 features still answers to its name, and every piece is chosen. Faces that
 features joined into one, lying flush, are `merged(<face>, <face>, ...)`,
 by the faces they were. Where a split cut, the body it made has the face
-`start(<split>)` and the body that stayed has `rest(<split>)`. A copied body's face is `of(<copy>, <face>)`, by
+`start(<split>)` and the body that stayed has `rest(<split>)`. The inside
+of a wall that a shell of a body left is `of(<shell>, <face>)`, by the
+face it lies behind. A copied body's face is `of(<copy>, <face>)`, by
 the original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,

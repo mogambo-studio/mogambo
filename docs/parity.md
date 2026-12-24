@@ -40,7 +40,7 @@ fillet corners, shells of changed bodies, direct editing.
 | Shell, draft, rib, thicken | 2 | partial: shells of extrusions and of revolutions, whole or partial, exact, open at a face or closed all round, leaving a void; solids hold voids and STEP reads and writes them; shells of bodies changed by later features are next |
 | Linear, circular, sketch-driven and curve-driven patterns; mirror | 2 | partial: linear and circular patterns and mirrors of features |
 | Sweep and loft, with guide curves | 2 | partial: sweeps along tangent paths of lines and arcs, ruled lofts between two profiles of lines and arcs, and smooth lofts through any number of profiles, with one or two guide curves controlling position and scale |
-| Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies; `combine` joins one body to another, cuts it from it or intersects them, keeping the other or not; `move` slides a body along a direction or turns it about an axis; split and copy next |
+| Multi-body parts, combine, split, move and copy bodies | 2 | partial: multi-lump bodies; `combine` joins one body to another, cuts it from it or intersects them, keeping the other or not; `move` slides a body along a direction or turns it about an axis; `copy` makes a second body whose faces are named as the copy's of the original's; split next |
 | Configurations and design tables | 5 | planned |
 | Direct editing: move, offset and delete faces, for native and imported solids | 2 | planned |
 | Surfacing: fill, boundary, knit, trim, extend | 5 | planned |

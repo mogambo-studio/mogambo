@@ -998,6 +998,7 @@ impl Builder {
             "shell" => &["feature", "thickness", "open"],
             "combine" => &["body", "with", "operation", "keep"],
             "move" => &["body", "along", "distance", "around", "angle"],
+            "copy" => &["body"],
             "hole" => &[
                 "sketch",
                 "body",
@@ -1036,6 +1037,16 @@ impl Builder {
                 Some((_, p)) => Err(invalid(*p, format!("`{name}` must be a name"))),
             }
         };
+        if f.op == "copy" {
+            let (body, _) =
+                word("body")?.ok_or_else(|| invalid(pos, "`copy` needs `body = ...`"))?;
+            let command = Command::BodyCopy {
+                id: f.id.clone(),
+                body,
+            };
+            self.exec(&command, pos)?;
+            return Ok(());
+        }
         if f.op == "move" {
             let (body, _) =
                 word("body")?.ok_or_else(|| invalid(pos, "`move` needs `body = ...`"))?;
@@ -1458,7 +1469,7 @@ impl Builder {
     /// A face by where it came from: `end(f)` and `start(f)` are the caps
     /// of feature `f`, `side(f, c)` the face it swept from sketch curve `c`.
     fn face_ref(&self, e: &Expr, p: Pos) -> R<String> {
-        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>) or merged(<face>, <face>, ...)";
+        let shape = "a face is end(<feature>), start(<feature>), side(<feature>, <sketch curve>), merged(<face>, <face>, ...) or of(<copy>, <face>)";
         let Expr::Call { name, args } = e else {
             return Err(invalid(p, shape));
         };
@@ -1466,6 +1477,13 @@ impl Builder {
         if name == "merged" && args.len() >= 2 {
             let parts: Vec<String> = args.iter().map(|a| self.face_ref(a, p)).collect::<R<_>>()?;
             return Ok(format!("merge({})", parts.join("; ")));
+        }
+        // A copy's face, by the original's it is a copy of.
+        if name == "of" && args.len() == 2 {
+            let Expr::Name(copy) = &args[0] else {
+                return Err(invalid(p, shape));
+            };
+            return Ok(format!("{copy}[1]{{{}}}", self.face_ref(&args[1], p)?));
         }
         let feature = match args.first() {
             Some(Expr::Name(n)) => n.clone(),

@@ -354,6 +354,28 @@ impl Engine {
                     vertices: b.vertex_ids().len(),
                 })
             }
+            Command::BodyCopy { id, body } => {
+                self.fresh_id(id)?;
+                self.body(body)?;
+                let feature = Feature {
+                    id: id.clone(),
+                    sketch: String::new(),
+                    shape: Shape::Copy {
+                        source: body.clone(),
+                    },
+                    operation: Operation::New,
+                    body: None,
+                };
+                self.build(&feature)?;
+                self.state.features.push(feature);
+                let b = &self.state.bodies[id];
+                Ok(Outcome::BodyCreated {
+                    body: id.clone(),
+                    faces: b.face_ids().len(),
+                    edges: b.edge_ids().len(),
+                    vertices: b.vertex_ids().len(),
+                })
+            }
             Command::BodyMove {
                 id,
                 body,
@@ -1403,6 +1425,7 @@ impl Engine {
             }
             Shape::Pattern { .. }
             | Shape::Combine { .. }
+            | Shape::Copy { .. }
             | Shape::Move { .. }
             | Shape::Blend { .. }
             | Shape::Import { .. }
@@ -1426,6 +1449,13 @@ impl Engine {
             for (name, b) in bodies {
                 self.state.bodies.insert(name.clone(), b.clone());
             }
+            return Ok(());
+        }
+        if let Shape::Copy { source } = shape {
+            let copy = self.body(source)?.instance(id, &[1]).map_err(|e| {
+                CommandError::new(ErrorCode::FeatureFailed, format!("feature \"{id}\": {e}"))
+            })?;
+            self.state.bodies.insert(id.clone(), copy);
             return Ok(());
         }
         if let Shape::Move { motion } = shape {

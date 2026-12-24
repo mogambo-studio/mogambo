@@ -341,6 +341,24 @@ impl Body {
         b
     }
 
+    /// The body as instance `index` of the feature `pattern`: the same
+    /// shape, with each face, edge and vertex named as that instance of
+    /// what it was, so that a copy can stand beside its original and its
+    /// parts still be told from the original's.
+    pub fn instance(&self, pattern: &str, index: &[u32]) -> Result<Body, crate::NameError> {
+        let mut b = self.clone();
+        for k in 0..b.faces.len() {
+            b.faces[k].name = b.names.instance(pattern, index, b.faces[k].name)?;
+        }
+        for k in 0..b.edges.len() {
+            b.edges[k].name = b.names.instance(pattern, index, b.edges[k].name)?;
+        }
+        for k in 0..b.vertices.len() {
+            b.vertices[k].name = b.names.instance(pattern, index, b.vertices[k].name)?;
+        }
+        Ok(b)
+    }
+
     /// The face with the given canonical name, if any.
     pub fn face_named(&self, name: &str) -> Option<FaceId> {
         let id = self.names.lookup(name)?;

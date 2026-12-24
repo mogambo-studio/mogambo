@@ -1208,3 +1208,68 @@ fn bodies_move() {
         .unwrap();
     assert!(e.message.contains("one of the two"), "{}", e.message);
 }
+
+#[test]
+fn bodies_copy() {
+    // A 20 by 20 by 10 block, copied, the copy slid 30 along x and a 4 by 4
+    // pocket 3 deep cut into the copy's top, named as the copy's face.
+    let text = format!(
+        "{HEAD}sketch base on xy {{
+  point a at (0, 0)
+  point b at (20, 0)
+  point c at (20, 20)
+  point d at (0, 20)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude block {{
+  sketch = base
+  distance = 10
+}}
+
+copy twin {{
+  body = block
+}}
+
+move apart {{
+  body = twin
+  along = x
+  distance = 30
+}}
+
+sketch pocket on of(twin, end(block)) {{
+  point a at (2, 2)
+  point b at (6, 2)
+  point c at (6, 6)
+  point d at (2, 6)
+  line ab from a to b
+  line bc from b to c
+  line cd from c to d
+  line da from d to a
+}}
+
+extrude cut {{
+  sketch = pocket
+  distance = -3
+  operation = cut
+  body = twin
+}}
+
+expect volume(block) = 4000
+expect volume(twin) = 4000 - 4 * 4 * 3
+expect interference(block, twin) = 0
+"
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    assert_eq!(
+        mogambo_document::format(&text)
+            .unwrap()
+            .replace("kernel 1\n\n", "kernel 1\n"),
+        text
+    );
+}

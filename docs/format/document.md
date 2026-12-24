@@ -204,6 +204,10 @@ hole <name> {
   countersink_angle = <angle>
 }
 
+copy <name> {
+  body = <body>                                # a new body <name>, the same
+}                                              # as this one is now
+
 move <name> {
   body = <body>                                # the body moved, from here on
   along = x | y | z | vector(<dx>, <dy>, <dz>) # with a distance, or
@@ -275,7 +279,8 @@ A face is named by the feature that made it: `end(<feature>)` and
 <curve>)` the face it swept from a sketch curve. A face later split by other
 features still answers to its name, and every piece is chosen. Faces that
 features joined into one, lying flush, are `merged(<face>, <face>, ...)`,
-by the faces they were. A selection
+by the faces they were. A copied body's face is `of(<copy>, <face>)`, by
+the original's face it is a copy of. A selection
 that finds nothing is an error. A convex edge loses material and a concave
 one gains it. Edges handled so far are straight edges between flat faces,
 and circles where a flat face meets a cylinder square to it, such as the

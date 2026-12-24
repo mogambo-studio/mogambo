@@ -644,7 +644,7 @@ impl Parser {
                     (ItemKind::Expect(e), self.end_line()?)
                 }
                 "extrude" | "revolve" | "sweep" | "loft" | "shell" | "pattern" | "mirror"
-                | "fillet" | "chamfer" | "hole" | "combine" | "move" => {
+                | "fillet" | "chamfer" | "hole" | "combine" | "move" | "copy" => {
                     let (f, note) = self.feature(word)?;
                     (ItemKind::Feature(Box::new(f)), note)
                 }
@@ -698,7 +698,7 @@ impl Parser {
                 normal: Box::new(normal),
                 x: Box::new(x),
             }
-        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side"))
+        } else if matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "end" | "start" | "side" | "merged" | "of"))
         {
             Plane::Face(self.expr()?)
         } else {

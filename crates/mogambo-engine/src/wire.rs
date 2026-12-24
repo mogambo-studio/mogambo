@@ -331,6 +331,10 @@ impl Command {
                 operation: f.opt("operation", operation)?.unwrap_or_default(),
                 body: f.opt("body", string)?,
             },
+            "body.copy" => Self::BodyCopy {
+                id: f.req("id", string)?,
+                body: f.req("body", string)?,
+            },
             "body.move" => Self::BodyMove {
                 id: f.req("id", string)?,
                 body: f.req("body", string)?,

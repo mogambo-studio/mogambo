@@ -241,6 +241,16 @@ pub enum Command {
         blend: BlendSpec,
     },
 
+    /// Makes a body that is a copy of another as it is now. Its faces are
+    /// named as the copy's instances of the original's:
+    /// `copy[1]{box:cap.end}`.
+    BodyCopy {
+        /// Identifier for the new feature, and the new body.
+        id: String,
+        /// The body copied.
+        body: String,
+    },
+
     /// Moves a body by a rigid motion, as a feature: what was built before
     /// is where it was, and what is built after finds the body moved.
     BodyMove {

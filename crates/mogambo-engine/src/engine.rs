@@ -83,6 +83,8 @@ pub(crate) enum Shape {
     },
     /// Bodies read from a file, kept as read.
     Import { bodies: Vec<(String, Body)> },
+    /// A new body: another as it stands, its parts named as instances.
+    Copy { source: String },
     /// The feature's body, moved.
     Move { motion: Transform3 },
     /// Another body, joined to this feature's body, cut from it or
@@ -169,6 +171,7 @@ impl Engine {
             | Command::FeatureShell { .. }
             | Command::BodyCombine { .. }
             | Command::BodyMove { .. }
+            | Command::BodyCopy { .. }
             | Command::ImportStep { .. }
             | Command::MeasureMass { .. }
             | Command::MeasureInterference { .. }

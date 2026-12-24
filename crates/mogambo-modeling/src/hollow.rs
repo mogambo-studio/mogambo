@@ -44,6 +44,8 @@ pub enum HollowError {
     BadThickness(f64),
     /// A face or edge of a kind not hollowed yet, by name.
     Unsupported(String),
+    /// What was asked cannot be done to this body at all, said in full.
+    Impossible(String),
     /// The walls would meet: nothing is left inside to hollow.
     TooThick,
     /// A slab could not be made.
@@ -60,6 +62,7 @@ impl fmt::Display for HollowError {
                 f,
                 "{what}: bodies are hollowed so far when their faces are flat, round holes and bosses, cones, or rounds along edges with their corners, and their inside corners are square steps"
             ),
+            Self::Impossible(why) => f.write_str(why),
             Self::TooThick => f.write_str("the walls would meet: there is nothing left to hollow"),
             Self::Tool(why) => write!(f, "a wall could not be made: {why}"),
             Self::Boolean(e) => write!(f, "{e}"),
@@ -629,7 +632,7 @@ fn flat_outline(work: &Work<'_>, f: FaceId, lift: f64) -> Result<(Sketch, Frame3
                 let run = (to[1] - from[1]) * out[0] - (to[0] - from[0]) * out[1];
                 if run <= tol.resolution() {
                     return Err(HollowError::Unsupported(format!(
-                        "an edge of {name} would shrink to nothing"
+                        "an edge of {name} {GONE}"
                     )));
                 }
             }
@@ -684,6 +687,9 @@ fn flat_outline(work: &Work<'_>, f: FaceId, lift: f64) -> Result<(Sketch, Frame3
     Ok((sketch, frame))
 }
 
+/// How a push that would do away with an edge of its face is refused.
+const GONE: &str = "would shrink to nothing";
+
 /// Moves flat face `face` of `body` out by `distance`, or in if it is
 /// negative: what its outline sweeps is joined to the body or cut from it,
 /// so the faces that stand square to it carry on or are cut back. The
@@ -730,7 +736,14 @@ pub fn push_face(
         )));
     }
     let (sketch, frame) = flat_outline(&start, face, near)?;
-    let (moved, moved_frame) = flat_outline(&end, face, far)?;
+    let (moved, moved_frame) = match flat_outline(&end, face, far) {
+        // The outline loses an edge on the way: what is added is then
+        // worked out from the planes of the faces round it.
+        Err(HollowError::Unsupported(why)) if outwards && why.ends_with(GONE) => {
+            return push_closing(feature, body, face, distance, why);
+        }
+        other => other?,
+    };
     // Square to its neighbours, the outline is swept straight; where any
     // of them leans, what is added or cut runs from the outline as it is
     // to the outline as the neighbours, carried on, leave it.
@@ -1678,7 +1691,7 @@ fn push_round(
         radius + distance
     };
     if moved <= proud {
-        return Err(HollowError::Unsupported(format!(
+        return Err(HollowError::Impossible(format!(
             "pushed {distance}, {name} would close up, its radius being {radius}: delete it instead"
         )));
     }
@@ -1731,6 +1744,203 @@ fn push_round(
         BooleanOp::Subtract
     };
     boolean(body, &tool, op)
+        .map_err(HollowError::Boolean)?
+        .ok_or(HollowError::TooThick)
+}
+
+/// What is left of a large square when it is cut back to one side of each
+/// of `lines`, a line being the points `p` with `a . p <= b`: its corners
+/// in order.
+fn clipped(lines: &[([f64; 2], f64)], half: f64) -> Vec<[f64; 2]> {
+    let mut shape = vec![[-half, -half], [half, -half], [half, half], [-half, half]];
+    for &(a, b) in lines {
+        let over = |p: [f64; 2]| a[0] * p[0] + a[1] * p[1] - b;
+        let mut next = Vec::with_capacity(shape.len() + 1);
+        for i in 0..shape.len() {
+            let (p, q) = (shape[i], shape[(i + 1) % shape.len()]);
+            let (dp, dq) = (over(p), over(q));
+            if dp <= 0.0 {
+                next.push(p);
+            }
+            if (dp < 0.0 && dq > 0.0) || (dp > 0.0 && dq < 0.0) {
+                let t = dp / (dp - dq);
+                next.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            }
+        }
+        shape = next;
+        if shape.len() < 3 {
+            return Vec::new();
+        }
+    }
+    shape
+}
+
+/// The area of a shape given by its corners in order.
+fn area_of(shape: &[[f64; 2]]) -> f64 {
+    let twice: f64 = (0..shape.len())
+        .map(|i| {
+            let (p, q) = (shape[i], shape[(i + 1) % shape.len()]);
+            p[0] * q[1] - p[1] * q[0]
+        })
+        .sum();
+    twice.abs() / 2.0
+}
+
+/// Moves flat face `face` out by `distance` when the faces round it,
+/// carried on, close in so far that the face loses an edge on the way, or
+/// is brought to an edge or a point exactly there. What is added is what
+/// lies over the face, under where it is to be, and inside the plane of
+/// every face round it. So far for a face with one outline of straight
+/// edges that bulges nowhere inwards, standing out from flat faces all
+/// round; `why` is said otherwise.
+fn push_closing(
+    feature: &str,
+    body: &Body,
+    face: FaceId,
+    distance: f64,
+    why: String,
+) -> Result<Body, HollowError> {
+    let tol = *body.tolerance();
+    let work = Work {
+        body,
+        thickness: distance,
+        proud: 1000.0 * tol.resolution(),
+        push: Some((true, 0.0)),
+        leaned: core::cell::Cell::new(false),
+    };
+    let name = work.name(face);
+    let not_yet = || HollowError::Unsupported(why.clone());
+    let (Surface::Plane(plane), [outline]) = (
+        body.surface(body.face(face).surface()),
+        body.face(face).loops(),
+    ) else {
+        return Err(not_yet());
+    };
+    let coedges = body.loop_(*outline).coedges();
+    let first = body.vertex(body.coedge_start(coedges[0])).point();
+    let n = work.outward(face, first);
+    let frame = Frame3::new(first, n, plane.frame().x()).ok_or_else(not_yet)?;
+    // Each edge: where it starts, and the plane of the face across it, by
+    // a point and the way out of the body.
+    let mut corners = Vec::new();
+    let mut planes = Vec::new();
+    for &c in coedges {
+        let Meeting {
+            point,
+            m,
+            neighbour,
+            ..
+        } = work.meeting(c, face)?;
+        let straight = matches!(
+            body.curve(body.edge(body.coedge(c).edge()).curve()),
+            Curve::Line(_)
+        );
+        let flat = matches!(
+            body.surface(body.face(neighbour).surface()),
+            Surface::Plane(_)
+        );
+        if !straight || !flat || work.inside_corner(c, face)? {
+            return Err(not_yet());
+        }
+        let start = body.vertex(body.coedge_start(c)).point();
+        let along = (body.vertex(body.coedge_end(c)).point() - start)
+            .normalized()
+            .ok_or_else(not_yet)?;
+        let [x, y, _] = frame.to_local(start);
+        corners.push([x, y]);
+        planes.push((point, m, along));
+    }
+    let count = corners.len();
+    let turns: Vec<f64> = (0..count)
+        .map(|i| {
+            let (p, q, r) = (
+                corners[i],
+                corners[(i + 1) % count],
+                corners[(i + 2) % count],
+            );
+            (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])
+        })
+        .collect();
+    if !(turns.iter().all(|&t| t > 0.0) || turns.iter().all(|&t| t < 0.0)) {
+        return Err(not_yet());
+    }
+    let reach = body
+        .vertex_ids()
+        .map(|v| body.vertex(v).point().distance(first))
+        .fold(distance, f64::max);
+    let large = 4.0 * (reach + distance);
+    // The face as it would be at a height: inside every plane there.
+    let left = |height: f64| {
+        let lines: Vec<([f64; 2], f64)> = planes
+            .iter()
+            .map(|&(point, m, _)| {
+                (
+                    [m.dot(frame.x()), m.dot(frame.y())],
+                    m.dot(point - first) - height * m.dot(n),
+                )
+            })
+            .collect();
+        area_of(&clipped(&lines, large))
+    };
+    // Something of the face is left where it is to be, or it comes to an
+    // edge or a point just there: else the faces round it have met before,
+    // and it can go no further than that.
+    let some = tol.resolution() * reach;
+    let top = if left(distance) > some {
+        distance
+    } else {
+        let (mut low, mut high) = (0.0, distance);
+        for _ in 0..80 {
+            let middle = (low + high) / 2.0;
+            if left(middle) > 0.0 {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        if distance - low > 10.0 * tol.resolution() {
+            // To a billionth, so that 20 is not said as 19.999999999999996.
+            let met = (low * 1e9).round() / 1e9;
+            return Err(HollowError::Impossible(format!(
+                "the faces round {name} meet {met} out from it, and it cannot be pushed further than that"
+            )));
+        }
+        distance + reach
+    };
+    let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+    let square = |half: f64| -> Result<Sketch, HollowError> {
+        let mut sketch = Sketch::new(tol);
+        for (i, p) in [[-half, -half], [half, -half], [half, half], [-half, half]]
+            .iter()
+            .enumerate()
+        {
+            sketch
+                .add_point(&format!("q{i}"), p[0], p[1])
+                .map_err(fail)?;
+        }
+        for i in 0..4 {
+            sketch
+                .add_line(
+                    &format!("s{i}"),
+                    &format!("q{i}"),
+                    &format!("q{}", (i + 1) % 4),
+                )
+                .map_err(fail)?;
+        }
+        Ok(sketch)
+    };
+    let tool_failed = |e: crate::ExtrudeError| HollowError::Tool(format!("over {name}: {e}"));
+    let mut tool = extrude(feature, feature, &square(large)?, frame, top).map_err(tool_failed)?;
+    for (i, &(point, m, along)) in planes.iter().enumerate() {
+        let beyond = Frame3::new(point, m, along).ok_or_else(not_yet)?;
+        let id = format!("{feature}_side{i}");
+        let outside =
+            extrude(&id, &id, &square(4.0 * large)?, beyond, 4.0 * large).map_err(tool_failed)?;
+        tool = boolean(&tool, &outside, BooleanOp::Subtract)
+            .map_err(HollowError::Boolean)?
+            .ok_or_else(not_yet)?;
+    }
+    boolean(body, &tool, BooleanOp::Union)
         .map_err(HollowError::Boolean)?
         .ok_or(HollowError::TooThick)
 }

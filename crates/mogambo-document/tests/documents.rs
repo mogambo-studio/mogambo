@@ -2136,10 +2136,67 @@ fn faces_pushed_between_leaning_neighbours() {
         assert!(r.error.is_none(), "{what}: {:?}", r.error);
         assert!(r.is_ok(), "{what}: {:?}", r.expectations);
     }
-    // Pushed out by 20 or more the sloping sides meet and the top is gone.
-    let text = format!("{HEAD}{bar}push moved {{\n  face = side(bar, top)\n  distance = 20\n}}\n");
+    // Pushed out by 20 the sloping sides meet along a ridge and the top is
+    // gone: by hand a bar whose section is a triangle 40 wide and 40 high,
+    // with five faces, its sloping sides each the root of 20^2 + 40^2 long.
+    let text = format!(
+        "{HEAD}{bar}push moved {{\n  face = side(bar, top)\n  distance = 20\n}}\n\nexpect volume(bar) = 8000 within 0.0000001 %\nexpect area(bar) = {} within 0.0000001 %\nexpect faces(bar) = 5\n",
+        2.0 * 800.0 + 400.0 + 2.0 * 10.0 * 2000.0_f64.sqrt()
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "to the ridge: {:?}", r.error);
+    assert!(r.is_ok(), "to the ridge: {:?}", r.expectations);
+    // Further than that it cannot go, and says where the sides meet.
+    let text = format!("{HEAD}{bar}push moved {{\n  face = side(bar, top)\n  distance = 25\n}}\n");
     let e = build(&text).error.unwrap();
-    assert!(e.message.contains("shrink to nothing"), "{}", e.message);
+    assert!(e.message.contains("meet 20"), "{}", e.message);
+}
+
+#[test]
+fn a_pushed_face_loses_an_edge() {
+    // A block that tapers, every side leaning in at 45 degrees. Its foot
+    // is a trapezium, 40 wide in front, 8 wide 30 behind; at a height h
+    // every side has come in by h, so the front is at y = h, the back at
+    // y = 30 - h, and the slanting sides, which run 16 across for 30 back
+    // and so are 34 long, are at x = (16 y + 34 h) / 30 and its mirror
+    // in x = 20. The back edge is then 8 - 1.2 h wide and is gone at
+    // h = 20/3, above which the section is a triangle.
+    //   Up to 20/3 the section is (24 - 34 h / 15)(30 - 2 h), whose sum
+    // from 0 to a is 720 a - 58 a^2 + 68 a^3 / 45. Above, with
+    // w = 40 - 10 h / 3 the width in front, the triangle is 15 w^2 / 32,
+    // whose sum from a to b is (w(a)^3 - w(b)^3) 3 / 64.
+    //   The block is made 3 high, and its top pushed out by 5, to 8, past
+    // where the back edge goes: its top is then a triangle, and it has
+    // six faces, the back one now a triangle ending at a point.
+    let below = |a: f64| 720.0 * a - 58.0 * a * a + 68.0 * a * a * a / 45.0;
+    let front = |h: f64| 40.0 - 10.0 * h / 3.0;
+    let cube = |w: f64| w * w * w;
+    let above = |a: f64, b: f64| (cube(front(a)) - cube(front(b))) * 3.0 / 64.0;
+    let block = "sketch foot on xy {\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (24, 30)\n  point d at (16, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nsketch head on plane(origin: (0, 0, 3), normal: (0, 0, 1), x: (1, 0, 0)) {\n  point a at (5, 3)\n  point b at (35, 3)\n  point c at (22.2, 27)\n  point d at (17.8, 27)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}\n\nloft taper {\n  sketch = foot\n  to = head\n}\n\n";
+    let made = format!(
+        "{HEAD}{block}expect volume(taper) = {} within 0.0000001 %\nexpect faces(taper) = 6\n",
+        below(3.0)
+    );
+    let r = build(&made);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    let pushed = format!(
+        "{HEAD}{block}push higher {{\n  face = at(taper, 20, 10, 3)\n  distance = 5\n}}\n\nexpect volume(taper) = {} within 0.0000001 %\nexpect faces(taper) = 6\n",
+        below(20.0 / 3.0) + above(20.0 / 3.0, 8.0)
+    );
+    let r = build(&pushed);
+    assert!(r.error.is_none(), "{:?}", r.error);
+    assert!(r.is_ok(), "{:?}", r.expectations);
+    // A 40 by 30 by 10 block with one edge chamfered by 2: the chamfer
+    // is root 2 in from the edge it took away, and pushed out by that it
+    // comes to the edge again: by hand the block as it was.
+    let text = format!(
+        "{HEAD}sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line ab from a to b\n  line bc from b to c\n  line cd from c to d\n  line da from d to a\n}}\n\nextrude plate {{\n  sketch = base\n  distance = 10\n}}\n\nchamfer cut {{\n  body = plate\n  edges = edge(end(plate), side(plate, ab))\n  distance = 2\n}}\n\npush back {{\n  face = at(plate, 20, 1, 9)\n  distance = {}\n}}\n\nexpect volume(plate) = 12000 within 0.0000001 %\nexpect area(plate) = 3800 within 0.0000001 %\nexpect faces(plate) = 6\n",
+        2.0_f64.sqrt()
+    );
+    let r = build(&text);
+    assert!(r.error.is_none(), "chamfer: {:?}", r.error);
+    assert!(r.is_ok(), "chamfer: {:?}", r.expectations);
 }
 
 #[test]

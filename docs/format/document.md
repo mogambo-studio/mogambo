@@ -402,8 +402,13 @@ round, run straight on, and flat faces that lean are carried on in their
 own planes, so the face grows or shrinks as it goes. The wall of a round
 hole or boss is pushed too, which changes its radius: a boss grows as its
 wall moves out, and a hole, whose wall faces its own axis, narrows. The
-wall must be a whole cylinder ending on flat faces square to it. A push
-that would shrink an edge of a flat face to nothing, or close a hole, is
+wall must be a whole cylinder ending on flat faces square to it. A flat
+face pushed out between faces that close in may lose an edge on the way,
+and goes on with those it has left; it may be pushed as far as where the
+faces round it meet, in an edge or a point, which puts back a corner that
+a chamfer took away. That is so far for a face with one outline of
+straight edges, bulging nowhere inwards, between flat faces. A push
+further than the faces round it allow, or one that would close a hole, is
 refused with the reason.
 
 A sweep moves its profile along the path, which must be tangent where its

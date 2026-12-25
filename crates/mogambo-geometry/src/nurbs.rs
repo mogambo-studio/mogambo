@@ -573,11 +573,22 @@ impl NurbsSurface {
     /// `within` of `p`, which no other point can be nearer than by more than
     /// `within`; otherwise those of the closest point.
     pub fn closest_parameters_near(&self, p: Point3, near: (f64, f64), within: f64) -> (f64, f64) {
+        self.parameters_from(p, near, within)
+            .unwrap_or_else(|| self.closest_parameters(p))
+    }
+
+    /// The parameters of `p`, found by going on from `near`: by Newton's
+    /// method from there, in the patch `near` is in and those beside it.
+    /// None if that reaches no point within `within` of `p`. Nothing is
+    /// looked for further off, so what is found is on the part of the
+    /// surface that `near` is on, where the nearest point of the whole
+    /// surface may be on another.
+    pub fn parameters_from(&self, p: Point3, near: (f64, f64), within: f64) -> Option<(f64, f64)> {
         let ((u0, u1), (v0, v1)) = self.domain();
         let near = (near.0.clamp(u0, u1), near.1.clamp(v0, v1));
         let (u, v) = self.refine(p, near.0, near.1);
         if self.point(u, v).distance(p) <= within {
-            return (u, v);
+            return Some((u, v));
         }
         // That looked in the patch `near` is in. The point may be just
         // over a knot line in the next, as each point of an edge is in
@@ -611,10 +622,7 @@ impl NurbsSurface {
                 }
             }
         }
-        match found {
-            Some((_, a, b)) => (a, b),
-            None => self.closest_parameters(p),
-        }
+        found.map(|(_, a, b)| (a, b))
     }
 
     /// The distance from `p` to the box around the control points of the

@@ -158,9 +158,21 @@ fn stray_edges(body: &Body, origin: Point3) -> (f64, f64) {
             let face = body.face(body.loop_(body.coedge(c).owner()).face());
             let surface = body.surface(face.surface());
             let (mut off, mut reach) = (0.0f64, 0.0f64);
+            // Each point's place on the face is followed from the one
+            // before, as the sums follow it: the nearest point of the
+            // whole face may be on another part of a face that folds
+            // back beside itself, and how far that is says nothing of
+            // how far the edge is off the face.
+            let mut before: Option<(f64, (f64, f64))> = None;
             for k in 0..=POINTS {
-                let p = curve.point(t0 + (t1 - t0) * f64::from(k) / f64::from(POINTS));
-                let (u, v) = surface.closest_parameters(p);
+                let t = t0 + (t1 - t0) * f64::from(k) / f64::from(POINTS);
+                let p = curve.point(t);
+                let followed = before.and_then(|from| {
+                    let mut halvings = 16u32;
+                    along(surface, curve, from, t, &mut halvings)
+                });
+                let (u, v) = followed.unwrap_or_else(|| surface.closest_parameters(p));
+                before = Some((t, (u, v)));
                 off = off.max(surface.point(u, v).distance(p));
                 reach = reach.max((p - origin).norm());
             }
@@ -172,6 +184,30 @@ fn stray_edges(body: &Body, origin: Point3) -> (f64, f64) {
         }
     }
     (volume, area)
+}
+
+/// Where the point of `curve` at `t` lies on `surface`, followed along
+/// the curve from `from`, a parameter and its place: by going on from
+/// that place, and where that reaches nothing, by finding the half way
+/// point first, with `halvings` of those to spend. None if it is not
+/// reached. Parameters are as the surface gives them, not unwrapped.
+fn along(
+    surface: &Surface,
+    curve: &Curve,
+    (from_t, from_uv): (f64, (f64, f64)),
+    t: f64,
+    halvings: &mut u32,
+) -> Option<(f64, f64)> {
+    if let Some(uv) = surface.parameters_from(curve.point(t), from_uv, ON_FACE) {
+        return Some(uv);
+    }
+    if *halvings == 0 || (t - from_t).abs() <= 1e-12 * (1.0 + t.abs()) {
+        return None;
+    }
+    *halvings -= 1;
+    let middle = (from_t + t) / 2.0;
+    let at_middle = along(surface, curve, (from_t, from_uv), middle, halvings)?;
+    along(surface, curve, (middle, at_middle), t, halvings)
 }
 
 /// How near the surface must be to a point of an edge, at the place found
@@ -450,6 +486,61 @@ impl FaceIntegrator<'_> {
             unwrap(u, previous.0, self.u_period),
             unwrap(v, previous.1, self.v_period),
         )
+    }
+
+    /// Where the point of `curve` at `t` lies on the face, followed along
+    /// the curve from `from`, a parameter of the curve and where its
+    /// point lies.
+    ///
+    /// On a freeform face the place is found by going on from the place
+    /// before. From far along the curve that may reach nothing, or the
+    /// wrong part of a face that folds back beside itself; so where it
+    /// reaches nothing the way there is halved, and the half way point
+    /// found first, until each step is short enough to land. There are
+    /// so many halvings to spend, and then the nearest point of the
+    /// whole face is taken, as it once always was.
+    fn follow(
+        &self,
+        curve: &mogambo_geometry::Curve,
+        from: (f64, (f64, f64)),
+        t: f64,
+    ) -> (f64, f64) {
+        if !matches!(self.surface, Surface::Nurbs(_)) {
+            return self.uv(curve.point(t), from.1);
+        }
+        let mut halvings = 64u32;
+        self.step(curve, from, t, &mut halvings)
+    }
+
+    fn step(
+        &self,
+        curve: &mogambo_geometry::Curve,
+        (from_t, from_uv): (f64, (f64, f64)),
+        t: f64,
+        halvings: &mut u32,
+    ) -> (f64, f64) {
+        let p = curve.point(t);
+        let wrap = |x: f64, period: Option<f64>| match period {
+            Some(period) => x.rem_euclid(period),
+            None => x,
+        };
+        let near = (
+            wrap(from_uv.0, self.u_period),
+            wrap(from_uv.1, self.v_period),
+        );
+        if let Some((u, v)) = self.surface.parameters_from(p, near, ON_FACE) {
+            return (
+                unwrap(u, from_uv.0, self.u_period),
+                unwrap(v, from_uv.1, self.v_period),
+            );
+        }
+        if *halvings == 0 || (t - from_t).abs() <= 1e-12 * (1.0 + t.abs()) {
+            return self.uv(p, from_uv);
+        }
+        *halvings -= 1;
+        let middle = (from_t + t) / 2.0;
+        let at_middle = self.step(curve, (from_t, from_uv), middle, halvings);
+        self.step(curve, (middle, at_middle), t, halvings)
     }
 
     /// `M(u, v)`: the integrands integrated over `u` from `u0`.
@@ -735,6 +826,8 @@ fn coedge_moments(
         _ => curve.period().map(|_| MAX_ANGLE),
     };
     let mut here = start;
+    // The parameter of the curve that `here` is the place of.
+    let mut here_at = from;
     // Each Gauss rule must see the surface parameters change smoothly. A
     // curve passing close to a pole sweeps through `u` quickly there, so
     // pieces are halved until neither parameter turns by more than
@@ -753,14 +846,14 @@ fn coedge_moments(
     if breaks.is_empty() {
         for k in 0..pieces {
             let a = from + step * k as f64;
-            split(curve, it, a, a + step, here, 0, &mut spans);
+            split(curve, it, a, a + step, (from, here), 0, &mut spans);
         }
     } else {
         let mut cuts = vec![from];
         cuts.extend(breaks);
         cuts.push(to);
         for w in cuts.windows(2) {
-            split(curve, it, w[0], w[1], here, 0, &mut spans);
+            split(curve, it, w[0], w[1], (from, here), 0, &mut spans);
         }
     }
     // Where nothing needed splitting, the nodes are computed exactly as
@@ -797,7 +890,8 @@ fn coedge_moments(
             let mut worst = [0.0_f64; 11];
             let mut at = |t: f64| {
                 let d = curve.derivatives(t);
-                here = it.uv(d.point, here);
+                here = it.follow(curve, (here_at, here), t);
+                here_at = t;
                 let dv = it.dv_dt(here.0, here.1, d.first);
                 it.across.set([0.0; 11]);
                 let inner = it.inner(here.0, here.1);
@@ -824,7 +918,8 @@ fn coedge_moments(
         for (a, b) in stretches() {
             let mut at = |t: f64| {
                 let d = curve.derivatives(t);
-                here = it.uv(d.point, here);
+                here = it.follow(curve, (here_at, here), t);
+                here_at = t;
                 let dv = it.dv_dt(here.0, here.1, d.first);
                 let mut m = Moments::default();
                 if dv != 0.0 {
@@ -838,14 +933,19 @@ fn coedge_moments(
     } else {
         for (t, w) in all {
             let d = curve.derivatives(t);
-            here = it.uv(d.point, here);
+            here = it.follow(curve, (here_at, here), t);
+            here_at = t;
             let dv = it.dv_dt(here.0, here.1, d.first);
             if dv != 0.0 {
                 total.add_scaled(&it.inner(here.0, here.1), w * dv);
             }
         }
     }
-    it.uv(body.vertex(body.coedge_end(c)).point(), here)
+    // To the end of the curve, followed; and from there to the vertex the
+    // edge ends at, which the next edge starts from. On a traced edge
+    // the two are a hair apart, and a loop is closed by its vertices.
+    let end = it.follow(curve, (here_at, here), to);
+    it.uv(body.vertex(body.coedge_end(c)).point(), end)
 }
 
 /// Appends to `out` pieces of `[a, b]` across which the curve's surface
@@ -855,7 +955,7 @@ fn split(
     it: &FaceIntegrator<'_>,
     a: f64,
     b: f64,
-    near: (f64, f64),
+    near: (f64, (f64, f64)),
     depth: u32,
     out: &mut Vec<(f64, f64)>,
 ) {
@@ -864,7 +964,8 @@ fn split(
         let d = it.surface.derivatives(p.0, p.1);
         d.du.norm() <= 1e-9 * d.dv.norm()
     };
-    let mut here = it.uv(curve.point(a), near);
+    let mut here = it.follow(curve, near, a);
+    let mut here_at = a;
     let (mut lo, mut hi) = (
         (f64::INFINITY, f64::INFINITY),
         (f64::NEG_INFINITY, f64::NEG_INFINITY),
@@ -872,7 +973,9 @@ fn split(
     let mut mid = here;
     for k in 0..=8 {
         if k > 0 {
-            here = it.uv(curve.point(a + (b - a) * f64::from(k) / 8.0), here);
+            let t = a + (b - a) * f64::from(k) / 8.0;
+            here = it.follow(curve, (here_at, here), t);
+            here_at = t;
         }
         if !pole(here) {
             lo = (lo.0.min(here.0), lo.1.min(here.1));
@@ -904,7 +1007,7 @@ fn split(
     }
     let m = (a + b) / 2.0;
     split(curve, it, a, m, near, depth + 1, out);
-    split(curve, it, m, b, mid, depth + 1, out);
+    split(curve, it, m, b, (m, mid), depth + 1, out);
 }
 
 #[cfg(test)]

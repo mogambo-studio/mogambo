@@ -436,7 +436,16 @@ fn a_blend_s_reach_is_worked_out_and_not_sampled() {
 /// x ds, both by Simpson's rule.
 #[test]
 fn a_cup_that_folds_back_at_its_rim_is_measured() {
-    for top in [[3.0, 36.0], [3.0, 360.0], [30.0, 360.0], [3.0, -50.0]] {
+    // The first two do not fold: their walls lean apart all the way.
+    for top in [
+        [3.0, 3.0],
+        [3.0, 12.0],
+        [3.0, 36.0],
+        [3.0, 100.0],
+        [3.0, 360.0],
+        [30.0, 360.0],
+        [3.0, -50.0],
+    ] {
         let points = [[0.0, 0.0], top, [0.0, 6.0]];
         let chord = |a: [f64; 2], b: [f64; 2]| (sq(b[0] - a[0]) + sq(b[1] - a[1])).sqrt();
         let (h1, h2) = (chord(points[0], points[1]), chord(points[1], points[2]));
@@ -512,6 +521,17 @@ fn a_cup_that_folds_back_at_its_rim_is_measured() {
             "through {top:?}: area {} is {:e} from {skin} and says it may be {:e} out",
             m.area,
             (m.area - skin).abs(),
+            m.area_error
+        );
+        // And what it says is no more than such a body warrants. Cups
+        // that were right to their last figure once said they might be
+        // out by several times their volume: the allowance for an edge
+        // off its face had measured how far each edge was from the
+        // other side of the fold.
+        assert!(
+            m.volume_error <= 1e-9 * by_hand && m.area_error <= 1e-2 * skin,
+            "through {top:?}: said to be out by {:e} in {by_hand} and {:e} in {skin}",
+            m.volume_error,
             m.area_error
         );
     }

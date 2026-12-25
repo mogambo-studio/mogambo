@@ -337,13 +337,29 @@ up and meeting at the rim; near the rim the nearest point of the face
 to a point of one side is on the other, a band of the wall either side
 of the rim was never summed, and the cup measured 79.25 for 82.41, with
 0.13 said for what it might be out by. Followed along, it measures
-82.408614 to its last figure, as do the same cup 36 high, 360 high and
-ten times as wide, and turned downward. One, 100 high, is still out, by
-1.87, under a doubt that covers it many times over: another place in
-the measure still asks for the nearest point. That, and doubts that are
-said far larger than they are for such cups, wait for edges carried on
-their faces in the faces' own parameters, which is the end of all of
-this.
+82.408614 to its last figure.
+
+Going on from the point before is not enough where the points are far
+apart, as the places a sum is taken at are: from far along the edge the
+search may reach nothing, and the nearest point of the whole face,
+which it then fell back to, is itself not to be trusted where two parts
+of a face lie closer than the grid it is looked for on. So the edge is
+gone along: where a step reaches nothing the half way point is found
+first, and so on down, with 64 halvings to spend on a step. The
+allowance for an edge off its face follows the edge the same way; it
+had measured how far each edge was from the other side of the fold, and
+cups right to their last figure said they might be out by several times
+their volume. Seven such cups, 3 to 360 high, one ten times as wide and
+one turned downward, are each right to a part in a thousand million and
+say they may be out by less than that.
+
+What still asks for the nearest point of the whole face is where a
+loop starts and where it leaves a pole: a vertex has no point before
+it. A face that folds back onto one of its own vertices could still be
+misplaced there. That waits for edges carried on their faces in the
+faces' own parameters, which is the end of all of this and is the next
+large piece of work: the measure, healing and meshing all rest on
+it.
 
 The length of an edge, which the allowance below uses, is summed by
 halving until it settles. On an edge that would not settle it halved

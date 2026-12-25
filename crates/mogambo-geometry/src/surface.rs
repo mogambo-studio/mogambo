@@ -395,6 +395,17 @@ impl Surface {
         }
     }
 
+    /// The parameters of `p`, a point meant to be on the surface, found
+    /// by going on from `near` and not otherwise: None if a freeform
+    /// surface has no point within `within` of `p` that is reached from
+    /// there. Any other surface has one place for a point, and gives it.
+    pub fn parameters_from(&self, p: Point3, near: (f64, f64), within: f64) -> Option<(f64, f64)> {
+        match self {
+            Self::Nurbs(n) => n.parameters_from(p, near, within),
+            _ => Some(self.closest_parameters(p)),
+        }
+    }
+
     /// The parameters of the point on the surface closest to `p`.
     ///
     /// Periodic parameters are returned in `[0, 2π)`. Where several points

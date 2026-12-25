@@ -118,7 +118,7 @@ A blend of a straight edge (`blend`): a prism along the edge.
 | Taken for granted | Kind | Where |
 |---|---|---|
 | The faces beside it are flat and meet at an angle | checked | "not one blends handle yet", "are tangent" |
-| The blend is no wider than either face, anywhere along the edge | checked | "would reach ... across face": at three places along the edge, and against every other edge of the two faces, gone along at 33 points each; the second found by the fuzz |
+| The blend is no wider than either face, anywhere along the edge | checked | "would reach ... across face": at three places along the edge, and against every other edge of the two faces, by the least distance between the two edges; the second found by the fuzz |
 | It does not overlap another on the face between | checked | "would overlap" |
 | The edge ends on a flat face square to it, or at a corner a ball rounds | checked | "ends on face"; found by the tests |
 
@@ -134,6 +134,29 @@ Hollowing (`hollow`) was gone through for the parts the edits above
 share with it, `chain` and `past`, and not otherwise: it has its own set
 of tests, 25 right and 19 impossible cases refused, and an audit of its
 own is still to do.
+
+## Worked out, not looked for
+
+A check that goes along an edge and looks at so many places finds how
+things are at those places. Twice that was taken for how they are: a
+blend's width tried at three places, and then another edge's nearness
+tried at 33. A hole of radius 100 whose rim comes within 0.3 of an edge
+is never seen nearer than 0.78 at 33 places round it.
+
+So where it can be worked out it is. The least distance between two
+edges that are each straight or an arc of a circle is found from their
+ends, where they cross, and the few places in the middle of both that
+their shapes fix (`crates/mogambo-modeling/src/nearest.rs`): for two
+straight edges anywhere; for a straight edge and an arc where the edge
+lies across the circle's axis or along it; for two arcs in one plane or
+in planes side by side. Those are the edges of flat faces and of round
+walls square to them. It agrees with going along both edges at 601
+places each on 800 pairs made at random, 24 of them crossing, and is
+never over it.
+
+Going along an edge is left for edges that are traced or splines, and
+for pairs askew to one another, and there it is an allowance and not a
+proof, as record 0017 says of the same thing in a measure.
 
 ## How it is kept
 

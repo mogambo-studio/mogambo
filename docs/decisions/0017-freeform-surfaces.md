@@ -326,6 +326,32 @@ a document counts it against itself: it is met only if the difference and
 what the measure may be out by are together within its tolerance. No part
 in the tests or the golden reports has anything unsettled.
 
+Where an edge lies on a freeform face is found, for each point of the
+edge, from where the point before it lay: the surface's own parameters
+are followed along the edge, into the next patch where the edge crosses
+a knot line. It was once the nearest point of the whole face, which is
+not always the edge's. A cup whose wall folds back at its rim, the
+spline through (0, 0), (3, 360) and (0, 6) turned about the line through
+its ends, has the two sides of its wall beside one another all the way
+up and meeting at the rim; near the rim the nearest point of the face
+to a point of one side is on the other, a band of the wall either side
+of the rim was never summed, and the cup measured 79.25 for 82.41, with
+0.13 said for what it might be out by. Followed along, it measures
+82.408614 to its last figure, as do the same cup 36 high, 360 high and
+ten times as wide, and turned downward. One, 100 high, is still out, by
+1.87, under a doubt that covers it many times over: another place in
+the measure still asks for the nearest point. That, and doubts that are
+said far larger than they are for such cups, wait for edges carried on
+their faces in the faces' own parameters, which is the end of all of
+this.
+
+The length of an edge, which the allowance below uses, is summed by
+halving until it settles. On an edge that would not settle it halved
+forty deep on every side and never came back: the measure of the cup
+above did not end, which a fuzz of scripts found. It has so many
+halvings to spend on the whole curve now, and takes each stretch as it
+stands when they are spent.
+
 An edge can put a measure out too, and that was not counted. A face is
 summed out to its edges; an edge with no closed form, traced where two
 surfaces cross or read from a file as a spline, lies on its faces only

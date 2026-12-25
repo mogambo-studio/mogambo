@@ -174,6 +174,12 @@ fn stray_edges(body: &Body, origin: Point3) -> (f64, f64) {
     (volume, area)
 }
 
+/// How near the surface must be to a point of an edge, at the place found
+/// by going on from the place before, for that place to be taken as the
+/// point's: more than a traced edge strays from its face, and far less
+/// than two parts of a face that a tool could make stand apart.
+const ON_FACE: f64 = 1e-6;
+
 /// The contribution of one face to the volume its shell encloses. Summed
 /// over a closed shell, it is the shell's signed volume. Zero if the face
 /// cannot be integrated.
@@ -424,7 +430,22 @@ struct FaceIntegrator<'a> {
 impl FaceIntegrator<'_> {
     /// Parameters of `p`, unwrapped to lie nearest `previous`.
     fn uv(&self, p: Point3, previous: (f64, f64)) -> (f64, f64) {
-        let (u, v) = self.surface.closest_parameters(p);
+        // On a freeform face the place is looked for from the place
+        // before it along the edge, and taken if the surface is at `p`
+        // there. The nearest point of the whole face may be on another
+        // part of it: where a face folds back beside itself, as the wall
+        // of a cup does at its rim, the other side of the fold is as
+        // near as makes no difference, and a stretch of the edge taken
+        // for that side is a stretch of the face not summed.
+        let wrap = |x: f64, period: Option<f64>| match period {
+            Some(period) => x.rem_euclid(period),
+            None => x,
+        };
+        let near = (
+            wrap(previous.0, self.u_period),
+            wrap(previous.1, self.v_period),
+        );
+        let (u, v) = self.surface.closest_parameters_near(p, near, ON_FACE);
         (
             unwrap(u, previous.0, self.u_period),
             unwrap(v, previous.1, self.v_period),

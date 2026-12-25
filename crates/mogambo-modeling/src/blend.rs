@@ -531,15 +531,25 @@ pub fn blend(
                     }
                     let [a, b] = other.interval();
                     let path = body.curve(other.curve());
-                    for k in 0..=32 {
-                        let p = path.point(a + (b - a) * f64::from(k) / 32.0);
-                        if nearest(p) < reach - 10.0 * tol.resolution() {
-                            return Err(BlendError::TooWide(
-                                name.clone(),
-                                body.names().text(body.face(face).name()).to_owned(),
-                                reach,
-                            ));
-                        }
+                    // Exactly, where both are straight or arcs and stand
+                    // to one another in a way that has an exact answer.
+                    // Otherwise by going along the other edge: at 33
+                    // places, which finds how near those places are and
+                    // may miss a nearer one between two of them. That is
+                    // left only for edges that are traced or splines, or
+                    // askew to this one.
+                    let near = crate::nearest::least_distance(&curve, [t0, t1], path, [a, b])
+                        .unwrap_or_else(|| {
+                            (0..=32)
+                                .map(|k| nearest(path.point(a + (b - a) * f64::from(k) / 32.0)))
+                                .fold(f64::INFINITY, f64::min)
+                        });
+                    if near < reach - 10.0 * tol.resolution() {
+                        return Err(BlendError::TooWide(
+                            name.clone(),
+                            body.names().text(body.face(face).name()).to_owned(),
+                            reach,
+                        ));
                     }
                 }
             }

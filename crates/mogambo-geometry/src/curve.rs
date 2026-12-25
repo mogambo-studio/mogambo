@@ -248,10 +248,15 @@ impl Curve {
                 let mut cuts = vec![lo];
                 cuts.extend(self.breaks(lo, hi));
                 cuts.push(hi);
+                // The length by one rule a stretch, to say what is small
+                // beside it; then each stretch halved until it settles,
+                // with so many halvings to spend among them all.
+                let rough: f64 = cuts.windows(2).map(|w| self.rule(w[0], w[1])).sum();
+                let mut work = 20_000u32;
                 cuts.windows(2)
                     .map(|w| {
                         let whole = self.rule(w[0], w[1]);
-                        self.settled(w[0], w[1], whole, 0)
+                        self.settled(w[0], w[1], whole, (rough, 0), &mut work)
                     })
                     .sum()
             }
@@ -275,14 +280,36 @@ impl Curve {
     }
 
     /// The length between `a` and `b`, halved until halving again changes
-    /// it by less than a part in 10^13, forty times at most.
-    fn settled(&self, a: f64, b: f64, whole: f64, depth: u32) -> f64 {
+    /// it by less than a part in 10^13 of itself, or by nothing that
+    /// shows beside the whole curve's length `rough`.
+    ///
+    /// It always ends. A stretch that will not settle, as one with a
+    /// cusp in it or one whose speed is not a number, was once halved
+    /// forty deep on every side, which is more halvings than there is
+    /// time for; now there are `work` halvings for the whole curve, and
+    /// when they are spent each stretch is taken as it stands.
+    fn settled(
+        &self,
+        a: f64,
+        b: f64,
+        whole: f64,
+        (rough, depth): (f64, u32),
+        work: &mut u32,
+    ) -> f64 {
         let mid = (a + b) / 2.0;
         let (left, right) = (self.rule(a, mid), self.rule(mid, b));
-        if depth >= 40 || (left + right - whole).abs() <= 1e-13 * (left + right) {
-            return left + right;
+        let (sum, change) = (left + right, (left + right - whole).abs());
+        if depth >= 40
+            || *work == 0
+            || !change.is_finite()
+            || change <= 1e-13 * sum
+            || change <= 1e-16 * rough
+        {
+            return sum;
         }
-        self.settled(a, mid, left, depth + 1) + self.settled(mid, b, right, depth + 1)
+        *work -= 1;
+        self.settled(a, mid, left, (rough, depth + 1), work)
+            + self.settled(mid, b, right, (rough, depth + 1), work)
     }
 
     /// The parameter of the point on the curve closest to `p`.

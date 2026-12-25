@@ -13,6 +13,7 @@ mod hollow;
 mod loft;
 mod mass;
 mod mesh;
+mod nearest;
 mod offset;
 mod profile;
 mod revolve;

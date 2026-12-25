@@ -82,6 +82,10 @@ fn face(body: &Body, name: &str) -> FaceId {
         })
 }
 
+fn sq(x: f64) -> f64 {
+    x * x
+}
+
 fn volume(body: &Body) -> f64 {
     mass_properties(body).unwrap().volume
 }
@@ -324,5 +328,191 @@ fn a_rim_is_rounded_only_where_it_is_whole() {
         Err(BlendError::Part(_)) => {}
         Err(e) => panic!("a rim in pieces: {e}"),
         Ok(b) => panic!("a rim in pieces: built, {}", volume(&b)),
+    }
+}
+
+/// How near another edge comes to the one blended is worked out, not
+/// looked for at places along it. A plate 500 by 300, turned a little,
+/// and a hole of radius 100 whose rim comes within 0.3 of the top edge
+/// of one long side: nearer than a round of 0.5 reaches. Gone along at 33
+/// places the rim is never seen nearer than 0.78, the nearest place
+/// falling half way between two of them; and the three places along the
+/// edge where the blend's width is tried are all well clear of it.
+#[test]
+fn a_blend_s_reach_is_worked_out_and_not_sampled() {
+    // The plate is turned by 5.625 degrees, half of one of the 32 steps
+    // round the hole's rim, so that the rim's nearest place to the side
+    // is half way between two of them.
+    let (sin, cos) = mogambo_math::scalar::sin_cos(PI / 32.0);
+    let corner = |along: f64, across: f64| [along * cos - across * sin, along * sin + across * cos];
+    let mut sk = Sketch::new(Tolerance::default());
+    for (p, [x, y]) in [
+        ("a", corner(0.0, 0.0)),
+        ("b", corner(500.0, 0.0)),
+        ("c", corner(500.0, 300.0)),
+        ("d", corner(0.0, 300.0)),
+    ] {
+        sk.add_point(p, x, y).unwrap();
+    }
+    for (l, a, b) in [
+        ("l1", "a", "b"),
+        ("l2", "b", "c"),
+        ("l3", "c", "d"),
+        ("l4", "d", "a"),
+    ] {
+        sk.add_line(l, a, b).unwrap();
+    }
+    let plate = extrude("plate", "s", &sk, Frame3::WORLD, 10.0).unwrap();
+    // The hole: 100.3 in from the side, four tenths of the way along it.
+    let [x, y] = corner(200.0, 100.3);
+    let centre = Point3::new(x, y, 0.0);
+    let hole = rod("bore", centre, Vec3::Z, Vec3::X, 100.0, 10.0);
+    let bored = cut(&plate, &hole);
+    close(
+        "the plate with its hole",
+        volume(&bored),
+        10.0 * (500.0 * 300.0 - PI * 1e4),
+    );
+    // What going along the rim at 33 places would find: the nearest of
+    // them to the side, which is more than the round reaches.
+    let seen = (0..=32)
+        .map(|k| {
+            let (s, c) = mogambo_math::scalar::sin_cos(2.0 * PI * f64::from(k) / 32.0);
+            let p = [centre.x + 100.0 * c, centre.y + 100.0 * s];
+            // How far a point is from the side's line.
+            cos * p[1] - sin * p[0]
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        seen > 0.5,
+        "the rim is seen {seen} from the side, which a round of 0.5 reaches"
+    );
+    let edge = bored
+        .edge_ids()
+        .find(|&e| {
+            let mut names: Vec<_> = bored
+                .edge(e)
+                .coedges()
+                .iter()
+                .map(|&c| {
+                    let f = bored.loop_(bored.coedge(c).owner()).face();
+                    bored.names().text(bored.face(f).name()).to_owned()
+                })
+                .collect();
+            names.sort();
+            names == ["plate:cap.end", "plate:side(s:l1)"]
+        })
+        .expect("the side's top edge");
+    match blend("soft", &bored, &[edge], Blend::Fillet(0.5)) {
+        Err(BlendError::TooWide(_, face, _)) => assert_eq!(face, "plate:cap.end"),
+        Err(e) => panic!("a round that reaches the hole: {e}"),
+        Ok(b) => panic!("a round that reaches the hole: built, {}", volume(&b)),
+    }
+    // And a round that does not reach it, 0.25, is made: a quarter of a
+    // square of that side less a quarter circle, along the side.
+    let small = blend("soft", &bored, &[edge], Blend::Fillet(0.25)).unwrap();
+    close(
+        "a round that stops short of the hole",
+        volume(&small),
+        volume(&bored) - (1.0 - PI / 4.0) * 0.0625 * 500.0,
+    );
+}
+
+/// A cup whose wall folds back at its rim: the spline through (0, 0), a
+/// point far up, and (0, 6), turned about the line through its ends. Up
+/// one side of the wall and down the other the surface runs beside
+/// itself, and at the rim the two sides meet.
+///
+/// The measure of it once never ended: the length of an edge was halved
+/// forty deep on every side, where it would not settle. And when it
+/// ended it was out by 3.15 in 82.4, saying it was out by 0.13: each
+/// point of an edge was placed on the face at the nearest point of the
+/// whole face, which near the rim is on the other side of the fold, so a
+/// band of the wall either side of the rim was never summed.
+///
+/// By hand: the spline is a natural cubic over the two chords, x and y
+/// each a cubic of the distance along; what it encloses, turned, is pi
+/// times the sum of x^2 dy round it, and its skin 2 pi times the sum of
+/// x ds, both by Simpson's rule.
+#[test]
+fn a_cup_that_folds_back_at_its_rim_is_measured() {
+    for top in [[3.0, 36.0], [3.0, 360.0], [30.0, 360.0], [3.0, -50.0]] {
+        let points = [[0.0, 0.0], top, [0.0, 6.0]];
+        let chord = |a: [f64; 2], b: [f64; 2]| (sq(b[0] - a[0]) + sq(b[1] - a[1])).sqrt();
+        let (h1, h2) = (chord(points[0], points[1]), chord(points[1], points[2]));
+        // One coordinate of the spline and its slope, on each chord.
+        let cubic = |c: usize| {
+            let (p0, p1, p2) = (points[0][c], points[1][c], points[2][c]);
+            let bend = 6.0 * ((p2 - p1) / h2 - (p1 - p0) / h1) / (2.0 * (h1 + h2));
+            move |second: bool, t: f64| -> (f64, f64) {
+                if second {
+                    let r = h2 - t;
+                    (
+                        p1 * r / h2 + p2 * t / h2 + bend * r * r * r / (6.0 * h2)
+                            - bend * h2 * r / 6.0,
+                        (p2 - p1) / h2 - bend * r * r / (2.0 * h2) + bend * h2 / 6.0,
+                    )
+                } else {
+                    (
+                        p0 * (h1 - t) / h1 + p1 * t / h1 + bend * t * t * t / (6.0 * h1)
+                            - bend * h1 * t / 6.0,
+                        (p1 - p0) / h1 + bend * t * t / (2.0 * h1) - bend * h1 / 6.0,
+                    )
+                }
+            }
+        };
+        let (x, y) = (cubic(0), cubic(1));
+        let simpson = |f: &dyn Fn(f64) -> f64, to: f64| {
+            let n = 40_000;
+            let h = to / f64::from(n);
+            let mut sum = f(0.0) + f(to);
+            for k in 1..n {
+                sum += f(f64::from(k) * h) * if k % 2 == 1 { 4.0 } else { 2.0 };
+            }
+            sum * h / 3.0
+        };
+        let mut enclosed = 0.0;
+        let mut skin = 0.0;
+        for (second, length) in [(false, h1), (true, h2)] {
+            enclosed += simpson(&|t| sq(x(second, t).0) * y(second, t).1, length);
+            skin += simpson(
+                &|t| x(second, t).0.abs() * (sq(x(second, t).1) + sq(y(second, t).1)).sqrt(),
+                length,
+            );
+        }
+        let (by_hand, skin) = (PI * enclosed.abs(), 2.0 * PI * skin);
+
+        let mut sk = Sketch::new(Tolerance::default());
+        for (p, [px, py]) in [("a", points[0]), ("b", points[1]), ("c", points[2])] {
+            sk.add_point(p, px, py).unwrap();
+        }
+        sk.add_line("ca", "c", "a").unwrap();
+        sk.add_spline("bulge", &["a", "b", "c"], false).unwrap();
+        let cup = revolve(
+            "part",
+            "s",
+            &sk,
+            Frame3::WORLD,
+            [0.0, 0.0],
+            [0.0, 1.0],
+            360.0,
+        )
+        .unwrap();
+        let m = mass_properties(&cup).unwrap();
+        assert!(
+            (m.volume - by_hand).abs() <= 1e-9 * by_hand,
+            "through {top:?}: volume {}, not {by_hand}",
+            m.volume
+        );
+        // The area is a sum of roots, which settles as far as it is
+        // given work to; what it says it may be out by must cover what
+        // it is out by.
+        assert!(
+            (m.area - skin).abs() <= m.area_error + 1e-9 * skin,
+            "through {top:?}: area {} is {:e} from {skin} and says it may be {:e} out",
+            m.area,
+            (m.area - skin).abs(),
+            m.area_error
+        );
     }
 }

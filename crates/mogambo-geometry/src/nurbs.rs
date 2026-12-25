@@ -574,11 +574,46 @@ impl NurbsSurface {
     /// `within`; otherwise those of the closest point.
     pub fn closest_parameters_near(&self, p: Point3, near: (f64, f64), within: f64) -> (f64, f64) {
         let ((u0, u1), (v0, v1)) = self.domain();
-        let (u, v) = self.refine(p, near.0.clamp(u0, u1), near.1.clamp(v0, v1));
+        let near = (near.0.clamp(u0, u1), near.1.clamp(v0, v1));
+        let (u, v) = self.refine(p, near.0, near.1);
         if self.point(u, v).distance(p) <= within {
-            (u, v)
-        } else {
-            self.closest_parameters(p)
+            return (u, v);
+        }
+        // That looked in the patch `near` is in. The point may be just
+        // over a knot line in the next, as each point of an edge is in
+        // turn: so the patches beside it are tried, each from the place
+        // in it nearest `near`, and of those that reach the point the
+        // one nearest `near` in the surface's own parameters is taken.
+        // Nearest in space will not do: where a surface folds back
+        // beside itself, as at a knot it may, the far side of the fold
+        // is as near in space and nowhere near in parameters.
+        let beside = |degree: usize, knots: &[f64], t: f64| -> Vec<usize> {
+            let spans: Vec<usize> = (degree..knots.len() - degree - 1)
+                .filter(|&i| knots[i + 1] > knots[i])
+                .collect();
+            let here = span(degree, knots, t);
+            let at = spans.iter().position(|&i| i == here).unwrap_or(0);
+            spans[at.saturating_sub(1)..(at + 2).min(spans.len())].to_vec()
+        };
+        let mut found: Option<(f64, f64, f64)> = None;
+        for &iu in &beside(self.degree_u, &self.knots_u, near.0) {
+            for &iv in &beside(self.degree_v, &self.knots_v, near.1) {
+                let from = (
+                    near.0.clamp(self.knots_u[iu], self.knots_u[iu + 1]),
+                    near.1.clamp(self.knots_v[iv], self.knots_v[iv + 1]),
+                );
+                let (a, b) = self.refine_in(p, from.0, from.1, iu, iv);
+                if self.point(a, b).distance(p) <= within {
+                    let far = (a - near.0).abs() + (b - near.1).abs();
+                    if found.is_none_or(|f| far < f.0) {
+                        found = Some((far, a, b));
+                    }
+                }
+            }
+        }
+        match found {
+            Some((_, a, b)) => (a, b),
+            None => self.closest_parameters(p),
         }
     }
 

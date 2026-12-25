@@ -196,3 +196,48 @@ fn shells_of_a_body_as_it_stands() {
     }
     tally.settle("shells of a body as it stands", 7);
 }
+
+/// Two holes near enough that the walls round them run into one another.
+/// A plate 40 by 30 by 10 with holes of radius 2 through it, 5 apart,
+/// hollowed to a wall of 1: round each hole the inside stops 3 from its
+/// axis, and the two circles of radius 3 overlap by a lens. By hand, the
+/// inside is the plate's own, 38 by 28 by 8, less the two circles
+/// together, which is both less the lens once: two circles of radius r
+/// with centres c apart share 2 r^2 acos(c / 2r) - (c / 2) sqrt(4 r^2 - c^2).
+/// Then the holes further apart, 6, where the two circles just touch, and
+/// 7, where they stand clear.
+#[test]
+fn walls_round_two_holes_that_run_together() {
+    let mut tally = Tally::default();
+    for apart in [5.0f64, 5.5, 6.0, 7.0] {
+        let holes: String = [15.0, 15.0 + apart]
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                format!(
+                    "sketch s{i} on xy {{\n  point o at ({x}, 15)\n  circle c centre o radius 2\n}}\n\nextrude f{i} {{\n  sketch = s{i}\n  distance = 10\n  operation = cut\n  body = part\n}}\n\n"
+                )
+            })
+            .collect();
+        let text = format!(
+            "sketch base on xy {{\n  point a at (0, 0)\n  point b at (40, 0)\n  point c at (40, 30)\n  point d at (0, 30)\n  line l1 from a to b\n  line l2 from b to c\n  line l3 from c to d\n  line l4 from d to a\n}}\n\nextrude part {{\n  sketch = base\n  distance = 10\n}}\n\n{holes}shell hollow {{\n  body = part\n  thickness = 1\n  open = none\n}}\n\n"
+        );
+        let r = 3.0f64;
+        let lens = if apart < 2.0 * r {
+            2.0 * r * r * mogambo_math::scalar::acos(apart / (2.0 * r))
+                - (apart / 2.0) * (4.0 * r * r - apart * apart).sqrt()
+        } else {
+            0.0
+        };
+        let inside = (38.0 * 28.0 - 2.0 * PI * r * r + lens) * 8.0;
+        let solid = (40.0 * 30.0 - 2.0 * PI * 4.0) * 10.0;
+        // Where the two circles just touch the inside pinches to a
+        // line, which is no solid: refused there is right.
+        if (apart - 2.0 * r).abs() < 1e-9 {
+            tally.cannot(&format!("holes {apart} apart, walls just touching"), &text);
+        } else {
+            tally.can(&format!("holes {apart} apart"), &text, solid - inside);
+        }
+    }
+    tally.settle("walls round two holes that run together", 2);
+}

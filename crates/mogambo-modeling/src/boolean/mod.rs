@@ -1547,6 +1547,16 @@ impl Work {
         for (&e, u) in &users {
             let (fa, fb) = (face_names[u[0].0], face_names[u[1].0]);
             let name = if fa == fb {
+                // The same face on both sides: a seam, which has its own
+                // name, or an edge left where two faces only touched
+                // along a line, which has none and is no edge of a
+                // solid.
+                if edges[e].name.is_empty() {
+                    return Err(BooleanError::Internal(format!(
+                        "name an edge with face {} on both sides of it; faces that only touch along a line, as two round walls that just meet do, are the usual cause",
+                        b.names().text(fa)
+                    )));
+                }
                 parse(&mut b, &edges[e].name)?
             } else {
                 b.names().edge(fa, fb)?

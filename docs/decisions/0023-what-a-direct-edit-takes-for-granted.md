@@ -130,10 +130,39 @@ A blend of a round edge: a ring about the axis.
 | The edge goes all the way round, between the same two faces | checked | "only part of a circle"; added by the audit, and the fuzz found it counting an arc under a boss |
 | Nothing else of either face is within the round's reach | checked | as for a straight edge |
 
-Hollowing (`hollow`) was gone through for the parts the edits above
-share with it, `chain` and `past`, and not otherwise: it has its own set
-of tests, 25 right and 19 impossible cases refused, and an audit of its
-own is still to do.
+Hollowing (`hollow`): a slab behind every face, as thick as the wall,
+taken from a copy of the body to leave its inside, and the inside taken
+from the body.
+
+| Taken for granted | Kind | Where |
+|---|---|---|
+| Every face is flat, a whole or part cylinder, a cone, or a ball's corner | checked | "is not flat, a cylinder, a cone or a ball's corner" |
+| An inside corner is square | checked | "the inside corner between ... is not square" |
+| A round is larger than the wall is thick | checked | "the round at ... is no larger than the wall is thick" |
+| A cone is whole between two circles about its axis | checked | "is not a whole cone" |
+| There is room for an inside | checked | refused as too thick; 19 such cases in the shells set |
+| Walls behind faces that are near one another make one wall where they meet | exact | each slab is taken away in turn, whatever it overlaps: two holes whose walls run together are right to the lens they share |
+| What is left hangs together | checked | by the boolean: an inside that pinches to a line or a point is refused as touching itself |
+
+The first four were read in `hollow` and in `past`, which it shares with
+the edits. How each slab is made, `tube`, `chain_slab` and `ball_slab`,
+was not read line by line: those are held by what follows, and are the
+part of this table that is least sure.
+
+Shells are run on generated plates as the edits are
+(`crates/mogambo-document/tests/fuzz_shells.rs`): holes, slots, pockets
+and bosses, a wall of 1 or 1.5, closed or open at the bottom. Where the
+features stand clear of one another the shell has a figure from the
+plate's own numbers: the plate's inside, a wall in from every side, less
+a wall's width round each hole and slot, less each pocket grown by a
+wall under its floor, and the inside of each boss. Where they overlap it
+is held to what any shell keeps: it is something, less than the plate,
+and more for a thicker wall. Six hundred plates: 1200 shells right to
+their figure, every one that was tried; 1106 more within bounds; 62
+refused; none wrong. Reading and the fuzz found no shell of the wrong
+shape. They found one refusal that gave no reason, two round walls that
+just touch leaving an edge with one face on both sides and no name,
+which now says so; and the fuzz fails on any refusal that says nothing.
 
 ## Worked out, not looked for
 

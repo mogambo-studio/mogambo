@@ -431,7 +431,7 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
             "generated bodies",
             answered + refused,
             refused,
-            &[(450, 25), (1800, 90)],
+            &[(450, 25), (1800, 86)],
         );
     }
     println!(

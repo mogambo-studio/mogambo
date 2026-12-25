@@ -1630,6 +1630,53 @@ impl Work {
         let edge_names = unique(&mut b, edge_names)?;
         let vertex_names = unique(&mut b, vertex_names)?;
 
+        // Where bodies are a hair apart, points of theirs within the
+        // resolution are one vertex, and an edge is let end at a vertex
+        // up to ten resolutions off its curve, since a traced edge and the
+        // point it is meant to reach are found apart. The body made has
+        // to have every edge end within one resolution of its vertex. So
+        // a vertex that some edge misses by more is moved, if there is a
+        // place for it: the middle of the box round its edges' ends, when
+        // every end and every face round it is then within the
+        // resolution. Otherwise it stays, and the body is refused as not
+        // valid, as before.
+        let res = self.res();
+        let mut ends: BTreeMap<usize, Vec<Point3>> = BTreeMap::new();
+        for &e in users.keys() {
+            let edge = &edges[e];
+            ends.entry(edge.v0)
+                .or_default()
+                .push(edge.curve.point(edge.t0));
+            ends.entry(edge.v1)
+                .or_default()
+                .push(edge.curve.point(edge.t1));
+        }
+        for (&v, points) in &ends {
+            let here = self.verts[v];
+            if points.iter().all(|q| q.distance(here) <= res) {
+                continue;
+            }
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for q in points {
+                for (k, x) in [q.x, q.y, q.z].into_iter().enumerate() {
+                    lo[k] = lo[k].min(x);
+                    hi[k] = hi[k].max(x);
+                }
+            }
+            let middle = Point3::new(
+                0.5 * (lo[0] + hi[0]),
+                0.5 * (lo[1] + hi[1]),
+                0.5 * (lo[2] + hi[2]),
+            );
+            let on_faces = vertex_faces.get(&v).is_none_or(|fs| {
+                fs.iter().all(|&k| {
+                    geom::surface_distance(middle, &self.faces[faces[k].face].surface) <= res
+                })
+            });
+            if on_faces && points.iter().all(|q| q.distance(middle) <= res) {
+                self.verts[v] = middle;
+            }
+        }
         let mut vids = BTreeMap::new();
         for (&v, &name) in &vertex_names {
             vids.insert(v, b.add_vertex(self.verts[v], name));

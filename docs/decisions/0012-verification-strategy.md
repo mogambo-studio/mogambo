@@ -146,8 +146,15 @@ mended (record 0025), the edge now ends 0.0000125 from the vertex, and
 the body is refused as not valid. The answer was never sound by more
 than that margin: where two bodies are a hair apart a vertex is placed
 by whichever curve reaches it first, up to ten resolutions from where
-a traced edge ends, and the edge is not brought to it. That is listed
-with what the booleans do not do.
+a traced edge ends, and the edge was not brought to it.
+
+It now is, the other way about: before a body is made, a vertex that an
+edge of it misses by more than the resolution is moved to the middle of
+its edges' ends, where every end and every face round it is then within
+the resolution, and left where it was otherwise. That pair is answered
+again, and so is one refused for the same reason before any of this,
+two plain blocks whose straight edges missed a vertex by 0.00001005.
+The figure is 86.
 
 The fuzzes of the parsers, of documents, JSON and names, have not been
 run against a fault put in.

@@ -269,3 +269,18 @@ many pieces reach it, which is also what two boxes joined corner to
 corner have always been. One piece that touches itself at a point is
 refused, as one that touches itself along an edge is: it is not a solid
 a part can be.
+
+## A vertex its edges miss
+
+Points within the resolution of one another are one vertex, and a new
+edge is let end at a vertex as far as ten resolutions from its curve,
+since a traced edge and the point it is meant to reach are found
+apart. A body has to have every edge end within one resolution of its
+vertex. So before a body is made, a vertex that an edge of it misses
+by more is moved to the middle of the box round its edges' ends, if
+every end and every face round it is then within the resolution; if
+not, it stays where it is and the body is refused as not valid, with
+the edge and the distance named. Moving it can only make a body valid
+that would otherwise be refused: a vertex every edge already reaches
+is left alone. Between bodies a hair apart this answered two pairs of
+the fuzz of bodies that were refused, one with straight edges only.

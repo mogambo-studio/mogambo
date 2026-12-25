@@ -14,6 +14,7 @@ mogambo-modeling.workspace = true
 mogambo-topology.workspace = true
 
 [dev-dependencies]
+mogambo-testkit.workspace = true
 mogambo-sketch.workspace = true
 
 [lints]

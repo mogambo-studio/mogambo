@@ -71,6 +71,20 @@ pub fn sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 
+/// `x` moved by whole `period`s to lie from `lo` up to, not at,
+/// `lo + period`.
+///
+/// It is worked out and not stepped to: a loop that adds a period until a
+/// number is large enough does not end for one that is not finite, and
+/// takes as long as you like for one that is far away. A number that is
+/// not finite, or a period that is not above nothing, gives `x` back.
+pub fn raised_to(x: f64, lo: f64, period: f64) -> f64 {
+    if !x.is_finite() || !lo.is_finite() || !period.is_finite() || period <= 0.0 {
+        return x;
+    }
+    lo + (x - lo).rem_euclid(period)
+}
+
 /// Converts degrees to radians.
 pub fn deg_to_rad(degrees: f64) -> f64 {
     degrees * (PI / 180.0)
@@ -137,5 +151,29 @@ mod tests {
         assert_eq!(acos(0.3).to_bits(), 0x3FF4_41F5_ECBE_EF59);
         // Needs full-precision argument reduction.
         assert_eq!(sin(1e22).to_bits(), 0xBFEB_453A_B76B_F397);
+    }
+
+    #[test]
+    fn a_number_is_raised_into_a_turn_and_never_stepped_to() {
+        let turn = 2.0 * PI;
+        // Already there, below, above, far below and far above.
+        assert_eq!(raised_to(1.0, 0.0, turn), 1.0);
+        assert!((raised_to(-1.0, 0.0, turn) - (turn - 1.0)).abs() < 1e-15);
+        assert!((raised_to(1.0 + 3.0 * turn, 0.0, turn) - 1.0).abs() < 1e-14);
+        assert!((raised_to(5.0, 10.0, 4.0) - 13.0).abs() < 1e-15);
+        for x in [-1e300, 1e300, 1e18, -1e18] {
+            let r = raised_to(x, -3.0, turn);
+            assert!((-3.0..-3.0 + turn).contains(&r), "{x} gave {r}");
+        }
+        // The low end is in the turn and the high end is not.
+        assert_eq!(raised_to(0.0, 0.0, turn), 0.0);
+        assert_eq!(raised_to(turn, 0.0, turn), 0.0);
+        // What is not a number, or has no end, comes back as it went:
+        // a loop adding turns to it would never have come back at all.
+        assert!(raised_to(f64::NAN, 0.0, turn).is_nan());
+        assert_eq!(raised_to(f64::INFINITY, 0.0, turn), f64::INFINITY);
+        assert_eq!(raised_to(1.0, 0.0, 0.0), 1.0);
+        assert_eq!(raised_to(1.0, 0.0, f64::NAN), 1.0);
+        assert_eq!(raised_to(1.0, f64::NEG_INFINITY, turn), 1.0);
     }
 }

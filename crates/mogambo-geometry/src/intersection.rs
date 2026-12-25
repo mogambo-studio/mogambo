@@ -169,15 +169,20 @@ impl Intersection {
         } else {
             0.0
         };
-        loop {
+        // Once round for each time the range goes round a closed curve:
+        // which is no times that can be counted if the curve has no
+        // length, or the range no end.
+        let rounds = if self.closed && l > 0.0 && (hi - lo).is_finite() {
+            ((hi - offset) / l).ceil().clamp(1.0, 4096.0) as usize
+        } else {
+            1
+        };
+        for _ in 0..rounds {
             for &k in &self.knots {
                 let x = k + offset;
                 if x > lo_in && x < hi_in && out.last().is_none_or(|&y| x > y) {
                     out.push(x);
                 }
-            }
-            if !self.closed || offset + l >= hi {
-                break;
             }
             offset += l;
         }

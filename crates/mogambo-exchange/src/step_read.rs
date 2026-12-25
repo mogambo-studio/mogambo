@@ -89,7 +89,18 @@ type Instance = Vec<(String, Vec<Param>)>;
 struct Lexer<'a> {
     s: &'a [u8],
     i: usize,
+    /// How many lists deep the parameter being read is.
+    depth: usize,
 }
+
+/// How deep lists may be nested. STEP files nest them three or four
+/// deep; a file that nests them without end must not be followed down.
+const MAX_NESTING: usize = 64;
+
+/// How many curves that are only another curve's name may be followed to
+/// reach a curve: a surface curve names its curve, and a file may name
+/// them round in a ring.
+const MAX_HOPS: usize = 8;
 
 impl Lexer<'_> {
     fn skip(&mut self) {
@@ -187,12 +198,20 @@ impl Lexer<'_> {
                     self.i += 1;
                     return Ok(Param::List(items));
                 }
+                if self.depth >= MAX_NESTING {
+                    return fail(format!(
+                        "lists nested more than {MAX_NESTING} deep at byte {}",
+                        self.i
+                    ));
+                }
+                self.depth += 1;
                 loop {
                     items.push(self.param()?);
                     match self.peek() {
                         Some(b',') => self.i += 1,
                         Some(b')') => {
                             self.i += 1;
+                            self.depth -= 1;
                             return Ok(Param::List(items));
                         }
                         _ => return fail(format!("expected `,` or `)` at byte {}", self.i)),
@@ -245,6 +264,7 @@ fn instances(text: &str) -> Result<BTreeMap<u64, Instance>, ImportError> {
     let mut lx = Lexer {
         s: text.as_bytes(),
         i: start + 5,
+        depth: 0,
     };
     let mut out = BTreeMap::new();
     loop {
@@ -534,6 +554,10 @@ impl Reader {
 
     /// A curve: analytic, or a B-spline read as NURBS.
     fn curve(&self, r: &Param) -> Result<Curve, ImportError> {
+        self.curve_through(r, 0)
+    }
+
+    fn curve_through(&self, r: &Param, hops: usize) -> Result<Curve, ImportError> {
         let inst = self.records(r)?;
         if inst.iter().any(|(n, _)| n == "B_SPLINE_CURVE_WITH_KNOTS") {
             return self.bspline_curve(inst);
@@ -559,7 +583,14 @@ impl Reader {
                     Curve::ellipse(t, g, a2, a1)
                 }
             }
-            "SURFACE_CURVE" | "SEAM_CURVE" => return self.curve(&a[1]),
+            "SURFACE_CURVE" | "SEAM_CURVE" => {
+                if hops >= MAX_HOPS {
+                    return fail(
+                        "a curve that names another curve, and so on without reaching one",
+                    );
+                }
+                return self.curve_through(&a[1], hops + 1);
+            }
             other => {
                 return fail(format!(
                     "{other} edges are not read yet; Mogambo reads lines, circles, ellipses and B-spline curves"

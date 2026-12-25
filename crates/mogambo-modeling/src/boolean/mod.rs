@@ -1897,10 +1897,8 @@ impl Work {
             let edge = &self.edges[e];
             let mut t = edge.curve.closest_parameter(p);
             if let Some(period) = edge.curve.period() {
-                while t < edge.t0 - 1e-12 {
-                    t += period;
-                }
-                while t > edge.t1 + 1e-12 {
+                t = scalar::raised_to(t, edge.t0 - 1e-12, period);
+                if t > edge.t1 + 1e-12 {
                     t -= period;
                 }
             }

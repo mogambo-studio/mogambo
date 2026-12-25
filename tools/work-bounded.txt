@@ -1,0 +1,91 @@
+# Every place that could go on without end, and what bounds it.
+#
+#   file, first line, how many times, what bounds it: set apart by tabs
+#
+# tools/check_work.py fails if a `loop`, a `while`, or a function that
+# calls itself is in the source and not here, or here and not in the
+# source. Each was read where it stands. Where this audit found one
+# with no bound, the bound it was given is said.
+mogambo-app/features.rs	fn face_expr calls itself	1	one call for each bracket of a name the kernel wrote, which nests a few deep
+mogambo-app/macos/mod.rs	fn assist calls itself	1	one call for each reply from the service that asks for another request; the conversation stops to ask the person after so many builds, which a test holds
+mogambo-app/main.rs	while let Some(arg) = args.next() {	1	one argument of the command line each time round
+mogambo-app/sketching.rs	fn plain calls itself	1	one call for each minus sign before a number in a parsed expression, whose depth the parser limits
+mogambo-app/sketching.rs	loop {	2	a name is tried with the next number until one is free, of which a sketch has finitely many taken; and curves are added to a set until a round adds none, the set being of the sketch's own statements
+mogambo-app/trimming.rs	loop {	2	each time round marks one more curve used or stops
+mogambo-app/trimming.rs	while let Some(seed) = (0..chosen.len()).find(|&k| !used[k]) {	1	each time round marks at least its seed used, of finitely many curves
+mogambo-app/windows.rs	while *p.add(n) != 0 {	1	to the end of a string the system gave, which it ends
+mogambo-app/windows.rs	while GetMessageW(&mut msg, NULL, 0, 0) > 0 {	1	the window's message loop: it is meant to run until the window is closed
+mogambo-app/windows/assistant.rs	loop {	1	reads a reply from the service until it says there is no more, under the request's own time limit
+mogambo-cli/main.rs	while let Some(arg) = rest.next() {	3	one argument of the command line each time round
+mogambo-document/build.rs	fn edge_query calls itself	1	one call for each level of a parsed expression, whose depth the parser limits
+mogambo-document/build.rs	fn eval calls itself	1	one call for each level of a parsed expression, whose depth the parser limits
+mogambo-document/build.rs	fn face_ref calls itself	1	one call for each level of a parsed expression, whose depth the parser limits
+mogambo-document/syntax.rs	fn plane calls itself	1	one call for each level of nesting, which is counted and refused past its limit as nested too deeply
+mogambo-document/syntax.rs	fn unary calls itself	1	one call for each level of nesting, which is counted and refused past its limit as nested too deeply
+mogambo-document/syntax.rs	loop {	7	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/syntax.rs	while let Some(c) = self.peek() {	3	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/syntax.rs	while let Tok::Ident(s) = self.peek().clone() {	3	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/syntax.rs	while let Tok::Punct(op @ ('*' | '/')) = self.peek().clone() {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/syntax.rs	while let Tok::Punct(op @ ('+' | '-')) = self.peek().clone() {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/syntax.rs	while matches!(self.peek(), Some(' ' | '\t' | '\r')) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-document/write.rs	fn expr calls itself	1	one call for each level of a parsed expression, whose depth the parser limits
+mogambo-document/write.rs	fn plane calls itself	1	one call for each level of a parsed expression, whose depth the parser limits
+mogambo-engine/engine.rs	loop {	1	a name is tried with the next number until one is free, of which finitely many are taken
+mogambo-engine/modelling.rs	fn plane calls itself	1	one call for each plane a plane is offset from, as deep as the command's JSON, whose depth its reader limits
+mogambo-exchange/picture.rs	while at != usize::MAX && i - at <= WINDOW && tries < 24 {	1	24 tries at most, counted
+mogambo-exchange/picture.rs	while i < data.len() {	1	at least one byte of the picture each time round
+mogambo-exchange/picture.rs	while n < limit && data[at + n] == data[i + n] {	1	258 bytes at most
+mogambo-exchange/picture.rs	while self.count >= 8 {	1	eight bits fewer each time round
+mogambo-exchange/step_read.rs	fn curve_through calls itself	1	a curve that names another is followed MAX_HOPS times and then refused; added by this audit, a file having been able to name them in a ring
+mogambo-exchange/step_read.rs	fn num calls itself	1	one call for each typed wrapper round a number, as deep as the file's lists, which are limited
+mogambo-exchange/step_read.rs	fn param calls itself	1	one call for each list within a list, counted and refused past MAX_NESTING; added by this audit, a file having been able to nest them until the stack gave out
+mogambo-exchange/step_read.rs	loop {	4	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-exchange/step_read.rs	while lx.peek() != Some(b')') {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-exchange/step_read.rs	while self.i < self.s.len()	2	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-exchange/step_read.rs	while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-geometry/curve.rs	fn settled calls itself	1	a count of halvings for the whole curve, spent one a call, and forty deep at most; the count added after a measure that did not end
+mogambo-geometry/nurbs.rs	while hi - lo > 1 {	1	a search by halves among the knots
+mogambo-geometry/nurbs.rs	while i > degree && knots[i] == knots[i + 1] {	1	one knot fewer each time round
+mogambo-geometry/nurbs.rs	while j > degree {	1	one knot fewer each time round
+mogambo-geometry/nurbs.rs	while share < 0.5 {	1	ten times larger each time round, from a millionth: six times
+mogambo-json/lib.rs	loop {	3	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-json/lib.rs	while matches!(p.peek(), Some(b'0'..=b'9')) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-json/lib.rs	while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-math/elementary.rs	while carry != 0 && j < 5 {	1	five limbs at most, counted
+mogambo-modeling/boolean/domain.rs	fn curve_winding calls itself	1	only the half a point lies beside is halved again, so forty calls deep and not two to the fortieth; a sag that is not a number ends it, added by this audit
+mogambo-modeling/boolean/march.rs	loop {	1	MAX_POINTS points at most, and then given up
+mogambo-modeling/boolean/march.rs	while let Some((ua, ub, va, vb)) = stack.pop() {	1	four million cells at most, counted, and then given up
+mogambo-modeling/boolean/mod.rs	fn speed calls itself	1	not itself: a method that calls the function of the same name
+mogambo-modeling/boolean/mod.rs	loop {	3	a boundary is traced one half-edge at a time, each marked used and a second visit refused; seams are tried one pair at a time, each pair once; edges are joined one pair at a time, of finitely many
+mogambo-modeling/boolean/mod.rs	while delta / 4.0 >= self.res() {	1	halved each time round, down to the resolution
+mogambo-modeling/boolean/mod.rs	while k < len {	1	one or two steps on each time round
+mogambo-modeling/boolean/mod.rs	while self.0[i] != i {	1	up a tree of sets to its root, each step nearer it
+mogambo-modeling/boolean/poly.rs	fn crossings_and_turns calls itself	1	one call for each degree of a polynomial, down to none
+mogambo-modeling/hollow.rs	loop {	1	one more piece put in order each time round, or it returns
+mogambo-modeling/hollow.rs	while let Some(start) = queue.pop() {	1	goes through a list of faces that grows only by faces not yet in it, of which a body has finitely many
+mogambo-modeling/hollow.rs	while next < faces.len() {	2	goes through a list of faces that grows only by faces not yet in it, of which a body has finitely many
+mogambo-modeling/hollow.rs	while next < piece.len() {	1	goes through a list of faces that grows only by faces not yet in it, of which a body has finitely many
+mogambo-modeling/loft.rs	loop {	2	one more piece marked used each time round; and stations doubled from 8 to 256 and then refused
+mogambo-modeling/mass.rs	fn along calls itself	1	a count of halvings given by the caller, spent one a call
+mogambo-modeling/mass.rs	fn halve calls itself	1	a count of rules to spend on a stretch, two a call, and a depth
+mogambo-modeling/mass.rs	fn split calls itself	1	twenty-four deep at most and 4096 pieces of an edge in all; a turn that is not a number ends it; the count of pieces and the last added by this audit
+mogambo-modeling/mass.rs	fn step calls itself	1	64 halvings for a step along an edge, spent one a call
+mogambo-modeling/mesh.rs	while let Some((a, b)) = stack.pop() {	1	a count of flips, worked out from the number of triangles, and then stopped
+mogambo-modeling/mesh.rs	while let Some(side) = stack.pop() {	1	a count of flips, worked out from the number of triangles, and then stopped
+mogambo-modeling/mesh.rs	while ring.len() > 3 {	1	one corner cut off each time round, or it returns having found none to cut
+mogambo-modeling/profile.rs	loop {	1	one more curve marked used each time round
+mogambo-sketch/linalg.rs	while p < old.len() || q < v.len() {	1	one step on in one of two lists each time round
+mogambo-sketch/solve.rs	'search: while let Some(u) = queue.pop_front() {	1	goes through a graph of the sketch's equations and unknowns, each visited once
+mogambo-sketch/solve.rs	loop {	2	a component is popped off a stack until its root comes off; and a step is damped ten times more each time round, up to a limit, and then refused
+mogambo-sketch/solve.rs	while c != NONE {	1	goes through a graph of the sketch's equations and unknowns, each visited once
+mogambo-sketch/solve.rs	while let Some(&mut (v, ref mut pos)) = calls.last_mut() {	1	goes through a graph of the sketch's equations and unknowns, each visited once
+mogambo-sketch/solve.rs	while let Some(c) = queue.pop_front() {	1	goes through a graph of the sketch's equations and unknowns, each visited once
+mogambo-sketch/solve.rs	while let Some(r) = queue.pop_front() {	1	goes through a graph of the sketch's equations and unknowns, each visited once
+mogambo-sketch/solve.rs	while parent[i] != i {	1	up a tree of sets to its root, each step nearer it
+mogambo-topology/check.rs	while let Some(f) = stack.pop() {	1	goes through a body's faces, each reached once
+mogambo-topology/name.rs	fn assign calls itself	1	one call for each name of a set matched against another, sets being the faces at an edge or a vertex
+mogambo-topology/name.rs	fn is_weak calls itself	1	one call for each level of a name, which is built from names made before it and has no ring in it
+mogambo-topology/name.rs	fn matches calls itself	1	one call for each level of a name, which is built from names made before it and has no ring in it
+mogambo-topology/name.rs	loop {	2	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-topology/name.rs	while self.peek().is_some_and(&keep) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-topology/name.rs	while self.peek().is_some_and(|b| b.is_ascii_whitespace()) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in

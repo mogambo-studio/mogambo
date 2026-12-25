@@ -508,12 +508,7 @@ pub fn blend(
         let nearest = |p: Point3| {
             let mut t = curve.closest_parameter(p);
             if let Some(period) = curve.period() {
-                while t < lo {
-                    t += period;
-                }
-                while t >= lo + period {
-                    t -= period;
-                }
+                t = scalar::raised_to(t, lo, period);
             }
             if (lo..=hi).contains(&t) {
                 curve.point(t).distance(p)

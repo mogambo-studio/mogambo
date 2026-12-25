@@ -230,17 +230,28 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
         if case < from {
             continue;
         }
-        let ((va, area_a), (vb, area_b)) = (sound("a", &a), sound("b", &b));
-        let run = |op: BooleanOp| match boolean(&a, &b, op) {
-            Ok(Some(body)) => Some(sound(&format!("case {case} {op:?}"), &body).0),
-            Ok(None) => Some(0.0),
-            Err(_) => None,
-        };
-        let (joined, common, cut) = (
-            run(BooleanOp::Union),
-            run(BooleanOp::Intersect),
-            run(BooleanOp::Subtract),
-        );
+        let resolution = a.tolerance().resolution();
+        // The pair's measures and its three booleans, on a thread of
+        // their own: a pair that has not come back in two minutes fails
+        // the test, where the slowest of them takes a second or two.
+        let ((va, area_a), (vb, area_b), [joined, common, cut]) =
+            mogambo_testkit::in_time(&format!("case {case}\n{a_is}\n{b_is}"), 120, move || {
+                let sizes = (sound("a", &a), sound("b", &b));
+                let run = |op: BooleanOp| match boolean(&a, &b, op) {
+                    Ok(Some(body)) => Some(sound(&format!("case {case} {op:?}"), &body).0),
+                    Ok(None) => Some(0.0),
+                    Err(_) => None,
+                };
+                (
+                    sizes.0,
+                    sizes.1,
+                    [
+                        run(BooleanOp::Union),
+                        run(BooleanOp::Intersect),
+                        run(BooleanOp::Subtract),
+                    ],
+                )
+            });
         for v in [joined, common, cut] {
             if v.is_some() {
                 answered += 1;
@@ -260,7 +271,7 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
         // outside all three.
         let own = if exact { 1e-9 } else { 1e-7 } * (va + vb);
         let slack = if hair {
-            own + 10.0 * a.tolerance().resolution() * (area_a + area_b)
+            own + 10.0 * resolution * (area_a + area_b)
         } else {
             own
         };

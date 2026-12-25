@@ -448,12 +448,10 @@ fn face_triangles(
                     let first_rise = rise(&placed[0]);
                     let want = flip * if first_rise > 0.0 { -1.0 } else { 1.0 };
                     let base = placed[0][0].0;
-                    while (start.0 - base) * want <= 0.0 {
-                        start.0 += tau * want;
-                    }
-                    while (start.0 - base) * want > tau {
-                        start.0 -= tau * want;
-                    }
+                    // Past the first by more than nothing and at most a
+                    // turn, the way wanted.
+                    let gap = (start.0 - base) * want;
+                    start.0 = base + want * (tau - scalar::raised_to(-gap, 0.0, tau));
                 }
                 reference.get_or_insert(start);
                 let mut here = start;
@@ -552,13 +550,20 @@ fn face_triangles(
                 continue;
             }
             let mean = r.iter().map(|&k| points[k][0]).sum::<f64>() / r.len() as f64;
-            let mut shift = 0.0;
-            while mean + shift < outer_span.0 {
-                shift += period;
-            }
-            while mean + shift > outer_span.1 && mean + shift - period >= outer_span.0 {
-                shift -= period;
-            }
+            // Up into the outer loop's span if below it; down into it
+            // if above, as far as stays in it.
+            let up = scalar::raised_to(mean, outer_span.0, period);
+            let down = outer_span.1 - scalar::raised_to(outer_span.1 - mean, 0.0, period);
+            let placed = if mean < outer_span.0 {
+                up
+            } else if mean > outer_span.1 && down >= outer_span.0 {
+                down
+            } else if mean > outer_span.1 {
+                up
+            } else {
+                mean
+            };
+            let shift = placed - mean;
             for &k in r {
                 points[k][0] += shift;
             }

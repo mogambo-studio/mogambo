@@ -65,6 +65,36 @@ impl Rng {
     }
 }
 
+/// Runs `work` on a thread of its own and gives back what it gives, or
+/// fails the test if it has given nothing after `seconds`.
+///
+/// A modeller must come back, with an answer or a refusal, whatever it
+/// is given: an operation that never returns is a fault as one that
+/// panics is, and without this a test that met one would only sit there.
+/// `what` says what was being done, for the failure to say.
+///
+/// # Panics
+///
+/// If `work` gives nothing in time, or panics itself.
+pub fn in_time<T: Send + 'static>(
+    what: &str,
+    seconds: u64,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // The receiver is gone only once the test has already failed.
+        let _ = send.send(work());
+    });
+    match receive.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("nothing came back within {seconds} s: {what}")
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => panic!("it panicked: {what}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

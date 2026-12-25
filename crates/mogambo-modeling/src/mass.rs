@@ -711,14 +711,10 @@ fn face_moments(
             // face's orientation requires.
             let up_first = rise(&sections[0]) > 0.0;
             let want = it.sense * if up_first { -1.0 } else { 1.0 };
-            let mut u1 = other;
-            let gap = |u: f64| (u - refs[0]) * want;
-            while gap(u1) <= 0.0 {
-                u1 += TAU_M * want;
-            }
-            while gap(u1) > TAU_M {
-                u1 -= TAU_M * want;
-            }
+            // Past the first by more than nothing and at most a turn,
+            // the way wanted.
+            let gap = (other - refs[0]) * want;
+            let u1 = refs[0] + want * (TAU_M - scalar::raised_to(-gap, 0.0, TAU_M));
             refs.push(u1);
         }
         for (sec, (&u_ref, uv)) in sections.iter().zip(refs.iter().zip(&start_uv)) {
@@ -1001,7 +997,10 @@ fn split(
         });
     // The allowance keeps pieces that turn by exactly `MAX_ANGLE`, as
     // circles across the axis do, whole despite rounding.
-    if depth >= 24 || turn <= MAX_ANGLE * (1.0 + 1e-9) {
+    // Twenty-four halvings deep at most, and no more than so many pieces
+    // of one edge in all; and a turn that is not a number, which is not
+    // more than anything, ends it too.
+    if depth >= 24 || out.len() >= 4096 || turn.is_nan() || turn <= MAX_ANGLE * (1.0 + 1e-9) {
         out.push((a, b));
         return;
     }

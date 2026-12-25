@@ -1143,10 +1143,8 @@ impl Engine {
                     let [t0, t1] = edge.interval();
                     let mut t = curve.closest_parameter(p);
                     if let Some(period) = curve.period() {
-                        while t < t0 {
-                            t += period;
-                        }
-                        while t > t1 {
+                        t = mogambo_math::scalar::raised_to(t, t0, period);
+                        if t > t1 {
                             t -= period;
                         }
                     }

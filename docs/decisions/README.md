@@ -33,6 +33,7 @@ each point in time stays readable.
 | [0021](0021-healing-imported-geometry.md) | Healing imported geometry: the surfaces are the truth | Accepted |
 | [0022](0022-file-kinds-and-extensions.md) | File kinds and their extensions: `mog` and three letters | Accepted |
 | [0023](0023-what-a-direct-edit-takes-for-granted.md) | What a push, a deletion and a blend take for granted about a body, each checked, exact or defined | Accepted |
+| [0024](0024-work-is-bounded.md) | Every operation ends: each loop and each function that calls itself has a bound, listed and checked | Accepted |
 
 ## Open questions
 

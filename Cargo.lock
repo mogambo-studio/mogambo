@@ -54,6 +54,7 @@ dependencies = [
  "mogambo-math",
  "mogambo-modeling",
  "mogambo-sketch",
+ "mogambo-testkit",
  "mogambo-topology",
 ]
 

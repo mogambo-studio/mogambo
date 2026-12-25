@@ -478,7 +478,11 @@ impl Domain {
         q: [f64; 2],
         depth: u32,
     ) -> f64 {
-        if depth >= 40 || segment_distance(a, b, q) > sag {
+        // Only a stretch that passes within its own sag of `q` is halved,
+        // so of the two halves at most the one `q` is beside goes on:
+        // forty deep, not two to the fortieth. A sag that is not a number
+        // is beside nothing.
+        if depth >= 40 || !sag.is_finite() || segment_distance(a, b, q) > sag {
             return angle_between([a[0] - q[0], a[1] - q[1]], [b[0] - q[0], b[1] - q[1]]);
         }
         let tm = (ta + tb) / 2.0;

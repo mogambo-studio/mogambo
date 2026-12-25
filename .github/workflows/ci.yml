@@ -257,6 +257,10 @@ jobs:
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-document --test fuzz
       - name: Command reader and engine, twenty thousand scripts
         run: MOGAMBO_FUZZ=20000 cargo test --locked --release -p mogambo-engine --test fuzz
+      - name: STEP reader, two hundred thousand damaged files
+        # Each read on a thread of its own, and failed if it has not
+        # come back in a minute.
+        run: MOGAMBO_FUZZ=200000 cargo test --locked --release -p mogambo-exchange --test fuzz_step
       - name: Direct edits on four hundred generated plates
         # Each push, deletion and round is held to the same plate built
         # without it or to a formula: right, or refused with a reason.
@@ -283,6 +287,8 @@ jobs:
         run: python3 tools/check_goldens.py
       - name: No place a model can make Mogambo panic that is not accounted for
         run: python3 tools/check_panics.py
+      - name: No place a model can make Mogambo work without end that is not accounted for
+        run: python3 tools/check_work.py
       - name: Export the reference parts
         run: |
           mkdir -p out

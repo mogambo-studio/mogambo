@@ -149,14 +149,19 @@ enum Hold {
     Between(f64, f64),
 }
 
+/// A build's volume, or why it was refused. A build that has not come
+/// back in a minute fails the test: these plates build in a hundredth of
+/// a second.
 fn volume(text: &str) -> Result<f64, String> {
-    let report = build(&format!(
-        "{text}expect volume(plate) = 1 within 100000000 %\n"
-    ));
-    match report.error {
-        Some(e) => Err(e.message),
-        None => Ok(report.expectations[0].actual.expect("measured")),
-    }
+    let document = format!("{text}expect volume(plate) = 1 within 100000000 %\n");
+    let said = document.clone();
+    mogambo_testkit::in_time(&said, 60, move || {
+        let report = build(&document);
+        match report.error {
+            Some(e) => Err(e.message),
+            None => Ok(report.expectations[0].actual.expect("measured")),
+        }
+    })
 }
 
 #[test]

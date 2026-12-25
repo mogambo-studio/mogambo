@@ -71,7 +71,7 @@ fn damaged_files_are_read_or_refused_and_always_come_back() {
             let k = 7 + rng.index(text.len() - 9);
             let line = text[k].clone();
             let bytes = line.as_bytes();
-            text[k] = match rng.index(9) {
+            text[k] = match rng.index(11) {
                 // A reference to another instance, to itself, or to none.
                 0 | 1 => {
                     let to = match rng.index(3) {
@@ -138,6 +138,19 @@ fn damaged_files_are_read_or_refused_and_always_come_back() {
                 // A bracket more or less, or a stretch of brackets.
                 5 => line.replacen('(', &"(".repeat(1 + rng.index(3) * 40), 1),
                 6 => line.replacen(')', "", 1),
+                // Brackets far deeper than the stack is, and a curve
+                // that is only its own name: the two a reader once
+                // followed until it fell over or never came back, which
+                // lighter damage than this does not find.
+                8 => line.replacen('(', &"(".repeat(50_000 + rng.index(3) * 100_000), 1),
+                9 => match line.find('=') {
+                    Some(at) => format!(
+                        "{}SURFACE_CURVE('',{},(),.CURVE_3D.);",
+                        &line[..=at],
+                        &line[..at]
+                    ),
+                    None => line,
+                },
                 // The line cut short, or said twice.
                 7 => line[..rng.index(line.len().max(1))].to_owned(),
                 _ => format!("{line}\n{line}"),

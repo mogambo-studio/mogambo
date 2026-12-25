@@ -69,8 +69,23 @@ Besides the length of an edge, which began it:
   that ends it now.
 
 None of these was met by a test before. The two in the STEP reader are
-held by tests that give it the file; the fuzz of damaged STEP files,
-which did not exist, gives it 200,000 more in continuous integration.
+held by tests that give it the file, and the tests were seen to fail
+before they were trusted to pass: run against the reader as it stood
+one commit before, from a clean copy of that commit, the file of nested
+lists ends the program (`thread has overflowed its stack; fatal runtime
+error: stack overflow, aborting`), and the curve that names itself
+never comes back (`nothing came back within 60 s`), where a stack
+giving out had been expected there too.
+
+The fuzz of damaged STEP files, which did not exist, was run against
+that reader as well, and found neither: three thousand files, all read
+or refused. Its damage was too light, forty brackets and references
+moved about. Brackets by the fifty thousand and a curve made its own
+name were added to what it does, after which it fails on the old
+reader within three thousand files and passes on the new. A fuzz that
+has not been seen to find the fault it is there for has not been shown
+to find anything. It gives the reader 200,000 files in continuous
+integration.
 
 ## What it does not do
 

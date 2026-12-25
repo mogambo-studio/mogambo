@@ -73,9 +73,9 @@
     },
     {
       "file": "spindle.stl",
-      "triangles": 11028,
-      "bytes": 551484,
-      "checksum": "96a3fc679f12aaa6"
+      "triangles": 4000,
+      "bytes": 200084,
+      "checksum": "d9c2d3f6b4080d7f"
     }
   ],
   "document": {

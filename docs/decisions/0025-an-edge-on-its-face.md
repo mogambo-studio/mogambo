@@ -103,16 +103,52 @@ place last found: with optimisation, 82 seconds became 7.
 Two goldens moved, `offset` and `turned`, by less than a part in ten
 million million.
 
-## What it costs now
+## What it costs now, and the mesher
 
 Timed on a bellows turned from a spline through sixty points, 240
 patches, its wall turning back at every point
-(`a_large_spline_body_is_timed`, which prints and holds to nothing):
-a point found on the whole surface in 24 microseconds; its faces drawn
-and every edge held to itself in a quarter of a second; measured in
-1.2 seconds. It is not meshed in two minutes, and the time is not in
-placing points: it is in turning triangles to make them Delaunay,
-which is the mesher's own and was so before this record.
+(`a_large_spline_body_is_timed`, run on demand, holding to nothing): a
+point found on the whole surface in about 20 microseconds; its faces
+drawn and every edge held to itself in a quarter of a second; measured
+in 3 seconds; meshed in 3 seconds, 489,280 triangles.
+
+It was not meshed in two minutes, and going after why found the
+mesher's promise unkept and its work unbounded.
+
+The work. Points inside a spline face were put on a grid, spaced for
+the tightest bend found anywhere on the face, both ways, and held to
+fifteen degrees a chord besides. A bellows with turns a hundredth of a
+millimetre round asked for a billion points, and was set about. Now a
+face whose grid, at the tightest bend everywhere, would pass four
+times two million points is refused at once with the count; the
+spacing is worked out for each way apart; and the grid is only a
+start, spaced for eight times the chord, which rounds then cut down to
+the chord where the surface asks: at the middle of each triangle and
+of each side, the surface is set against the flat triangle, and where
+it is further than the chord a point goes in. Twelve rounds at most,
+stopped when one puts nothing in, and refused before it would pass
+two million points.
+
+The promise. Nothing tested that a meshed spline face keeps to the
+chord tolerance. Held to it (`a_meshed_spline_face_keeps_to_the_chord`),
+a cup through (3, 3) was 0.0101 off where 0.01 is allowed, and the
+edges were the cause: a spline or traced edge was cut into chords by
+how far its tangent turned between the ends of each of its pieces, so
+a piece that bends harder in its middle than at its ends was given too
+few. Each piece is now halved until every chord keeps to the tolerance
+at a quarter, half and three quarters along it. The mesher's points on
+a ring are also gone on to from the one before, as the drawing places
+them, and not found by the search of the whole surface.
+
+Measuring how far a triangle is from the surface needs the same care:
+the search of the whole surface, which can be a fold's width out, said
+a cup's triangles were 0.058 off where they were within the chord. The
+test takes the nearest of that search and of a descent from each of the
+four nearest points of a fine grid of the surface; each is a place on
+the surface, so the nearest is the surest.
+
+Goldens of spline and traced bodies have other triangle counts, mostly
+far fewer (385,436 to 22,312 for one); no measure moves.
 
 ## Consequences
 

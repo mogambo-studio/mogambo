@@ -93,13 +93,26 @@ pub enum MeshError {
     /// The face's boundary could not be triangulated. Carries the face's
     /// name.
     Triangulation(String),
+    /// The face bends so tightly that meshing it to the tolerance asked
+    /// for would take more points than are allowed. Carries the face's
+    /// name and how many points it would take.
+    TooFine(String, u64),
 }
+
+/// The most points put inside one face. Four million triangles is more
+/// than a screen shows or a printer takes; a face that asks for more is
+/// asking for a finer tolerance than it can be given.
+const MOST_POINTS: f64 = 2_000_000.0;
 
 impl fmt::Display for MeshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotSolid => f.write_str("only a solid can be meshed"),
             Self::Triangulation(face) => write!(f, "face {face} could not be triangulated"),
+            Self::TooFine(face, points) => write!(
+                f,
+                "face {face} bends so tightly that meshing it to this tolerance would take {points} points; a coarser tolerance meshes it"
+            ),
         }
     }
 }
@@ -183,9 +196,14 @@ pub fn tessellate_parts(body: &Body, options: &MeshOptions) -> Result<MeshParts,
     })
 }
 
-/// Parameters strictly inside `(t0, t1)` at which to sample an
-/// intersection curve: its own pieces, each divided as an arc of the
-/// radius its turning implies.
+/// Parameters strictly inside `(t0, t1)` at which to sample a traced
+/// or spline curve. Each of its own pieces is halved until every chord
+/// keeps within the chord tolerance of the curve, at a quarter, half and
+/// three quarters along it, and turns through no more than the greatest
+/// angle allowed. Worked out from each piece's ends alone, as it once
+/// was, a piece that turns one way and back again was given one chord,
+/// and one that bends harder at its middle than at its ends too few: a
+/// spline cup's seam was meshed four times the tolerance off.
 fn intersection_samples(
     curve: &mogambo_geometry::Curve,
     t0: f64,
@@ -195,25 +213,53 @@ fn intersection_samples(
     let mut cuts = vec![t0];
     cuts.extend(curve.breaks(t0, t1));
     cuts.push(t1);
+    let most_turn = scalar::deg_to_rad(o.max_angle_deg.clamp(0.1, 90.0));
+    let fits = |a: f64, b: f64| {
+        let (pa, pb) = (curve.point(a), curve.point(b));
+        let chord = pb - pa;
+        let length2 = chord.dot(chord);
+        let off = |t: f64| {
+            let q = curve.point(t) - pa;
+            let along = if length2 > 0.0 {
+                (q.dot(chord) / length2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (q - chord * along).norm()
+        };
+        let sag = [0.25, 0.5, 0.75]
+            .into_iter()
+            .map(|f| off(a + (b - a) * f))
+            .fold(0.0, f64::max);
+        let turn = match (
+            curve.derivatives(a).first.normalized(),
+            curve.derivatives(b).first.normalized(),
+        ) {
+            (Some(x), Some(y)) => scalar::acos(x.dot(y).clamp(-1.0, 1.0)),
+            _ => 0.0,
+        };
+        sag <= o.chord && turn <= most_turn
+    };
     let mut out = Vec::new();
     for (i, w) in cuts.windows(2).enumerate() {
         if i > 0 {
             out.push(w[0]);
         }
-        let (a, b) = (curve.derivatives(w[0]).first, curve.derivatives(w[1]).first);
-        let turn = match (a.normalized(), b.normalized()) {
-            (Some(a), Some(b)) => scalar::acos(a.dot(b).clamp(-1.0, 1.0)),
-            _ => 0.0,
-        };
-        let length = w[1] - w[0];
-        let n = if turn > 1e-12 {
-            segments(turn, length / turn, o)
-        } else {
-            1
-        };
-        for k in 1..n {
-            out.push(w[0] + length * k as f64 / n as f64);
+        // Halved at most twenty times: a million chords to a piece.
+        let mut stack = vec![(w[0], w[1], 0u32)];
+        let mut piece = Vec::new();
+        while let Some((a, b, depth)) = stack.pop() {
+            if depth >= 20 || fits(a, b) {
+                piece.push(b);
+                continue;
+            }
+            let m = 0.5 * (a + b);
+            stack.push((m, b, depth + 1));
+            stack.push((a, m, depth + 1));
         }
+        // The end of each chord but the piece's own end.
+        piece.pop();
+        out.extend(piece);
     }
     out
 }
@@ -286,7 +332,13 @@ fn face_triangles(
             // never shorter than true ones, and the tightest bend, which
             // sets how finely to sample: both over a grid of points.
             let ((u0, u1), (v0, v1)) = n.domain();
-            let (mut su, mut sv, mut bend): (f64, f64, f64) = (0.0, 0.0, 0.0);
+            // The bend each way apart: a surface turned from a tightly
+            // curving profile bends tightly along the profile and gently
+            // round the axis, and a grid as fine round the axis as along
+            // the profile is all the points of the one times those of the
+            // other for nothing.
+            let (mut su, mut sv, mut bend_u, mut bend_v): (f64, f64, f64, f64) =
+                (0.0, 0.0, 0.0, 0.0);
             for i in 0..=8 {
                 for j in 0..=8 {
                     let d = n.derivatives(
@@ -305,21 +357,28 @@ fn face_triangles(
                     // are a rounding over a rounding, and would ask for a
                     // sampling without end.
                     if lu > 1e-6 * lv && lv > 1e-6 * lu {
-                        bend = bend
-                            .max(normal.dot(d.duu).abs() / (lu * lu))
-                            .max(normal.dot(d.dvv).abs() / (lv * lv))
-                            .max(normal.dot(d.duv).abs() / (lu * lv));
+                        // A twist bends a cell's diagonal, and so counts
+                        // both ways.
+                        let twist = normal.dot(d.duv).abs() / (lu * lv);
+                        bend_u = bend_u.max(normal.dot(d.duu).abs() / (lu * lu)).max(twist);
+                        bend_v = bend_v.max(normal.dot(d.dvv).abs() / (lv * lv)).max(twist);
                     }
                 }
             }
             let size = su.max(sv) * (u1 - u0).max(v1 - v0);
-            let r = if bend > 0.0 {
-                (1.0 / bend).min(size)
-            } else {
-                size
-            }
-            .max(1e-9);
-            (su.max(1e-9), sv.max(1e-9), Some((-r, -r)))
+            let radius = |bend: f64| {
+                if bend > 0.0 {
+                    (1.0 / bend).min(size)
+                } else {
+                    size
+                }
+                .max(1e-9)
+            };
+            (
+                su.max(1e-9),
+                sv.max(1e-9),
+                Some((-radius(bend_u), -radius(bend_v))),
+            )
         }
     };
     // Cylinders and cones curve only around their axis. A face bounded by
@@ -394,8 +453,12 @@ fn face_triangles(
         let poles: Vec<usize> = (0..ring.len())
             .filter(|&k| is_pole(positions[ring[k] as usize]))
             .collect();
+        // Each point of a ring is gone on to from the one before it, as
+        // the drawing of a face places them (record 0025): the nearest
+        // place on the whole surface may be across a fold from the ring,
+        // and a ring with one point there does not close round its face.
         let uv_of = |p: u32, near: (f64, f64)| {
-            let (u, v) = surface.closest_parameters(positions[p as usize]);
+            let (u, v) = surface.closest_parameters_near(positions[p as usize], near, res);
             (unwrap(u, near.0, up), unwrap(v, near.1, vp))
         };
         if poles.is_empty() {
@@ -591,10 +654,45 @@ fn face_triangles(
             ..*options
         };
         // A negative radius marks a freeform surface: its cells are spaced
-        // in true length for that radius of bend, both ways.
+        // in true length for the radius of bend each way.
         let (gx, gy) = if ru < 0.0 {
-            let h = TAU / segments(TAU, -ru, &fine) as f64 * -ru;
-            (h, h)
+            // By the chord alone. The angle a chord may turn through
+            // keeps a circle's facets from showing; held to it, a bend
+            // tighter than a millimetre, as at the turn of a bellows,
+            // would set the spacing over the whole face at a fraction of
+            // its radius, many millions of points for what the chord
+            // tolerance meets with thousands.
+            // And for eight times the chord: a start that has a point in
+            // every bend, coarse enough to be cheap, which the rounds
+            // below cut down to the chord where the surface asks for it
+            // and nowhere else.
+            let by_chord = MeshOptions {
+                chord: 8.0 * options.chord,
+                max_angle_deg: 90.0,
+            };
+            let h = |r: f64| TAU / segments(TAU, r, &by_chord) as f64 * r;
+            // A grid fine enough everywhere for the tightest bend
+            // anywhere is more than the rounds below can come to, since
+            // they cut only where the surface asks. A face for which even
+            // a quarter of that is past the most allowed is refused here,
+            // before any point is placed, and not after millions.
+            let full = MeshOptions {
+                chord: 0.5 * options.chord,
+                max_angle_deg: 90.0,
+            };
+            let at_most = |r: f64| TAU / segments(TAU, r, &full) as f64 * r;
+            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for p in &points {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let everywhere = (hi[0] - lo[0]) / at_most(-ru) * (hi[1] - lo[1]) / at_most(-rv);
+            if everywhere > 4.0 * MOST_POINTS {
+                return Err(MeshError::TooFine(name(), everywhere as u64));
+            }
+            (h(-ru), h(-rv))
         } else {
             let step_u = TAU / segments(TAU, ru, &fine) as f64;
             let gx = step_u * su;
@@ -650,8 +748,11 @@ fn face_triangles(
                 ex * ex + ey * ey < margin * margin
             })
         };
-        let cols = ((hi[0] - lo[0]) / gx).ceil() as usize;
-        let rows = ((hi[1] - lo[1]) / gy).ceil() as usize;
+        let (cols, rows) = ((hi[0] - lo[0]) / gx, (hi[1] - lo[1]) / gy);
+        if cols * rows > MOST_POINTS {
+            return Err(MeshError::TooFine(name(), (cols * rows) as u64));
+        }
+        let (cols, rows) = (cols.ceil() as usize, rows.ceil() as usize);
         // Each triangle by its sides, so that a point can be found by
         // walking from the last one placed rather than by searching all.
         // Only ever looked up, never walked in order, so a hash map keeps
@@ -692,18 +793,41 @@ fn face_triangles(
                 hints[c] = t;
             }
         }
-        let mut last = 0;
+        // The grid's points inside the face, clear of its boundary.
+        let mut wanted = Vec::new();
         for j in 1..rows {
             let y = lo[1] + (hi[1] - lo[1]) * j as f64 / rows as f64;
             let xs = crossings(y);
             let near = sides_near(y);
             for i in 1..cols {
                 let q = [lo[0] + (hi[0] - lo[0]) * i as f64 / cols as f64, y];
-                if !inside(&xs, q) || near_boundary(&near, q) {
-                    continue;
+                if inside(&xs, q) && !near_boundary(&near, q) {
+                    wanted.push((q, usize::MAX));
                 }
+            }
+        }
+        // Then, a round at a time, the middle of each triangle that is
+        // further from the surface there than the chord tolerance. The
+        // grid's spacing is worked out from how tightly the surface bends
+        // at a few places, and where it bends harder between them, as at
+        // the lip of a cup that folds back, the grid is too coarse; those
+        // triangles are cut until they keep to the surface. Twelve rounds
+        // at most, each at most doubling the points where it cuts, and
+        // none once a round puts nothing in.
+        let mut last = 0;
+        let mut round = 0;
+        // Triangles found to keep to the chord, by their corners: one a
+        // round left alone is not looked at again.
+        let mut kept: std::collections::HashSet<[usize; 3]> = std::collections::HashSet::new();
+        while !wanted.is_empty() {
+            let before = points.len();
+            for &(q, from) in &wanted {
+                // From the triangle the point was asked for by, which is
+                // where it is or beside it; a grid point from the last
+                // point placed.
+                let start = if from == usize::MAX { last } else { from };
                 let Some((t, on)) =
-                    locate(&points, &triangles, &sides, [last, hints[hint_cell(q)]], q)
+                    locate(&points, &triangles, &sides, [start, hints[hint_cell(q)]], q)
                 else {
                     continue;
                 };
@@ -766,6 +890,70 @@ fn face_triangles(
                 hints[hint_cell(q)] = t;
                 positions.push(surface.point(u, v));
                 ids.push((positions.len() - 1) as u32);
+            }
+            round += 1;
+            // Nothing put in: what is left asked for points on the face's
+            // own boundary, which its edges' sampling has already kept to
+            // the chord.
+            if round > 12 || points.len() == before {
+                break;
+            }
+            // At the middle of each side and of the triangle, the surface
+            // against the flat triangle; where the worst is past the
+            // chord, a point there. A side's middle is the same point
+            // from both triangles that share it, and is put in once.
+            let off = |q: [f64; 2], flat: Point3| {
+                surface.point(q[0] / su, q[1] / (sv * flip)).distance(flat)
+            };
+            let half = |p: Point3, q: Point3| {
+                Point3::new(0.5 * (p.x + q.x), 0.5 * (p.y + q.y), 0.5 * (p.z + q.z))
+            };
+            let middle = |p: [f64; 2], q: [f64; 2]| [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+            let mut fit = Vec::new();
+            wanted = triangles
+                .iter()
+                .enumerate()
+                .filter_map(|(t, &[a, b, c])| {
+                    let mut corners = [a, b, c];
+                    corners.sort_unstable();
+                    if kept.contains(&corners) {
+                        return None;
+                    }
+                    let [pa, pb, pc] = [a, b, c].map(|k| positions[ids[k] as usize]);
+                    let centre = [
+                        (points[a][0] + points[b][0] + points[c][0]) / 3.0,
+                        (points[a][1] + points[b][1] + points[c][1]) / 3.0,
+                    ];
+                    let flat_centre = Point3::new(
+                        (pa.x + pb.x + pc.x) / 3.0,
+                        (pa.y + pb.y + pc.y) / 3.0,
+                        (pa.z + pb.z + pc.z) / 3.0,
+                    );
+                    [
+                        (centre, flat_centre),
+                        (middle(points[a], points[b]), half(pa, pb)),
+                        (middle(points[b], points[c]), half(pb, pc)),
+                        (middle(points[c], points[a]), half(pc, pa)),
+                    ]
+                    .into_iter()
+                    .map(|(q, flat)| (off(q, flat), q))
+                    .max_by(|x, y| x.0.total_cmp(&y.0))
+                    .filter(|&(d, _)| d > options.chord)
+                    .map(|(_, q)| (q, t))
+                    .or_else(|| {
+                        fit.push(corners);
+                        None
+                    })
+                })
+                .collect();
+            kept.extend(fit);
+            wanted.sort_by(|x, y| x.0[0].total_cmp(&y.0[0]).then(x.0[1].total_cmp(&y.0[1])));
+            wanted.dedup_by(|x, y| x.0 == y.0);
+            if (points.len() + wanted.len()) as f64 > MOST_POINTS {
+                return Err(MeshError::TooFine(
+                    name(),
+                    (points.len() + wanted.len()) as u64,
+                ));
             }
         }
     }

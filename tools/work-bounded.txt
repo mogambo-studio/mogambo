@@ -89,3 +89,5 @@ mogambo-topology/name.rs	fn matches calls itself	1	one call for each level of a 
 mogambo-topology/name.rs	loop {	2	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
 mogambo-topology/name.rs	while self.peek().is_some_and(&keep) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
 mogambo-topology/name.rs	while self.peek().is_some_and(|b| b.is_ascii_whitespace()) {	1	steps on through the text, at least one character or token each time round, and ends at its end or with an error; the fuzz of this reader gives every case a time to come back in
+mogambo-modeling/mesh.rs	while !wanted.is_empty() {	1	twelve rounds at most, and none once a round puts nothing in; each round refuses before it would pass the most points a face may have
+mogambo-modeling/mesh.rs	while let Some((a, b, depth)) = stack.pop() {	1	each piece of a curve halved at most twenty times, so at most two million chords to a piece

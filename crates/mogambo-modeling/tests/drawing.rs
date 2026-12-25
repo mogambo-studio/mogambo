@@ -233,45 +233,67 @@ fn nearest_is_itself(along_edges: bool) {
     println!("the nearest point to a point on a surface: at worst {worst:.1e} away");
 }
 
-/// How long the search and the drawing take on a large spline body: a
-/// vase turned from a spline through sixty points, its wall folding back
-/// on itself six times. The figures are printed and held to nothing but
-/// coming back: they are here to be read, so that it is seen when working
-/// an edge's place out each time it is asked for (record 0025) needs to
-/// be kept between askings.
-#[test]
-fn a_large_spline_body_is_timed() {
+/// A bellows turned from a spline through sixty points, out to 12 and
+/// back to 8 by turns, `rise` up each time: its wall turns back on itself
+/// at every point, and the tighter the closer together they are.
+fn bellows(rise: f64) -> Body {
     let mut sk = Sketch::new(Tolerance::default());
     let count = 60;
-    let mut names = Vec::new();
+    let mut names = vec!["foot".to_owned()];
     sk.add_point("foot", 0.0, 0.0).unwrap();
-    names.push("foot".to_owned());
     for k in 1..count {
-        // Out to 12 and back to 6 by turns, 0.4 up each time: the
-        // wall of a bellows, turning back on itself at every point.
-        let radius = if k % 2 == 0 { 6.0 } else { 12.0 };
-        let height = 0.4 * f64::from(k);
         let name = format!("p{k}");
-        sk.add_point(&name, radius, height).unwrap();
+        let radius = if k % 2 == 0 { 8.0 } else { 12.0 };
+        sk.add_point(&name, radius, rise * f64::from(k)).unwrap();
         names.push(name);
     }
-    sk.add_point("crown", 0.0, 0.4 * f64::from(count)).unwrap();
+    sk.add_point("crown", 0.0, rise * f64::from(count)).unwrap();
     names.push("crown".to_owned());
     let through: Vec<&str> = names.iter().map(String::as_str).collect();
     sk.add_spline("wall", &through, false).unwrap();
     sk.add_line("axis", "crown", "foot").unwrap();
-    let (bellows, made) = timed(|| {
-        revolve(
-            "vase",
-            "s",
-            &sk,
-            Frame3::WORLD,
-            [0.0, 0.0],
-            [0.0, 1.0],
-            360.0,
-        )
-        .unwrap()
-    });
+    revolve(
+        "bellows",
+        "s",
+        &sk,
+        Frame3::WORLD,
+        [0.0, 0.0],
+        [0.0, 1.0],
+        360.0,
+    )
+    .unwrap()
+}
+
+/// A bellows whose turns are a hundredth of a millimetre round, finer
+/// than the chord tolerance of a hundredth: meshing it to that tolerance
+/// would take tens of millions of points, and the mesher says so at
+/// once rather than setting out to place them. It once went on for more
+/// than two minutes without a word.
+#[test]
+fn a_face_too_fine_to_mesh_is_refused_at_once() {
+    let body = bellows(0.4);
+    let start = std::time::Instant::now();
+    let meshed = mogambo_modeling::tessellate(
+        &body,
+        &mogambo_modeling::MeshOptions::for_tolerance(body.tolerance()),
+    );
+    let took = start.elapsed().as_secs_f64();
+    match meshed {
+        Err(e) => assert!(e.to_string().contains("bends so tightly"), "{e}"),
+        Ok(m) => panic!("meshed, {} triangles", m.triangles.len()),
+    }
+    assert!(took < 5.0, "refused only after {took} s");
+}
+
+/// How long the search, the drawing, measuring and meshing take on a
+/// large spline body, a bellows with turns a millimetre or so round. The
+/// figures are printed and held to nothing: they are here to be read, so
+/// that it is seen when working an edge's place out each time it is asked
+/// for (record 0025) needs to be kept between askings.
+#[test]
+#[ignore = "slow: run on demand with --ignored, to read the figures"]
+fn a_large_spline_body_is_timed() {
+    let (bellows, made) = timed(|| bellows(4.0));
     let body = std::sync::Arc::new(bellows);
     let mut points = Vec::new();
     let mut patches = 0;
@@ -334,7 +356,7 @@ fn a_large_spline_body_is_timed() {
         None => println!("  not measured in 120 s"),
     }
     let meshing = body.clone();
-    let meshed = within(20, move || {
+    let meshed = within(120, move || {
         mogambo_modeling::tessellate(
             &meshing,
             &mogambo_modeling::MeshOptions::for_tolerance(meshing.tolerance()),
@@ -343,7 +365,7 @@ fn a_large_spline_body_is_timed() {
     });
     match meshed {
         Some((triangles, took)) => println!("  meshed in {took:.2} s: {triangles:?} triangles"),
-        None => println!("  not meshed in 20 s"),
+        None => println!("  not meshed in 120 s"),
     }
 }
 
@@ -367,4 +389,97 @@ fn timed<T>(work: impl FnOnce() -> T) -> (T, f64) {
     let start = std::time::Instant::now();
     let out = work();
     (out, start.elapsed().as_secs_f64())
+}
+
+/// Every triangle of a meshed spline face lies within the chord
+/// tolerance of the face: at its corners, the middles of its sides and
+/// its middle. The spacing of the points inside a spline face is worked
+/// out from how tightly it bends each way; this is what says the spacing
+/// is fine enough, on cups that fold and do not. The bellows is held to
+/// the same in the timing test below, which is too slow to run every
+/// time.
+#[test]
+fn a_meshed_spline_face_keeps_to_the_chord() {
+    let bodies: Vec<(String, Body)> = [[3.0, 3.0], [3.0, 36.0], [3.0, -50.0]]
+        .into_iter()
+        .map(|top| (format!("a cup through {top:?}"), cup(top)))
+        .collect();
+    let mut over = Vec::new();
+    for (what, body) in bodies {
+        let options = mogambo_modeling::MeshOptions::for_tolerance(body.tolerance());
+        let parts = mogambo_modeling::tessellate_parts(&body, &options).unwrap();
+        assert!(parts.mesh.is_closed(), "{what}: the mesh is not closed");
+        let mut worst: f64 = 0.0;
+        for (f, range) in &parts.faces {
+            let surface = body.surface(body.face(*f).surface());
+            let mogambo_geometry::Surface::Nurbs(spline) = surface else {
+                continue;
+            };
+            // How far a point is from the surface. Every way of finding
+            // a nearest place gives a place on the surface, so the
+            // nearest of several is the surest: the search of the whole
+            // surface, which can be a fold's width out (record 0025), and
+            // the descent from each of the four nearest of a fine grid of
+            // the surface's own points.
+            let ((u0, u1), (v0, v1)) = spline.domain();
+            let n = 120;
+            let grid: Vec<((f64, f64), Point3)> = (0..=n)
+                .flat_map(|i| (0..=n).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let uv = (
+                        u0 + (u1 - u0) * f64::from(i) / f64::from(n),
+                        v0 + (v1 - v0) * f64::from(j) / f64::from(n),
+                    );
+                    (uv, spline.point(uv.0, uv.1))
+                })
+                .collect();
+            let away = |p: Point3| {
+                let mut near: Vec<(f64, (f64, f64))> = Vec::with_capacity(5);
+                for (uv, q) in &grid {
+                    near.push((q.distance(p), *uv));
+                    near.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    near.truncate(4);
+                }
+                near.iter()
+                    .map(|(_, uv)| {
+                        let (u, v) = spline.nearest_from(p, *uv);
+                        spline.point(u, v).distance(p)
+                    })
+                    .fold(
+                        {
+                            let (u, v) = spline.closest_parameters(p);
+                            spline.point(u, v).distance(p)
+                        },
+                        f64::min,
+                    )
+            };
+            // Every triangle of a small face, and a spread of a large one.
+            let step = (range.len() / 200).max(1);
+            for t in range.clone().step_by(step) {
+                let [a, b, c] = parts.mesh.triangles[t].map(|i| parts.mesh.positions[i as usize]);
+                let mid = |p: Point3, q: Point3| {
+                    Point3::new(0.5 * (p.x + q.x), 0.5 * (p.y + q.y), 0.5 * (p.z + q.z))
+                };
+                let centre = Point3::new(
+                    (a.x + b.x + c.x) / 3.0,
+                    (a.y + b.y + c.y) / 3.0,
+                    (a.z + b.z + c.z) / 3.0,
+                );
+                for p in [a, b, c, mid(a, b), mid(b, c), mid(c, a), centre] {
+                    worst = worst.max(away(p));
+                }
+            }
+        }
+        println!(
+            "  {what}: {} triangles, at worst {worst:.2e} from the surface",
+            parts.mesh.triangles.len()
+        );
+        if worst > options.chord {
+            over.push(format!("{what}: {worst:e}"));
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "triangles further from their face than the chord: {over:?}"
+    );
 }

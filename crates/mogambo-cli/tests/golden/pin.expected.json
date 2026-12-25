@@ -97,15 +97,15 @@
     },
     {
       "file": "pin.stl",
-      "triangles": 2126,
-      "bytes": 106384,
-      "checksum": "d707cb8bcc923dd7"
+      "triangles": 3992,
+      "bytes": 199684,
+      "checksum": "e0e20927fc233142"
     },
     {
       "file": "pin.3mf",
-      "triangles": 2126,
-      "bytes": 199122,
-      "checksum": "1273a2072abd268b"
+      "triangles": 3992,
+      "bytes": 380909,
+      "checksum": "9da0a06288bc6ddc"
     }
   ],
   "document": {

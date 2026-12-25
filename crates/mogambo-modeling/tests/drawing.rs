@@ -214,3 +214,139 @@ fn the_nearest_point_of_a_surface_to_a_point_on_it_is_that_point() {
     }
     println!("the nearest point to a point on a surface: at worst {worst:.1e} away");
 }
+
+/// How long the search and the drawing take on a large spline body: a
+/// vase turned from a spline through sixty points, its wall folding back
+/// on itself six times. The figures are printed and held to nothing but
+/// coming back: they are here to be read, so that it is seen when working
+/// an edge's place out each time it is asked for (record 0025) needs to
+/// be kept between askings.
+#[test]
+fn a_large_spline_body_is_timed() {
+    let mut sk = Sketch::new(Tolerance::default());
+    let count = 60;
+    let mut names = Vec::new();
+    sk.add_point("foot", 0.0, 0.0).unwrap();
+    names.push("foot".to_owned());
+    for k in 1..count {
+        // Out to 12 and back to 6 by turns, 0.4 up each time: the
+        // wall of a bellows, turning back on itself at every point.
+        let radius = if k % 2 == 0 { 6.0 } else { 12.0 };
+        let height = 0.4 * f64::from(k);
+        let name = format!("p{k}");
+        sk.add_point(&name, radius, height).unwrap();
+        names.push(name);
+    }
+    sk.add_point("crown", 0.0, 0.4 * f64::from(count)).unwrap();
+    names.push("crown".to_owned());
+    let through: Vec<&str> = names.iter().map(String::as_str).collect();
+    sk.add_spline("wall", &through, false).unwrap();
+    sk.add_line("axis", "crown", "foot").unwrap();
+    let (bellows, made) = timed(|| {
+        revolve(
+            "vase",
+            "s",
+            &sk,
+            Frame3::WORLD,
+            [0.0, 0.0],
+            [0.0, 1.0],
+            360.0,
+        )
+        .unwrap()
+    });
+    let body = std::sync::Arc::new(bellows);
+    let mut points = Vec::new();
+    let mut patches = 0;
+    for f in body.face_ids() {
+        let mogambo_geometry::Surface::Nurbs(spline) = body.surface(body.face(f).surface()) else {
+            continue;
+        };
+        let ((u0, u1), (v0, v1)) = spline.domain();
+        patches += spline.patch_count();
+        for i in 0..40 {
+            for j in 0..25 {
+                points.push((
+                    f,
+                    spline.point(
+                        u0 + (u1 - u0) * (f64::from(i) + 0.37) / 40.0,
+                        v0 + (v1 - v0) * (f64::from(j) + 0.61) / 25.0,
+                    ),
+                ));
+            }
+        }
+    }
+    println!("a bellows of sixty turns, {patches} patches, made in {made:.2} s");
+    let count = points.len();
+    let searching = body.clone();
+    let searched = within(120, move || {
+        points
+            .iter()
+            .map(|&(f, p)| {
+                let surface = searching.surface(searching.face(f).surface());
+                let (u, v) = surface.closest_parameters(p);
+                surface.point(u, v).distance(p)
+            })
+            .fold(0.0, f64::max)
+    });
+    match searched {
+        Some((worst, took)) => {
+            println!(
+                "  {count} points of its wall found on it in {took:.2} s, {:.0} microseconds each, {worst:.1e} off at worst",
+                1e6 * took / count as f64
+            );
+            assert!(
+                worst <= 1e-9,
+                "a point of the bellows is found {worst} away"
+            );
+        }
+        None => println!("  {count} points of its wall were not found on it in 120 s"),
+    }
+    let drawing = body.clone();
+    match within(120, move || held("a bellows of sixty turns", &drawing)) {
+        Some((edges, took)) => {
+            println!("  {edges} edges drawn and held to themselves in {took:.2} s")
+        }
+        None => println!("  its faces were not drawn in 120 s"),
+    }
+    let measuring = body.clone();
+    match within(120, move || {
+        mogambo_modeling::mass_properties(&measuring).map(|m| m.volume)
+    }) {
+        Some((volume, took)) => println!("  measured in {took:.2} s: {volume:?}"),
+        None => println!("  not measured in 120 s"),
+    }
+    let meshing = body.clone();
+    let meshed = within(20, move || {
+        mogambo_modeling::tessellate(
+            &meshing,
+            &mogambo_modeling::MeshOptions::for_tolerance(meshing.tolerance()),
+        )
+        .map(|m| m.triangles.len())
+    });
+    match meshed {
+        Some((triangles, took)) => println!("  meshed in {took:.2} s: {triangles:?} triangles"),
+        None => println!("  not meshed in 20 s"),
+    }
+}
+
+/// What `work` gives and how long it took, if it comes back within
+/// `seconds`. Work that does not is left to run until the tests end:
+/// this is for timing, and fails nothing.
+fn within<T: Send + 'static>(
+    seconds: u64,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<(T, f64)> {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(timed(work));
+    });
+    receive
+        .recv_timeout(std::time::Duration::from_secs(seconds))
+        .ok()
+}
+
+fn timed<T>(work: impl FnOnce() -> T) -> (T, f64) {
+    let start = std::time::Instant::now();
+    let out = work();
+    (out, start.elapsed().as_secs_f64())
+}

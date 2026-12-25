@@ -113,16 +113,37 @@ pub(crate) fn intersect(
 /// The signed distance to `s` and its gradient, a unit vector; `None` where
 /// the gradient is undefined, on an axis or at a centre.
 fn distance_and_gradient(p: Point3, s: &Surface) -> Option<(f64, Vec3)> {
+    distance_and_gradient_from(p, s, &mut None)
+}
+
+/// The same, going on from where the nearest point of a spline surface
+/// was last found, and leaving where it is found now. Searching the whole
+/// surface for it is nearly all the work there is here, and a point that
+/// has moved a little has its nearest place beside the last.
+fn distance_and_gradient_from(
+    p: Point3,
+    s: &Surface,
+    last: &mut Option<(f64, f64)>,
+) -> Option<(f64, Vec3)> {
+    // On a spline surface both come from the nearest point: it is found
+    // once for the two.
+    if let Surface::Nurbs(n) = s {
+        let (u, v) = match *last {
+            Some(near) => n.nearest_from(p, near),
+            None => n.closest_parameters(p),
+        };
+        *last = Some((u, v));
+        let g = n.normal(u, v);
+        if g.norm() == 0.0 {
+            return None;
+        }
+        let r = p - n.point(u, v);
+        let d = r.norm();
+        return Some((if r.dot(g) < 0.0 { -d } else { d }, g));
+    }
     let d = signed_distance(p, s);
     let g = match s {
-        Surface::Nurbs(n) => {
-            let (u, v) = n.closest_parameters(p);
-            let g = n.normal(u, v);
-            if g.norm() == 0.0 {
-                return None;
-            }
-            g
-        }
+        Surface::Nurbs(_) => return None,
         Surface::Plane(pl) => pl.frame().z(),
         Surface::Cylinder(c) => {
             let [x, y, _] = c.frame().to_local(p);
@@ -183,9 +204,14 @@ const TANGENT: f64 = 1e-6;
 fn project(p: Point3, a: &Surface, b: &Surface, res: f64) -> Option<Point3> {
     let mut p = p;
     let eps = 1e-3 * res;
+    // Each step moves the point a little: its place on each surface is
+    // gone on to from the last, after the first is searched for. A point
+    // found to be within `eps` of a place on a surface is on the surface,
+    // whichever place it is.
+    let (mut on_a, mut on_b) = (None, None);
     for _ in 0..40 {
-        let (da, ga) = distance_and_gradient(p, a)?;
-        let (db, gb) = distance_and_gradient(p, b)?;
+        let (da, ga) = distance_and_gradient_from(p, a, &mut on_a)?;
+        let (db, gb) = distance_and_gradient_from(p, b, &mut on_b)?;
         if da.abs() <= eps && db.abs() <= eps {
             return Some(p);
         }

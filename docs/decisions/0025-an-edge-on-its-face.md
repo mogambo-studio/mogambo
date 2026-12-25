@@ -75,11 +75,32 @@ on from, missed a point that was on the surface by a fiftieth of a
 millimetre. It began its descent from each sample of a grid that was
 nearer than the samples beside it. Where the surface folds there is a
 place on each side of the fold that nothing nearby is nearer than, and
-the one such sample may be on the wrong side. It now begins from every
-sample the point is within a cell and a half of as well.
+the one such sample may be on the wrong side. Where that first round
+does not come to the point itself, within a tenth of the resolution, a
+second begins from every sample the point is within a cell and a half
+of.
+
+The second round was at first run every time, and the fuzz of bodies
+said what that cost: a spline body against a block went from 82
+seconds to more than the two minutes a pair is given. Nearly all of
+both was the booleans' tracing of where two faces cross, which searched
+the whole of a spline surface twice at every step of every point it
+placed. It now searches once, for the first step, and goes on from the
+place last found: 7 seconds.
 
 Two goldens moved, `offset` and `turned`, by less than a part in ten
 million million.
+
+## What it costs now
+
+Timed on a bellows turned from a spline through sixty points, 240
+patches, its wall turning back at every point
+(`a_large_spline_body_is_timed`, which prints and holds to nothing):
+a point found on the whole surface in 24 microseconds; its faces drawn
+and every edge held to itself in a quarter of a second; measured in
+1.2 seconds. It is not meshed in two minutes, and the time is not in
+placing points: it is in turning triangles to make them Delaunay,
+which is the mesher's own and was so before this record.
 
 ## Consequences
 

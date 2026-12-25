@@ -111,6 +111,11 @@ fn span_before(degree: usize, knots: &[f64], i: usize, t: f64) -> Option<usize> 
     None
 }
 
+/// Two points this close are one place: a tenth of the model's
+/// resolution, in millimetres. A search that has come this near the
+/// point it was given has found it.
+const SAME_PLACE: f64 = 1e-6;
+
 /// The highest degree handled. Every common use is degree 3 or below.
 pub const MAX_DEGREE: usize = 8;
 
@@ -577,6 +582,26 @@ impl NurbsSurface {
             .unwrap_or_else(|| self.closest_parameters(p))
     }
 
+    /// How many patches the surface is made of: the spans between knots
+    /// along `u` times those along `v`.
+    pub fn patch_count(&self) -> usize {
+        let spans = |degree: usize, knots: &[f64]| {
+            (degree..knots.len() - degree - 1)
+                .filter(|&i| knots[i + 1] > knots[i])
+                .count()
+        };
+        spans(self.degree_u, &self.knots_u) * spans(self.degree_v, &self.knots_v)
+    }
+
+    /// The parameters of the place the descent from `near` comes to: the
+    /// nearest to `p` on the part of the surface `near` is on, which need
+    /// not be the nearest of the whole surface. For going on from a place
+    /// just found to one beside it.
+    pub fn nearest_from(&self, p: Point3, near: (f64, f64)) -> (f64, f64) {
+        let ((u0, u1), (v0, v1)) = self.domain();
+        self.refine(p, near.0.clamp(u0, u1), near.1.clamp(v0, v1))
+    }
+
     /// The parameters of `p`, found by going on from `near`: by Newton's
     /// method from there, in the patch `near` is in and those beside it.
     /// None if that reaches no point within `within` of `p`. Nothing is
@@ -698,46 +723,60 @@ impl NurbsSurface {
                 ds[i as usize * (nv + 1) + j as usize]
             }
         };
-        for i in 0..=nu {
-            for j in 0..=nv {
-                let (ii, jj) = (i as isize, j as isize);
-                let here = d_at(ii, jj);
-                let lowest = here <= d_at(ii - 1, jj)
-                    && here <= d_at(ii + 1, jj)
-                    && here <= d_at(ii, jj - 1)
-                    && here <= d_at(ii, jj + 1);
-                // A sample nearer than its neighbours is where the
-                // descent starts; and so is any sample that `p` is
-                // within a cell and a half of, nearest or not. Where a
-                // surface folds back beside itself there is a place on
-                // each side of the fold that nothing nearby is nearer
-                // than, and the one sample nearer than its neighbours
-                // may be on the side `p` is not: the descent from it
-                // stops across the fold from `p`, the fold's width away,
-                // with the surface under `p` never tried. A cup that
-                // folds at its lip had a point on its own wall found a
-                // fiftieth off for that.
-                let reach = [(ii - 1, jj), (ii + 1, jj), (ii, jj - 1), (ii, jj + 1)]
-                    .into_iter()
-                    .filter(|&(a, b)| a >= 0 && b >= 0 && a <= nu as isize && b <= nv as isize)
-                    .map(|(a, b)| {
-                        places[a as usize * (nv + 1) + b as usize]
-                            .distance(places[i * (nv + 1) + j])
-                    })
-                    .fold(0.0, f64::max);
-                if !lowest && here > 1.5 * reach {
-                    continue;
-                }
-                let (u, v) = at(i, j);
-                let (u, v) = self.refine(p, u, v);
-                let d = self.point(u, v).distance(p);
-                let (d, u, v) = if d <= here {
-                    (d, u, v)
-                } else {
-                    (here, at(i, j).0, at(i, j).1)
-                };
-                if d < best.0 {
-                    *best = (d, u, v);
+        // The descent starts from each sample nearer than its
+        // neighbours. That finds the nearest place unless the surface
+        // folds back beside itself: there is then a place on each side
+        // of the fold that nothing nearby is nearer than, and the one
+        // sample nearer than its neighbours may be on the side `p` is
+        // not. The descent from it stops across the fold from `p`, the
+        // fold's width away, with the surface under `p` never tried: a
+        // cup that folds at its lip had a point on its own wall found a
+        // fiftieth off. So if what the first round finds is not `p`
+        // itself, to within `SAME_PLACE`, a second round starts from
+        // every sample that `p` is within a cell and a half of, nearest
+        // or not. A point that is on the surface, as nearly every point
+        // asked about is, is found in the first round and costs no more
+        // than it did.
+        for second in [false, true] {
+            if second && best.0 <= SAME_PLACE {
+                break;
+            }
+            for i in 0..=nu {
+                for j in 0..=nv {
+                    let (ii, jj) = (i as isize, j as isize);
+                    let here = d_at(ii, jj);
+                    let lowest = here <= d_at(ii - 1, jj)
+                        && here <= d_at(ii + 1, jj)
+                        && here <= d_at(ii, jj - 1)
+                        && here <= d_at(ii, jj + 1);
+                    if second {
+                        let reach = [(ii - 1, jj), (ii + 1, jj), (ii, jj - 1), (ii, jj + 1)]
+                            .into_iter()
+                            .filter(|&(a, b)| {
+                                a >= 0 && b >= 0 && a <= nu as isize && b <= nv as isize
+                            })
+                            .map(|(a, b)| {
+                                places[a as usize * (nv + 1) + b as usize]
+                                    .distance(places[i * (nv + 1) + j])
+                            })
+                            .fold(0.0, f64::max);
+                        if lowest || here > 1.5 * reach {
+                            continue;
+                        }
+                    } else if !lowest {
+                        continue;
+                    }
+                    let (u, v) = at(i, j);
+                    let (u, v) = self.refine(p, u, v);
+                    let d = self.point(u, v).distance(p);
+                    let (d, u, v) = if d <= here {
+                        (d, u, v)
+                    } else {
+                        (here, at(i, j).0, at(i, j).1)
+                    };
+                    if d < best.0 {
+                        *best = (d, u, v);
+                    }
                 }
             }
         }

@@ -107,7 +107,7 @@ less than they seemed to.
 | Generated bodies | faces that lie on one another read as facing the other way | passed, 600 pairs, with 125 refused where 87 were | fails within 150 pairs |
 | Generated bodies | a ray that misses every face within 0.3 of its start | passed, with 348 refused where 87 were | fails within 150 pairs |
 | Generated bodies | circles of radius under 1.5 left out where faces cross | passed, with 111 refused where 87 were | passes at 150 pairs, fails at the 600 continuous integration runs |
-| Generated bodies | a merged face given the first surface and not the one its boundary lies on | passed, every count the same | still passes: nothing in it makes such a face. The golden scripts fail on it, and they alone in the workspace |
+| Generated bodies | a merged face given the first surface and not the one its boundary lies on | passed, every count the same | passes at 150 pairs, fails at pair 490 of the 600: the fuzz now asks of every face made whether a surface of the bodies it came from holds its edges exactly where its own does not |
 | Scripts to the engine | a curve's length worked out without a limit: a real fault, as committed | failed in continuous integration, no report within 60 s, inside 20,000 scripts | the same |
 
 Three things came of it.
@@ -128,6 +128,26 @@ and is not held by it.
 And a fault put in has to be a fault. A plug a hundredth too wide
 fills a hole exactly as well, being inside the plate; it was taken out
 of the table for proving nothing either way.
+
+The last fault in the table went unseen by the fuzz of bodies after
+all that: the body it makes is valid and its volume right, with one
+face a hair off its own edges. What catches it is a check of the answer
+against itself, not against a figure: every edge on the faces it
+bounds, to the last figure where edges have closed forms and to what
+an edge is traced to otherwise; and every face that came of two given
+the surface that holds its edges.
+
+The figure a fuzz may refuse is not only brought down. The fuzz of
+bodies refused 87 of 1800 and refuses 90: one pair, a hair apart, of a
+spline body and a block, whose three answers were let through with an
+edge ending 0.0000099 from its vertex, under the 0.00001 a body is let
+exist with. A search for the nearest point of a spline surface was
+mended (record 0025), the edge now ends 0.0000125 from the vertex, and
+the body is refused as not valid. The answer was never sound by more
+than that margin: where two bodies are a hair apart a vertex is placed
+by whichever curve reaches it first, up to ten resolutions from where
+a traced edge ends, and the edge is not brought to it. That is listed
+with what the booleans do not do.
 
 The fuzzes of the parsers, of documents, JSON and names, have not been
 run against a fault put in.

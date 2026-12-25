@@ -211,13 +211,104 @@ fn sound(what: &str, body: &Body) -> (f64, f64) {
     );
     // The mesher may refuse; it may not panic or hang.
     let _ = tessellate(body, &MeshOptions::for_tolerance(body.tolerance()));
+    let (away, which) = stray(body);
+    let mut worst = STRAY.lock().unwrap();
+    if away > worst.0 {
+        *worst = (away, format!("{what}: {which}"));
+    }
     (mp.volume, mp.area)
+}
+
+/// The furthest any edge of `body` lies from the surface of a face it
+/// bounds, at its ends and sixteen places between, and which edge.
+static STRAY: std::sync::Mutex<(f64, String)> = std::sync::Mutex::new((0.0, String::new()));
+
+/// The ends of every edge of face `f` and sixteen places between.
+fn edge_points(body: &Body, f: mogambo_topology::FaceId) -> Vec<mogambo_math::Point3> {
+    let mut points = Vec::new();
+    for &l in body.face(f).loops() {
+        for &c in body.loop_(l).coedges() {
+            let edge = body.edge(body.coedge(c).edge());
+            let curve = body.curve(edge.curve());
+            let [t0, t1] = edge.interval();
+            points
+                .extend([body.coedge_start(c), body.coedge_end(c)].map(|v| body.vertex(v).point()));
+            points.extend((0..=16).map(|k| curve.point(t0 + (t1 - t0) * f64::from(k) / 16.0)));
+        }
+    }
+    points
+}
+
+/// The furthest any of `points` lies from `surface`.
+fn off(surface: &mogambo_geometry::Surface, points: &[mogambo_math::Point3]) -> f64 {
+    points
+        .iter()
+        .map(|&p| {
+            let (u, v) = surface.closest_parameters(p);
+            surface.point(u, v).distance(p)
+        })
+        .fold(0.0, f64::max)
+}
+
+fn stray(body: &Body) -> (f64, String) {
+    let mut worst = (0.0, String::new());
+    for f in body.face_ids() {
+        let face = body.face(f);
+        let away = off(body.surface(face.surface()), &edge_points(body, f));
+        if away > worst.0 {
+            worst = (
+                away,
+                format!("an edge of {}", body.names().text(face.name())),
+            );
+        }
+    }
+    worst
+}
+
+/// A face of `made` that lies off its own edges where a surface of one
+/// of the bodies it was made from holds them exactly: the name of one, if
+/// there is one.
+///
+/// Where two bodies are a hair apart, faces of theirs that lie on one
+/// another become one face, and the one face has one of their surfaces.
+/// Its edges come from both bodies, and may lie a hair off whichever it
+/// is given; but where one of the surfaces holds every edge exactly, that
+/// is the one (record 0013). A face given the other is a valid face of a
+/// body with the right volume, a hair off its own boundary for nothing.
+fn misfit(made: &Body, from: [&Body; 2]) -> Option<String> {
+    let exactly = 1e-3 * made.tolerance().resolution();
+    for f in made.face_ids() {
+        let face = made.face(f);
+        let own = made.surface(face.surface());
+        let points = edge_points(made, f);
+        let away = off(own, &points);
+        if away <= exactly {
+            continue;
+        }
+        for body in from {
+            for g in body.face_ids() {
+                let other = body.surface(body.face(g).surface());
+                if core::mem::discriminant(other) == core::mem::discriminant(own)
+                    && off(other, &points) <= exactly
+                {
+                    return Some(format!(
+                        "{} lies {away:e} off its own edges, which the surface of {} holds exactly",
+                        made.names().text(face.name()),
+                        body.names().text(body.face(g).name())
+                    ));
+                }
+            }
+        }
+    }
+    None
 }
 
 #[test]
 fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
     let mut rng = Rng::new(0x00B0_D1E5);
     let (mut answered, mut refused, mut exact_pairs) = (0usize, 0usize, 0usize);
+    let mut strays: [(f64, String); 4] = Default::default();
+    let mut which_refused: Vec<String> = Vec::new();
     // `MOGAMBO_FUZZ_FROM` starts at a later pair, to look at one again.
     let from: usize = std::env::var("MOGAMBO_FUZZ_FROM")
         .ok()
@@ -238,9 +329,19 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
             mogambo_testkit::in_time(&format!("case {case}\n{a_is}\n{b_is}"), 120, move || {
                 let sizes = (sound("a", &a), sound("b", &b));
                 let run = |op: BooleanOp| match boolean(&a, &b, op) {
-                    Ok(Some(body)) => Some(sound(&format!("case {case} {op:?}"), &body).0),
+                    Ok(Some(body)) => {
+                        if let Some(which) = misfit(&body, [&a, &b]) {
+                            panic!("case {case} {op:?}: {which}");
+                        }
+                        Some(sound(&format!("case {case} {op:?}"), &body).0)
+                    }
                     Ok(None) => Some(0.0),
-                    Err(_) => None,
+                    Err(why) => {
+                        if std::env::var_os("MOGAMBO_FUZZ_SAY").is_some() {
+                            println!("  case {case} {op:?} refused: {why}");
+                        }
+                        None
+                    }
                 };
                 (
                     sizes.0,
@@ -252,11 +353,36 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
                     ],
                 )
             });
-        for v in [joined, common, cut] {
+        // Every edge lies on the faces it bounds, and every vertex with
+        // it: to the last figure where edges have closed forms, to what
+        // an edge is traced to where one may be, and for a pair a hair
+        // apart to the resolution, which is what a body is let exist
+        // with and is held by the check every body passes.
+        {
+            let mut worst = STRAY.lock().unwrap();
+            let slot = usize::from(hair) + 2 * usize::from(!exact);
+            if !hair {
+                assert!(
+                    worst.0 <= if exact { 1e-9 } else { 2e-7 },
+                    "case {case}: {} lies {:e} from a face it bounds\n{a_is}\n{b_is}",
+                    worst.1,
+                    worst.0
+                );
+            }
+            if worst.0 > strays[slot].0 {
+                strays[slot] = (worst.0, format!("case {case}, {}", worst.1));
+            }
+            *worst = (0.0, String::new());
+        }
+        for (v, op) in [joined, common, cut]
+            .into_iter()
+            .zip(["joined", "common", "cut"])
+        {
             if v.is_some() {
                 answered += 1;
             } else {
                 refused += 1;
+                which_refused.push(format!("{case} {op}"));
             }
         }
         // What the laws are held to, in three parts. Where every edge
@@ -291,12 +417,21 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
             );
         }
     }
+    println!(
+        "  edges from the faces they bound, at worst: {:.1e} with closed forms, {:.1e} traced, {:.1e} in pairs a hair apart",
+        strays[0].0,
+        strays[2].0,
+        strays[1].0.max(strays[3].0)
+    );
+    // Which were refused, so that a count that has changed can be set
+    // beside the one before it.
+    println!("  refused: {}", which_refused.join(", "));
     if from == 0 {
         mogambo_testkit::refused_no_more(
             "generated bodies",
             answered + refused,
             refused,
-            &[(450, 25), (1800, 87)],
+            &[(450, 25), (1800, 90)],
         );
     }
     println!(

@@ -480,7 +480,13 @@ reason.
 A push moves a face of the body as it stands, whatever features made it:
 the faces round it carry on, or are cut back: walls square to it, flat or
 round, run straight on, and flat faces that lean are carried on in their
-own planes, so the face grows or shrinks as it goes. A round wall that does not stand square to the face has no plane to be carried on in, and a push beside one is refused. The wall of a round
+own planes, so the face grows or shrinks as it goes. A round wall that
+lies along the face, as a groove across it does, or the side of a bar
+with a flat on it, is carried on as the cylinder it is: the face widens
+or narrows as the circle does, and cannot be pushed past where the
+circle ends. The wall has to end, each way, on a flat face square to
+it. Any other round wall that does not stand square to the face has
+nothing to be carried on in, and a push beside one is refused. The wall of a round
 hole or boss is pushed too, which changes its radius: a boss grows as its
 wall moves out, and a hole, whose wall faces its own axis, narrows. The
 wall must be a whole cylinder ending on flat faces square to it. A flat

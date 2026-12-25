@@ -161,5 +161,13 @@ fn damaged_files_are_read_or_refused_and_always_come_back() {
             Err(_) => refused += 1,
         }
     }
+    // Damage that leaves a file readable has to leave it read: a reader
+    // that refused every file would come back every time too.
+    mogambo_testkit::refused_no_more(
+        "damaged STEP files",
+        cases,
+        refused,
+        &[(400, 333), (200_000, 158_921)],
+    );
     println!("{cases} damaged files: {read_right} read, {refused} refused, all came back");
 }

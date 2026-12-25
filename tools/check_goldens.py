@@ -370,17 +370,25 @@ HAND = {
     "raised": (
         # The same plate with a groove of radius 2 half round along the
         # middle of its top, and the top, which the groove leaves in two
-        # pieces, pushed up by 2: the groove's sides rise straight with
-        # it. The groove takes half a cylinder 30 long; the push adds two
-        # strips 18 wide. In area: the bottom; the two strips; the two
-        # long sides, 10 high now; the two ends, each 40 by 10 less the
-        # groove's outline, half a disc and a rectangle 4 by 2; the
-        # groove's two straight sides and its half cylinder.
+        # pieces, pushed up by 1: the groove's wall is carried on as the
+        # cylinder it is, closing in over the groove. The groove takes
+        # half a cylinder 30 long. Between the top and 1 above it the
+        # circle is sqrt(4 - t^2) either side of its middle, which sums
+        # to sqrt 3 + 2 pi / 3; the push fills the plate's 40 less that.
+        # In area: the bottom; the top's two strips, each 20 less sqrt 3
+        # wide; the two long sides, 9 high now; the two ends, each 40 by
+        # 9 less the circle from its foot to 1 above its middle, which is
+        # sqrt 3 + 8 pi / 3; and the cylinder, all but the 120 degrees
+        # above that height, 8 pi / 3 round.
         [
             (9600 - 2 * pi * 30, None),
             (
-                9600 - 2 * pi * 30 + 2 * 18 * 30 * 2,
-                1200 + 2 * 18 * 30 + 2 * 30 * 10 + 2 * (400 - 2 * pi - 8) + 2 * 2 * 30 + pi * 2 * 30,
+                9600 - 2 * pi * 30 + 30 * (40 - sqrt(3) - 2 * pi / 3),
+                1200
+                + 2 * 30 * (20 - sqrt(3))
+                + 2 * 30 * 9
+                + 2 * (360 - sqrt(3) - 8 * pi / 3)
+                + 30 * 8 * pi / 3,
             ),
         ],
         1e-12,

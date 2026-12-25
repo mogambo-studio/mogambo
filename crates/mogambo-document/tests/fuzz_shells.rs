@@ -210,6 +210,12 @@ fn shells_of_generated_plates_are_right_or_refused() {
             }
         }
     }
+    mogambo_testkit::refused_no_more(
+        "shells of generated plates",
+        cases,
+        tally[2],
+        &[(30, 0), (300, 22), (600, 62)],
+    );
     println!(
         "shells of {cases} generated plates: {} right to a figure, {} more within what any shell keeps, {} refused, none wrong",
         tally[0], tally[1], tally[2]

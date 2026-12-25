@@ -53,9 +53,12 @@ carried on.
 |---|---|---|
 | The face is flat, or the whole wall of a round hole or boss | checked | refused as neither |
 | Its outline is straight edges and arcs of circles | checked | "neither straight nor an arc" |
-| A face beside it that leans is flat, or a cone about the face's own normal | checked | "is round and does not stand square to"; found by the tests |
+| A round face beside it is a cylinder or a cone about the face's own normal, or a cylinder lying along the face | checked | "is round and does not stand square to"; found by the tests |
 | A face beside it does not lie along it | checked | "lies along" |
-| A round face beside it that stands square to it is carried on straight | defined | what the outline sweeps: a groove's side rises as a flat wall, which is not the groove's cylinder run on |
+| A cylinder lying along the face is carried on as that cylinder | exact | the outline is moved past the wall, and what is swept is kept to the cylinder's side: a half cylinder taken from it, or half a sleeve round one |
+| Such a cylinder goes as far as the push does | checked | "is round, and does not go as far as" |
+| It ends, each way, on a flat face square to it | checked | "ends on ..., which is not flat and square to it" |
+| The cylinder is carried on whether or not the body's own face goes so far | defined | as a flat wall is carried on in its whole plane |
 | No edge of the outline shrinks to nothing on the way | checked | closed over when pushed out, refused when pushed in |
 | An outline with a hole in it has no face that leans | checked | "a loft profile cannot have holes yet" |
 | What it sweeps through is what should be joined or cut | exact | a boolean with the body, whatever is there |
@@ -129,6 +132,20 @@ A blend of a round edge: a ring about the axis.
 | A flat face meets a cylinder square to it, the circle about the cylinder's axis | checked | "not one blends handle yet" |
 | The edge goes all the way round, between the same two faces | checked | "only part of a circle"; added by the audit, and the fuzz found it counting an arc under a boss |
 | Nothing else of either face is within the round's reach | checked | as for a straight edge |
+
+A round wall along the face was at first refused, and at one place it
+was not: a groove exactly half a circle deep, whose wall stands square
+to the top at the edge. Nothing leans there, so the push took the wall
+for one that stands square, and the groove's sides rose as two flat
+walls. That was written down above as what a push does. It was the
+plane that touches the cylinder, as much as on any slant, and the two
+answers either side of it, a hair deeper or shallower, were refusals.
+A neighbour is now judged by what it is and not by how it leans at the
+edge: a groove of radius 3 half round across a plate 40 by 20, one side
+of its top pushed up 1.5, was 8227.26 and is 8231.16, which is the
+plate's 20 less half the circle's band, by the antiderivative of
+sqrt(r^2 - t^2). A ball whose middle is level with the face is refused
+by the same rule, where it too was carried on straight.
 
 Hollowing (`hollow`): a slab behind every face, as thick as the wall,
 taken from a copy of the body to leave its inside, and the inside taken

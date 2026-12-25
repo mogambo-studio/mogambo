@@ -132,7 +132,7 @@
       "op": "face.push",
       "id": "taller",
       "face": "plate:cap.end",
-      "distance": 2
+      "distance": 1
     },
     {
       "op": "measure.mass",

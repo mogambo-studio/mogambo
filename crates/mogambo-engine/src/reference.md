@@ -188,7 +188,9 @@ takes them all.
 moves a flat face out of its body by a distance, or in if it is negative,
 whatever features made the body. The faces round it carry on or are cut
 back, straight where they stand square to it and in their own planes where
-they lean. The face where it now is, is `taller:cap.end`. The wall of a
+they lean; a round wall lying along the face, as a groove across it, is
+carried on as its cylinder, as far as the cylinder goes. The face where
+it now is, is `taller:cap.end`. The wall of a
 round hole or boss, a whole cylinder ending on flat faces square to it, is
 pushed too: its radius changes, a boss growing and a hole narrowing as the
 wall moves out.

@@ -1107,11 +1107,20 @@ fn a_face_in_numbered_pieces_answers_to_its_name() {
         let trough = w * d * h - 2.0 * pi * d;
         let cases: [(&str, String, Option<f64>); 7] = [
             (
-                // Both pieces rise by p, and the groove's sides with
-                // them, straight up.
+                // Both pieces rise by p, and the groove's wall is
+                // carried on as the cylinder it is, closing in over the
+                // groove: between the top and p above it the circle of
+                // radius 2 about a point of the top takes
+                // p sqrt(4 - p^2) + 4 asin(p / 2), and the rest of the
+                // plate's width is filled.
                 "a top in two numbered pieces, pushed up",
                 format!("{grooved}push up {{\n  face = end(plate)\n  distance = {p}\n}}\n\n"),
-                Some(trough + (w - 4.0) * d * p),
+                Some(
+                    trough
+                        + d * (w * p
+                            - p * (4.0 - p * p).sqrt()
+                            - 4.0 * mogambo_math::scalar::asin(p / 2.0)),
+                ),
             ),
             (
                 // The long edge of each piece, where it meets the
@@ -1143,10 +1152,20 @@ fn a_face_in_numbered_pieces_answers_to_its_name() {
             ),
             (
                 // The hole's wall meets each piece of the slot's side on
-                // a slant: there is no plane to carry it on in.
+                // a slant, and is carried on as the hole it is. Each
+                // piece goes back by p, from the slot's end, 5 from the
+                // middle, to the hole's circle: s out from the middle
+                // line that is sqrt(9 - s^2), whose integral is half of
+                // s sqrt(9 - s^2) + 9 asin(s / 3). Two pieces, the
+                // plate's height, and all of it taken from the plate.
                 "a slot's side in two numbered pieces beside a hole, pushed in",
                 format!("{base}push wider {{\n  face = side(slit, qr)\n  distance = -{p}\n}}\n\n"),
-                None,
+                Some({
+                    let f = |s: f64| {
+                        s * (9.0 - s * s).sqrt() + 9.0 * mogambo_math::scalar::asin(s / 3.0)
+                    };
+                    cut - 2.0 * h * (5.0 * p - 0.5 * (f(1.0 + p) - f(1.0)))
+                }),
             ),
             (
                 // A peg of radius 0.5 standing 1 out of one piece, into
@@ -1198,7 +1217,7 @@ fn a_face_in_numbered_pieces_answers_to_its_name() {
     for r in &refused {
         println!("  refused: {r}");
     }
-    assert_eq!((right, refused.len()), (40, 3), "{refused:?}");
+    assert_eq!((right, refused.len()), (50, 2), "{refused:?}");
     assert!(
         refused.iter().all(|r| {
             r.contains("which is not flat and square to it")

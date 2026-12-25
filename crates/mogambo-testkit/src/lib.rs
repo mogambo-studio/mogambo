@@ -95,6 +95,29 @@ pub fn in_time<T: Send + 'static>(
     }
 }
 
+/// Holds a fuzz to refusing no more than it is known to.
+///
+/// A fuzz that asks for answers that are right, or refused with a
+/// reason, is passed by a program that refuses everything. Faults put
+/// into the booleans on purpose showed it: each turned right answers
+/// into refusals, four times as many in one case, and the fuzz of
+/// generated bodies passed every one. So each fuzz gives its count of
+/// refusals at the sizes it is run at, here and in continuous
+/// integration, and may not exceed it. Fewer is an improvement, and the
+/// figure is then brought down to it; at any other size nothing is held.
+///
+/// # Panics
+///
+/// If `refused` is more than the figure in `known` for `cases`.
+pub fn refused_no_more(what: &str, cases: usize, refused: usize, known: &[(usize, usize)]) {
+    if let Some(&(_, most)) = known.iter().find(|&&(size, _)| size == cases) {
+        assert!(
+            refused <= most,
+            "{what}: {refused} refused at {cases} cases, where {most} were: answers that were given are now refused"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

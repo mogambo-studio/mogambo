@@ -212,6 +212,34 @@ struct Work<'a> {
     push: Option<(bool, f64)>,
     /// Whether any edge of such an outline was moved by a leaning face.
     leaned: core::cell::Cell<bool>,
+    /// The two heights out of the face that a push sweeps between.
+    reach: (f64, f64),
+    /// The round walls beside a pushed face that what is swept is to be
+    /// kept to: see [`Trim`].
+    rounds: core::cell::RefCell<Vec<Trim>>,
+}
+
+/// A round wall lying along a pushed face, as a groove across a face or
+/// the side of a bar with a flat on it. It has no plane to be carried on
+/// in, so it is carried on as what it is: the swept solid is made wide
+/// enough to pass it, and then kept to its own side of the whole
+/// cylinder.
+#[derive(Clone, Copy)]
+struct Trim {
+    /// Where on the axis the wall starts, the axis, and how far along it
+    /// the wall runs.
+    origin: Point3,
+    axis: Vec3,
+    length: f64,
+    /// Square to the axis: from it towards the face's edge.
+    toward: Vec3,
+    radius: f64,
+    /// Whether the face lies within the cylinder, as a flat on a bar
+    /// does, or outside it, as beside a groove.
+    within: bool,
+    /// For a face outside the cylinder, how far past the axis, away from
+    /// the edge, what is swept is cleared of the cylinder.
+    past: f64,
 }
 
 impl Work<'_> {
@@ -285,6 +313,137 @@ impl Work<'_> {
         Ok(!smooth && into_other.dot(n) >= 0.0)
     }
 
+    /// A round wall that lies along pushed face `f`: a cylinder whose axis
+    /// runs along the straight edge of coedge `c`. How far out of the face
+    /// that edge of the outline is moved so that what is swept passes the
+    /// wall at every height, the wall itself being noted to keep the swept
+    /// solid to. `None` if the neighbour is no such wall; an error where
+    /// the cylinder does not go as far as the push does.
+    fn along_round(
+        &self,
+        c: CoedgeId,
+        f: FaceId,
+        point: Point3,
+        n: Vec3,
+        into: Vec3,
+        neighbour: FaceId,
+    ) -> Result<Option<f64>, HollowError> {
+        let body = self.body;
+        let Surface::Cylinder(cylinder) = body.surface(body.face(neighbour).surface()) else {
+            return Ok(None);
+        };
+        let (origin, axis, radius) = (
+            cylinder.frame().origin(),
+            cylinder.frame().z(),
+            cylinder.radius(),
+        );
+        let edge = body.edge(body.coedge(c).edge());
+        let straight = matches!(body.curve(edge.curve()), Curve::Line(l)
+            if l.direction().cross(axis).norm() <= 1e-9);
+        if axis.dot(n).abs() > 1e-9 || !straight {
+            return Ok(None);
+        }
+        let ended = || {
+            HollowError::Unsupported(format!(
+                "{} is round, and does not go as far as {} is pushed",
+                self.name(neighbour),
+                self.name(f)
+            ))
+        };
+        // Seen along the axis: the axis stands `high` out of the face and
+        // `aside` out of the face's edge, and at a height `z` out of the
+        // face the wall is `half(z)` to either side of the axis.
+        let out = -into;
+        let centre = origin + axis * (point - origin).dot(axis);
+        let (high, aside) = ((centre - point).dot(n), (centre - point).dot(out));
+        let half = |z: f64| {
+            let square = radius * radius - (z - high) * (z - high);
+            (square > 0.0).then(|| square.sqrt())
+        };
+        let (near, far) = self.reach;
+        // The wall is carried on as the whole cylinder, whether or not
+        // the body's own face goes so far, as a flat wall is carried on
+        // as its whole plane; but no further than the cylinder goes.
+        let (Some(here), Some(a), Some(b)) = (half(0.0), half(near), half(far)) else {
+            return Err(ended());
+        };
+        let within = aside < 0.0;
+        let (grow, past) = if within {
+            // Out past the wall at its widest.
+            (radius + self.proud - here, 0.0)
+        } else {
+            // In towards the axis, to half of where the wall is at its
+            // narrowest: within the wall at every height.
+            let keep = 0.5 * a.min(b);
+            if keep <= 10.0 * self.proud {
+                return Err(ended());
+            }
+            (here - keep, 0.5 * keep)
+        };
+        // The wall runs as far along its axis as the edge does. Past an
+        // end where the body stops, it is carried on a way, clear of what
+        // is swept; at an end where the body goes on, as at the end of a
+        // groove that stops short, it stops with the edge. Either way the
+        // face at that end has to be flat and square to the axis, or the
+        // edge would be another length at another height.
+        let res = body.tolerance().resolution();
+        let coedges = body.loop_(body.coedge(c).owner()).coedges();
+        let Some(at) = coedges.iter().position(|&o| o == c) else {
+            return Ok(None);
+        };
+        let count = coedges.len();
+        let ends = [
+            (body.coedge_start(c), coedges[(at + count - 1) % count]),
+            (body.coedge_end(c), coedges[(at + 1) % count]),
+        ];
+        let over = 1.0 + radius;
+        let mut span = [0.0; 2];
+        for (k, (vertex, beside)) in ends.into_iter().enumerate() {
+            let end = body.vertex(vertex).point();
+            let along = (end - origin).dot(axis);
+            let outwards = if (end - point).dot(axis) > 0.0 {
+                axis
+            } else {
+                -axis
+            };
+            let cap = self.across(beside, f)?;
+            let square = matches!(body.surface(body.face(cap).surface()), Surface::Plane(_))
+                && self.outward(cap, end).cross(axis).norm() <= 1e-9;
+            if !square {
+                return Err(HollowError::Unsupported(format!(
+                    "{} is round and lies along {}, and ends on {}, which is not flat and square to it",
+                    self.name(neighbour),
+                    self.name(f),
+                    self.name(cap)
+                )));
+            }
+            let open = self.outward(cap, end).dot(outwards) > 0.0;
+            span[k] = along + if open { outwards.dot(axis) * over } else { 0.0 };
+        }
+        let (low, high) = (span[0].min(span[1]), span[0].max(span[1]));
+        let toward = if within { out } else { -out };
+        let mut rounds = self.rounds.borrow_mut();
+        let start = origin + axis * low;
+        if !rounds.iter().any(|t| {
+            (t.radius - radius).abs() <= res
+                && t.axis.cross(axis).norm() <= 1e-9
+                && t.origin.distance(start) <= res
+                && (t.length - (high - low)).abs() <= res
+                && t.toward.dot(toward) > 0.0
+        }) {
+            rounds.push(Trim {
+                origin: start,
+                axis,
+                length: high - low,
+                toward,
+                radius,
+                within,
+                past,
+            });
+        }
+        Ok(Some(grow))
+    }
+
     /// At the middle of coedge `c` of face `f`: the point, the way into the
     /// face across the edge, and how far a slab behind `f` goes on past
     /// the edge, which depends on how the neighbour meets it.
@@ -315,27 +474,38 @@ impl Work<'_> {
                 )));
             }
             let lean = -height * m.dot(n) / across;
-            if lean.abs() > self.body.tolerance().resolution() {
-                // A flat face that leans is carried on in its own plane.
-                // A round one that leans has no plane to be carried on
-                // in: taken at the edge it would be the plane that
-                // touches it there, which is not the face, and the body
-                // made would be another body.
-                // A cone about the face's own normal is the one round
-                // face carried on exactly: along it the outline's arc
-                // changes its radius evenly, which is what the lean says.
-                let even = match self.body.surface(self.body.face(neighbour).surface()) {
-                    Surface::Plane(_) => true,
-                    Surface::Cone(cone) => cone.frame().z().cross(n).norm() <= 1e-9,
-                    _ => false,
-                };
-                if !even {
-                    return Err(HollowError::Unsupported(format!(
-                        "{} is round and does not stand square to {}, and a round face is carried on only where it does",
-                        self.name(neighbour),
-                        self.name(f)
-                    )));
+            // A flat face is carried on in its own plane, and a round wall
+            // that stands square to the face, about the face's own normal,
+            // straight up. A cone about the normal is the one round face
+            // that leans and is still carried on exactly: along it the
+            // outline's arc changes its radius evenly, which is what the
+            // lean says. Any other round face has no plane to be carried
+            // on in: taken at the edge it would be the plane that touches
+            // it there, which is not the face, and the body made would be
+            // another body. That is so even where that plane stands
+            // square to the face, as beside a groove half a circle deep,
+            // where nothing leans at the edge and the wall curves away
+            // from it all the same.
+            let about = |axis: Vec3| axis.cross(n).norm() <= 1e-9;
+            let even = match self.body.surface(self.body.face(neighbour).surface()) {
+                Surface::Plane(_) => true,
+                Surface::Cylinder(cylinder) => about(cylinder.frame().z()),
+                Surface::Cone(cone) => about(cone.frame().z()),
+                _ => false,
+            };
+            if !even {
+                // A cylinder lying along the face is carried on as the
+                // cylinder it is.
+                if let Some(grow) = self.along_round(c, f, point, n, into, neighbour)? {
+                    return Ok((point, into, grow));
                 }
+                return Err(HollowError::Unsupported(format!(
+                    "{} is round and does not stand square to {}, and a round face is carried on only where it does",
+                    self.name(neighbour),
+                    self.name(f)
+                )));
+            }
+            if lean.abs() > self.body.tolerance().resolution() {
                 self.leaned.set(true);
             }
             return Ok((point, into, lean + room));
@@ -405,6 +575,8 @@ pub fn hollow(
         proud: 1000.0 * tol.resolution(),
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let mut inside = body.clone();
     // Cylinders already given their tube, by a point on the axis, its
@@ -741,6 +913,8 @@ pub fn push_face(
         proud,
         push: Some((outwards, height)),
         leaned: core::cell::Cell::new(false),
+        reach: (near, far),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let (start, end) = (at(near), at(far));
     if matches!(
@@ -778,6 +952,42 @@ pub fn push_face(
         extrude(feature, feature, &sketch, frame, far - near)
             .map_err(|e| HollowError::Tool(e.to_string()))?
     };
+    // Kept to its own side of each round wall that lies along the face.
+    // Outside a cylinder, what is swept loses the cylinder: the part of it
+    // on the edge's side of the axis and a little past. Within one, it
+    // loses what lies outside the cylinder on the edge's side: half a
+    // sleeve round it, wide enough to take in all that is swept there.
+    let mut tool = tool;
+    for (i, round) in end.rounds.borrow().iter().enumerate() {
+        let id = format!("{feature}.round{i}");
+        let frame = Frame3::new(round.origin, round.axis, round.toward)
+            .ok_or_else(|| HollowError::Tool(String::from("a round wall has no direction")))?;
+        let fail = |e: mogambo_sketch::SketchError| HollowError::Tool(e.to_string());
+        let r = round.radius;
+        let mut section = Sketch::new(tol);
+        section.add_point("o", 0.0, 0.0).map_err(fail)?;
+        if round.within {
+            let wide = 2.0 * r + 1.0;
+            for (name, y) in [("a", -wide), ("b", -r), ("c", r), ("d", wide)] {
+                section.add_point(name, 0.0, y).map_err(fail)?;
+            }
+            section.add_arc("outer", "o", "a", "d").map_err(fail)?;
+            section.add_arc("inner", "o", "b", "c").map_err(fail)?;
+            section.add_line("low", "a", "b").map_err(fail)?;
+            section.add_line("high", "c", "d").map_err(fail)?;
+        } else {
+            let half = (r * r - round.past * round.past).max(0.0).sqrt();
+            section.add_point("a", -round.past, -half).map_err(fail)?;
+            section.add_point("b", -round.past, half).map_err(fail)?;
+            section.add_arc("round", "o", "a", "b").map_err(fail)?;
+            section.add_line("chord", "b", "a").map_err(fail)?;
+        }
+        let trim = extrude(&id, &id, &section, frame, round.length)
+            .map_err(|e| HollowError::Tool(e.to_string()))?;
+        tool = boolean(&tool, &trim, BooleanOp::Subtract)
+            .map_err(HollowError::Boolean)?
+            .ok_or(HollowError::TooThick)?;
+    }
     let op = if outwards {
         BooleanOp::Union
     } else {
@@ -1394,6 +1604,8 @@ pub fn remove_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
         proud,
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let run = chain(&work, face)?.ok_or_else(|| {
@@ -1530,6 +1742,8 @@ pub fn remove_face(feature: &str, body: &Body, face: FaceId) -> Result<Body, Hol
                 proud: 1000.0 * body.tolerance().resolution(),
                 push: None,
                 leaned: core::cell::Cell::new(false),
+                reach: (0.0, 0.0),
+                rounds: core::cell::RefCell::new(Vec::new()),
             };
             match chain(&work, face)? {
                 Some(_) => remove_round(feature, body, face),
@@ -1567,6 +1781,8 @@ fn wall_under(body: &Body, face: FaceId) -> Option<FaceId> {
         proud: 1000.0 * res,
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let mut found: Option<(FaceId, Point3, f64)> = None;
     for &l in body.face(face).loops() {
@@ -1623,6 +1839,8 @@ fn remove_cut_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, Ho
         proud: 1000.0 * res,
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let not_one = || {
@@ -1862,6 +2080,8 @@ fn remove_flat(feature: &str, body: &Body, face: FaceId) -> Result<Body, HollowE
         proud: 1000.0 * tol.resolution(),
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let not_one = || {
@@ -1945,6 +2165,8 @@ fn remove_edge_round(feature: &str, body: &Body, face: FaceId) -> Result<Body, H
         proud: 1000.0 * tol.resolution(),
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let not_one = || {
@@ -2051,6 +2273,8 @@ fn push_round(
         proud,
         push: None,
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let run = chain(&work, face)?
@@ -2188,6 +2412,8 @@ fn push_closing(
         proud: 1000.0 * tol.resolution(),
         push: Some((true, 0.0)),
         leaned: core::cell::Cell::new(false),
+        reach: (0.0, 0.0),
+        rounds: core::cell::RefCell::new(Vec::new()),
     };
     let name = work.name(face);
     let not_yet = || HollowError::Unsupported(why.clone());

@@ -180,6 +180,34 @@ fn a_push_carries_on_flats_and_cones_and_no_other_face_that_leans() {
         push_face("up", &bowl, face(&bowl, "plate:cap.end"), 1.0),
         "is round and does not stand square to",
     );
+
+    // The same bowl half a ball deep, its middle level with the top: at
+    // the rim its wall stands square to the top, and curves away from
+    // there all the same. Nothing leans at the edge, and the push once
+    // took that for a wall that stands square and carried it straight
+    // up.
+    let half = {
+        let mut sk = Sketch::new(Tolerance::default());
+        for (p, x, y) in [("o", 0.0, 0.0), ("s", 0.0, -5.0), ("n", 0.0, 5.0)] {
+            sk.add_point(p, x, y).unwrap();
+        }
+        sk.add_arc("round", "o", "s", "n").unwrap();
+        sk.add_line("axis", "n", "s").unwrap();
+        let frame = Frame3::new(Point3::new(10.0, 10.0, 6.0), -Vec3::Y, Vec3::X).unwrap();
+        revolve("ball", "s", &sk, frame, [0.0, 0.0], [0.0, 1.0], 360.0).unwrap()
+    };
+    let basin = cut(&plate, &half);
+    // Half a ball of radius 5 out of a plate 20 by 20 by 6.
+    close(
+        "a top with half a ball out of it",
+        volume(&basin),
+        2400.0 - 2.0 * PI * 125.0 / 3.0,
+    );
+    refused(
+        "a top with half a ball out of it, pushed up",
+        push_face("up", &basin, face(&basin, "plate:cap.end"), 1.0),
+        "is round and does not stand square to",
+    );
 }
 
 /// A pocket is deleted by its floor, filled to its mouth: one level,
@@ -535,4 +563,237 @@ fn a_cup_that_folds_back_at_its_rim_is_measured() {
             m.area_error
         );
     }
+}
+
+/// The face of `body` that the point `p` lies within.
+fn face_at(body: &Body, p: Point3) -> FaceId {
+    body.face_ids()
+        .find(|&f| {
+            matches!(
+                mogambo_modeling::point_on_face(body, f, p),
+                Ok((away, mogambo_modeling::OnFace::Inside)) if away <= 1e-9
+            )
+        })
+        .unwrap_or_else(|| panic!("no face at {p:?}"))
+}
+
+/// The area of a circle of radius `r` between two heights, `from` and
+/// `to`, measured from a level that the circle's centre stands `high`
+/// above: the integral of twice the half width, sqrt(r^2 - t^2), whose
+/// antiderivative is t sqrt(r^2 - t^2) + r^2 asin(t / r).
+fn band(r: f64, high: f64, from: f64, to: f64) -> f64 {
+    let f =
+        |t: f64| t * (r * r - t * t).max(0.0).sqrt() + r * r * mogambo_math::scalar::asin(t / r);
+    f(to - high) - f(from - high)
+}
+
+/// A round wall that lies along a pushed face is carried on as the
+/// cylinder it is. Each figure is the body before, more or less what the
+/// face sweeps: its own width less the part of the circle on its side,
+/// between the two heights, over the body's length.
+#[test]
+fn a_round_wall_along_a_pushed_face_is_carried_on_as_a_cylinder() {
+    let plate = cuboid("plate", [0.0, 0.0, 0.0], [40.0, 20.0, 10.0]);
+    let r = 3.0;
+    // A groove across the top, along y at x = 20, its axis `high` above
+    // the top: shallow, half a circle, and more than half.
+    for high in [1.0, 0.0, -1.0] {
+        let groove = rod(
+            "groove",
+            Point3::new(20.0, -1.0, 10.0 + high),
+            Vec3::Y,
+            Vec3::X,
+            r,
+            22.0,
+        );
+        let body = cut(&plate, &groove);
+        let before = 8000.0 - 20.0 * band(r, high, -r + high, 0.0);
+        close(
+            &format!("a groove with its axis {high} above the top"),
+            volume(&body),
+            before,
+        );
+        let left = |b: &Body, z: f64| face_at(b, Point3::new(5.0, 10.0, z));
+        let right = |b: &Body, z: f64| face_at(b, Point3::new(35.0, 10.0, z));
+        // One side of the top pushed up, then the other: each sweeps its
+        // 20 less half the circle between the heights.
+        let h = 0.5 * (high + r);
+        let side = 20.0 * (20.0 * h - 0.5 * band(r, high, 0.0, h));
+        let one = push_face("up", &body, left(&body, 10.0), h).unwrap();
+        close(
+            &format!("{high}: one side up {h}"),
+            volume(&one),
+            before + side,
+        );
+        let both = push_face("up2", &one, right(&one, 10.0), h).unwrap();
+        close(
+            &format!("{high}: both sides up {h}"),
+            volume(&both),
+            before + 2.0 * side,
+        );
+        // And down, to half the groove's depth.
+        let h = 0.5 * (r - high);
+        let side = 20.0 * (20.0 * h - 0.5 * band(r, high, -h, 0.0));
+        let one = push_face("down", &body, left(&body, 10.0), -h).unwrap();
+        close(
+            &format!("{high}: one side down {h}"),
+            volume(&one),
+            before - side,
+        );
+        // Past where the cylinder ends, up or down, there is no wall to
+        // carry on.
+        for too_far in [high + r + 0.5, -(r - high + 0.5)] {
+            refused(
+                &format!("{high}: one side pushed {too_far}"),
+                push_face("far", &body, left(&body, 10.0), too_far),
+                "is round, and does not go as far as",
+            );
+        }
+    }
+
+    // A bar of radius 5 along y with a flat on it, 3 above its axis.
+    let bar = rod(
+        "bar",
+        Point3::new(0.0, 0.0, 0.0),
+        Vec3::Y,
+        Vec3::X,
+        5.0,
+        20.0,
+    );
+    let keep = cuboid("keep", [-6.0, -1.0, -6.0], [6.0, 21.0, 3.0]);
+    let flat = boolean(&bar, &keep, BooleanOp::Intersect).unwrap().unwrap();
+    let before = 20.0 * (PI * 25.0 - band(5.0, -3.0, 0.0, 2.0));
+    close("a bar with a flat on it", volume(&flat), before);
+    let top = |b: &Body, z: f64| face_at(b, Point3::new(0.0, 10.0, z));
+    let out = push_face("out", &flat, top(&flat, 3.0), 1.0).unwrap();
+    close(
+        "the flat pushed out 1",
+        volume(&out),
+        before + 20.0 * band(5.0, -3.0, 0.0, 1.0),
+    );
+    let inn = push_face("in", &flat, top(&flat, 3.0), -1.0).unwrap();
+    close(
+        "the flat pushed in 1",
+        volume(&inn),
+        before - 20.0 * band(5.0, -3.0, -1.0, 0.0),
+    );
+    refused(
+        "the flat pushed out past the bar",
+        push_face("far", &flat, top(&flat, 3.0), 2.5),
+        "is round, and does not go as far as",
+    );
+
+    // A groove that stops short, from y = 5 to 15: the top is one face
+    // round it, and the flat ends of the groove are carried on with the
+    // round wall between them. The whole top sweeps its 40 by 20 less
+    // the circle between the heights over the groove's own length, 10.
+    for high in [1.0, 0.0, -1.0] {
+        let short = rod(
+            "groove",
+            Point3::new(20.0, 5.0, 10.0 + high),
+            Vec3::Y,
+            Vec3::X,
+            r,
+            10.0,
+        );
+        let body = cut(&plate, &short);
+        let before = 8000.0 - 10.0 * band(r, high, -r + high, 0.0);
+        close(
+            &format!("a short groove, axis {high} above the top"),
+            volume(&body),
+            before,
+        );
+        let top = face_at(&body, Point3::new(5.0, 10.0, 10.0));
+        let h = 0.5 * (high + r);
+        let up = push_face("up", &body, top, h).unwrap();
+        close(
+            &format!("short groove {high}: the top up {h}"),
+            volume(&up),
+            before + 800.0 * h - 10.0 * band(r, high, 0.0, h),
+        );
+        let h = 0.5 * (r - high);
+        let down = push_face("down", &body, top, -h).unwrap();
+        close(
+            &format!("short groove {high}: the top down {h}"),
+            volume(&down),
+            before - 800.0 * h + 10.0 * band(r, high, -h, 0.0),
+        );
+    }
+
+    // A block 20 by 20 by 10 with one side rounded over: a bar of radius
+    // 5 along that side, its axis 3 below the top, and all of it cut off
+    // level with the top. The top is one face, flat from the far side
+    // to 4 past the axis, with the round wall along one edge only: half
+    // the circle's band goes with it, and nothing on the block's side of
+    // the axis is touched.
+    let block = cuboid("block", [0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+    let side = rod(
+        "side",
+        Point3::new(20.0, 0.0, 7.0),
+        Vec3::Y,
+        Vec3::X,
+        5.0,
+        20.0,
+    );
+    let level = cuboid("level", [-1.0, -1.0, -1.0], [26.0, 21.0, 10.0]);
+    let rounded = boolean(
+        &boolean(&block, &side, BooleanOp::Union).unwrap().unwrap(),
+        &level,
+        BooleanOp::Intersect,
+    )
+    .unwrap()
+    .unwrap();
+    let before = 4000.0 + 20.0 * (12.5 * PI - 0.5 * band(5.0, -3.0, 0.0, 2.0));
+    close("a block with a side rounded over", volume(&rounded), before);
+    let top = face_at(&rounded, Point3::new(5.0, 10.0, 10.0));
+    let up = push_face("up", &rounded, top, 1.0).unwrap();
+    close(
+        "its top pushed up 1",
+        volume(&up),
+        before + 20.0 * (20.0 + 0.5 * band(5.0, -3.0, 0.0, 1.0)),
+    );
+    let down = push_face("down", &rounded, top, -1.0).unwrap();
+    close(
+        "its top pushed down 1",
+        volume(&down),
+        before - 20.0 * (20.0 + 0.5 * band(5.0, -3.0, -1.0, 0.0)),
+    );
+
+    // A rod lying on a plate, sunk 2 into its top: the top beside it
+    // pushed up runs on round the rod.
+    let lying = rod(
+        "rod",
+        Point3::new(20.0, 0.0, 11.0),
+        Vec3::Y,
+        Vec3::X,
+        r,
+        20.0,
+    );
+    let body = boolean(&plate, &lying, BooleanOp::Union).unwrap().unwrap();
+    let before = 8000.0 + 20.0 * band(r, 1.0, 0.0, 4.0);
+    close("a rod lying in a plate's top", volume(&body), before);
+    let up = push_face(
+        "up",
+        &body,
+        face_at(&body, Point3::new(5.0, 10.0, 10.0)),
+        1.5,
+    )
+    .unwrap();
+    close(
+        "the top beside the rod pushed up 1.5",
+        volume(&up),
+        before + 20.0 * (20.0 * 1.5 - 0.5 * band(r, 1.0, 0.0, 1.5)),
+    );
+    let down = push_face(
+        "down",
+        &body,
+        face_at(&body, Point3::new(5.0, 10.0, 10.0)),
+        -1.0,
+    )
+    .unwrap();
+    close(
+        "the top beside the rod pushed down 1",
+        volume(&down),
+        before - 20.0 * (20.0 * 1.0 - 0.5 * band(r, 1.0, -1.0, 0.0)),
+    );
 }

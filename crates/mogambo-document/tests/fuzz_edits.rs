@@ -402,6 +402,18 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
         within += b;
         refused += f;
     }
+    mogambo_testkit::refused_no_more(
+        "direct edits",
+        cases,
+        refused,
+        &[(40, 7), (200, 138), (400, 347)],
+    );
+    mogambo_testkit::refused_no_more(
+        "plates as built",
+        cases,
+        unbuilt,
+        &[(40, 1), (200, 10), (400, 15)],
+    );
     println!(
         "direct edits on {} generated plates: {right} right, {within} more within bounds, {refused} refused, none wrong; {unbuilt} more plates were refused as built",
         cases - unbuilt
@@ -409,4 +421,102 @@ fn direct_edits_on_generated_plates_are_right_or_refused() {
     for (why, n) in &reasons {
         println!("  {n} refused: {why}");
     }
+}
+
+/// Pushes beside walls that lean. The plates above have every wall
+/// square to every face, and a push there never has a leaning face to
+/// carry on: a seeded fault that carried one on the wrong way went
+/// through that fuzz unseen. So, bars with a section of four straight
+/// sides, the two flanks leaning by their own amounts: `wide` along the
+/// foot, `high` to the top, the left flank going in by `a` for each unit
+/// up and the right by `b`, `long` along the bar. The section's area is
+/// wide high - (a + b) high^2 / 2.
+///
+/// Pushed up by h, the top goes to high + h along the same flanks.
+/// Pushed down by h, the foot goes to -h, where the bar is wider by
+/// (a + b) h: the area gains wide h + (a + b) h^2 / 2. A flank pushed out
+/// by t moves sideways by t sqrt(1 + a^2), at every height: the area
+/// gains that times high. An end pushed by e makes the bar e longer.
+#[test]
+fn pushes_beside_leaning_walls_are_right() {
+    let cases: usize = std::env::var("MOGAMBO_FUZZ")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let mut rng = Rng::new(0x4C45_414E);
+    let leans = [-0.5, -0.25, 0.0, 0.25, 0.5, 1.0];
+    let steps = [-2.0, -1.0, -0.5, 0.5, 1.0, 2.0];
+    let (mut right, mut refused) = (0usize, 0usize);
+    for case in 0..cases {
+        let wide = 20.0 + 5.0 * rng.index(5) as f64;
+        let high = 5.0 + rng.index(6) as f64;
+        let long = 10.0 + 10.0 * rng.index(2) as f64;
+        let (a, b) = (leans[rng.index(6)], leans[rng.index(6)]);
+        let by = steps[rng.index(6)];
+        // Wide enough, at every height a push here can take the foot or
+        // the top to, for a flank to be pushed in as well.
+        let width = |v: f64| wide - (a + b) * v;
+        if width(-2.0).min(width(high + 2.0)) < 4.0 {
+            continue;
+        }
+        let area = |h: f64| wide * h - (a + b) * h * h / 2.0;
+        let bar = format!(
+            "{HEAD}sketch base on xy {{\n  point p at (0, 0)\n  point q at ({wide}, 0)\n  point r at ({}, {high})\n  point s at ({}, {high})\n  line foot from p to q\n  line flank from q to r\n  line top from r to s\n  line other from s to p\n}}\n\nextrude plate {{\n  sketch = base\n  distance = {long}\n}}\n\n",
+            wide - b * high,
+            a * high
+        );
+        let whole =
+            volume(&bar).unwrap_or_else(|e| panic!("case {case}: the bar was refused: {e}\n{bar}"));
+        let want = area(high) * long;
+        assert!(
+            (whole - want).abs() <= 1e-9 * want,
+            "case {case}: the bar is {whole}, not {want}\n{bar}"
+        );
+        let slant = (1.0 + b * b).sqrt();
+        let edits = [
+            ("top", area(high + by) * long),
+            (
+                "foot",
+                (area(high) + wide * by + (a + b) * by * by / 2.0) * long,
+            ),
+            ("flank", (area(high) + by * slant * high) * long),
+        ];
+        for (side, want) in edits {
+            let text = format!(
+                "{bar}push moved {{\n  face = side(plate, {side})\n  distance = {by}\n}}\n\n"
+            );
+            match volume(&text) {
+                Ok(got) => {
+                    assert!(
+                        (got - want).abs() <= 1e-9 * want,
+                        "case {case}, the {side} pushed {by}: {got}, not {want}\n{text}"
+                    );
+                    right += 1;
+                }
+                Err(why) => {
+                    assert!(
+                        why.trim_end().len() > 40,
+                        "case {case}: refused without a reason: {why:?}\n{text}"
+                    );
+                    refused += 1;
+                }
+            }
+        }
+        let text = format!("{bar}push moved {{\n  face = end(plate)\n  distance = {by}\n}}\n\n");
+        let (got, want) = (
+            volume(&text).unwrap_or_else(|e| panic!("case {case}: {e}\n{text}")),
+            area(high) * (long + by),
+        );
+        assert!(
+            (got - want).abs() <= 1e-9 * want,
+            "case {case}, the end pushed {by}: {got}, not {want}\n{text}"
+        );
+        right += 1;
+    }
+    println!(
+        "pushes beside leaning walls, {cases} bars tried: {right} right, {refused} refused, none wrong"
+    );
+    // A leaning flank or foot is never a reason to refuse: all of these
+    // are flat faces, carried on in their planes.
+    assert_eq!(refused, 0, "a push beside a leaning flat wall was refused");
 }

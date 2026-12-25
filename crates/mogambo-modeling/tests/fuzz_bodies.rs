@@ -291,6 +291,14 @@ fn generated_bodies_never_panic_and_keep_the_laws_of_sets() {
             );
         }
     }
+    if from == 0 {
+        mogambo_testkit::refused_no_more(
+            "generated bodies",
+            answered + refused,
+            refused,
+            &[(450, 25), (1800, 87)],
+        );
+    }
     println!(
         "generated bodies: {answered} operations answered, {refused} refused, none panicked; {exact_pairs} pairs held to a part in a thousand million"
     );

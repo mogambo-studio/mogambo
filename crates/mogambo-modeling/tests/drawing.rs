@@ -165,17 +165,10 @@ fn the_nearest_point_of_a_surface_to_a_point_on_it_is_that_point() {
     nearest_is_itself(false);
 }
 
-/// The same along each face's edges, which lie on it exactly. This
-/// fails, and is not run: on the cup through (3, 36), a point of the
-/// wall's own edge beside the fold at its lip is found 0.02 away, on the
-/// far side of the fold. A wider search finds it and was taken out for
-/// what it cost the booleans (record 0025); it comes back when the grid
-/// the search starts from is kept between searches. Nothing that draws,
-/// measures or traces is exposed to it where it has a place to go on
-/// from; the mesher, which searches the whole surface for each point of
-/// a ring, is.
+/// The same along each face's edges, which lie on it exactly. A point
+/// of a folded cup's own edge beside the fold at its lip was once found
+/// 0.02 away, on the far side of the fold (record 0025).
 #[test]
-#[ignore = "a known fault: the whole-surface search across a fold, record 0025"]
 fn the_nearest_point_of_a_surface_to_a_point_of_its_edge_is_that_point() {
     nearest_is_itself(true);
 }

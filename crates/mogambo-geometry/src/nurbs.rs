@@ -111,6 +111,11 @@ fn span_before(degree: usize, knots: &[f64], i: usize, t: f64) -> Option<usize> 
     None
 }
 
+/// Two points this close are one place: a tenth of the model's
+/// resolution, in millimetres. A search that has come this near the
+/// point it was given has found it.
+const SAME_PLACE: f64 = 1e-6;
+
 /// The highest degree handled. Every common use is degree 3 or below.
 pub const MAX_DEGREE: usize = 8;
 
@@ -344,7 +349,7 @@ impl NurbsCurve {
 
 /// A NURBS surface: a grid of control points, `count_u` along `u` by
 /// `count_v` along `v`, stored a row of `v` at a time.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct NurbsSurface {
     degree_u: usize,
     degree_v: usize,
@@ -354,6 +359,25 @@ pub struct NurbsSurface {
     count_v: usize,
     points: Vec<Point3>,
     weights: Vec<f64>,
+    /// The grid of points the search for a nearest place starts from, on
+    /// each patch, worked out the first time it is wanted and kept: it
+    /// is most of what a search costs, and the same for every point
+    /// searched for. Something derived, not part of the surface: two
+    /// surfaces are equal whatever each has worked out.
+    samples: std::sync::OnceLock<Vec<Vec<Point3>>>,
+}
+
+impl PartialEq for NurbsSurface {
+    fn eq(&self, other: &Self) -> bool {
+        self.degree_u == other.degree_u
+            && self.degree_v == other.degree_v
+            && self.knots_u == other.knots_u
+            && self.knots_v == other.knots_v
+            && self.count_u == other.count_u
+            && self.count_v == other.count_v
+            && self.points == other.points
+            && self.weights == other.weights
+    }
 }
 
 impl NurbsSurface {
@@ -391,6 +415,7 @@ impl NurbsSurface {
             count_v,
             points,
             weights,
+            samples: std::sync::OnceLock::new(),
         })
     }
 
@@ -545,6 +570,19 @@ impl NurbsSurface {
     /// first, and those whose box is farther than the closest point found
     /// so far are skipped.
     pub fn closest_parameters(&self, p: Point3) -> (f64, f64) {
+        self.closest_parameters_searched(p, true)
+    }
+
+    /// The parameters of the closest point found by the first round of
+    /// the search alone: what [`closest_parameters`](Self::closest_parameters)
+    /// finds except across a fold, where it may find the far side. For
+    /// asking, many times over, which side of the surface a point is on
+    /// when it is not on it, where the answer is checked after.
+    pub fn closest_parameters_rough(&self, p: Point3) -> (f64, f64) {
+        self.closest_parameters_searched(p, false)
+    }
+
+    fn closest_parameters_searched(&self, p: Point3, wide: bool) -> (f64, f64) {
         let ((u0, _), (v0, _)) = self.domain();
         let spans = |degree: usize, knots: &[f64]| -> Vec<usize> {
             (degree..knots.len() - degree - 1)
@@ -563,7 +601,7 @@ impl NurbsSurface {
             if bound >= best.0 {
                 break;
             }
-            self.closest_in_patch(p, iu, iv, &mut best);
+            self.closest_in_patch(p, iu, iv, &mut best, wide);
         }
         (best.1, best.2)
     }
@@ -667,7 +705,44 @@ impl NurbsSurface {
     /// Improves `best`, as `(distance, u, v)`, with the closest point to `p`
     /// on the patch of spans `iu` and `iv`: Newton's method from each
     /// sample of a grid over it nearer than its neighbours.
-    fn closest_in_patch(&self, p: Point3, iu: usize, iv: usize, best: &mut (f64, f64, f64)) {
+    /// The spans along `u` and along `v` that are not empty: the patches
+    /// are each of the one with each of the other.
+    fn spans(&self) -> (Vec<usize>, Vec<usize>) {
+        let not_empty = |degree: usize, knots: &[f64]| -> Vec<usize> {
+            (degree..knots.len() - degree - 1)
+                .filter(|&i| knots[i + 1] > knots[i])
+                .collect()
+        };
+        (
+            not_empty(self.degree_u, &self.knots_u),
+            not_empty(self.degree_v, &self.knots_v),
+        )
+    }
+
+    /// The grid of samples of the patch of spans `iu` and `iv`, as kept.
+    fn patch_samples(&self, iu: usize, iv: usize) -> &[Point3] {
+        let all = self.samples.get_or_init(|| {
+            let (su, sv) = self.spans();
+            let mut all = Vec::with_capacity(su.len() * sv.len());
+            for &a in &su {
+                for &b in &sv {
+                    all.push(self.sample_patch(a, b));
+                }
+            }
+            all
+        });
+        let (su, sv) = self.spans();
+        let a = su.iter().position(|&x| x == iu).unwrap_or(0);
+        let b = sv.iter().position(|&x| x == iv).unwrap_or(0);
+        &all[a * sv.len() + b]
+    }
+
+    /// The points of the patch of spans `iu` and `iv` at a grid of
+    /// `8 degree + 1` samples each way, a row of `v` at a time. The grid
+    /// shares its basis values along each line: the patch's weighted
+    /// control points are summed along u once per row of samples, then
+    /// along v.
+    fn sample_patch(&self, iu: usize, iv: usize) -> Vec<Point3> {
         let (nu, nv) = (8 * self.degree_u, 8 * self.degree_v);
         let samples = |n: usize, lo: f64, hi: f64| -> Vec<f64> {
             (0..=n)
@@ -676,18 +751,14 @@ impl NurbsSurface {
         };
         let us = samples(nu, self.knots_u[iu], self.knots_u[iu + 1]);
         let vs = samples(nv, self.knots_v[iv], self.knots_v[iv + 1]);
-        let at = |i: usize, j: usize| (us[i], vs[j]);
-        // The grid shares its basis values along each line: the patch's
-        // weighted control points are summed along u once per row of
-        // samples, then along v.
         let (dp, dq) = (self.degree_u, self.degree_v);
         let bv: Vec<Basis> = vs
             .iter()
             .map(|&v| basis(dq, &self.knots_v, iv, v, 0))
             .collect();
-        let mut ds = vec![0.0; (nu + 1) * (nv + 1)];
+        let mut out = Vec::with_capacity((nu + 1) * (nv + 1));
         let mut row = [(Vec3::ZERO, 0.0); MAX_DEGREE + 1];
-        for (i, &u) in us.iter().enumerate() {
+        for &u in &us {
             let bu = basis(dp, &self.knots_u, iu, u, 0);
             for (j, r) in row.iter_mut().enumerate().take(dq + 1) {
                 *r = (Vec3::ZERO, 0.0);
@@ -698,16 +769,37 @@ impl NurbsSurface {
                     r.1 += wb;
                 }
             }
-            for (j, b) in bv.iter().enumerate() {
+            for b in &bv {
                 let (mut a, mut w) = (Vec3::ZERO, 0.0);
                 for (r, &bj) in row.iter().zip(b[0].iter()).take(dq + 1) {
                     a = a + r.0 * bj;
                     w += r.1 * bj;
                 }
                 let s = a * (1.0 / w);
-                ds[i * (nv + 1) + j] = Point3::from_array([s.x, s.y, s.z]).distance(p);
+                out.push(Point3::from_array([s.x, s.y, s.z]));
             }
         }
+        out
+    }
+
+    fn closest_in_patch(
+        &self,
+        p: Point3,
+        iu: usize,
+        iv: usize,
+        best: &mut (f64, f64, f64),
+        wide: bool,
+    ) {
+        let (nu, nv) = (8 * self.degree_u, 8 * self.degree_v);
+        let place = |i: usize, n: usize, lo: f64, hi: f64| lo + (hi - lo) * i as f64 / n as f64;
+        let at = |i: usize, j: usize| {
+            (
+                place(i, nu, self.knots_u[iu], self.knots_u[iu + 1]),
+                place(j, nv, self.knots_v[iv], self.knots_v[iv + 1]),
+            )
+        };
+        let places = self.patch_samples(iu, iv);
+        let ds: Vec<f64> = places.iter().map(|q| q.distance(p)).collect();
         let d_at = |i: isize, j: isize| {
             if i < 0 || j < 0 || i > nu as isize || j > nv as isize {
                 f64::INFINITY
@@ -720,34 +812,51 @@ impl NurbsSurface {
         // folds back beside itself: there is then a place on each side
         // of the fold that nothing nearby is nearer than, and the one
         // sample nearer than its neighbours may be on the side `p` is
-        // not. A cup that folds at its lip has a point on its own wall
-        // found a fiftieth off for it. Starting as well from every
-        // sample `p` is close to finds it, and was tried: it made the
-        // tracing of where two faces cross three times as slow, and was
-        // taken out again until the grid is kept between searches
-        // (record 0025). Where there is a place to go on from,
-        // `parameters_from` does not have the fault.
-        for i in 0..=nu {
-            for j in 0..=nv {
-                let (ii, jj) = (i as isize, j as isize);
-                let here = d_at(ii, jj);
-                if here > d_at(ii - 1, jj)
-                    || here > d_at(ii + 1, jj)
-                    || here > d_at(ii, jj - 1)
-                    || here > d_at(ii, jj + 1)
-                {
-                    continue;
-                }
-                let (u, v) = at(i, j);
-                let (u, v) = self.refine(p, u, v);
-                let d = self.point(u, v).distance(p);
-                let (d, u, v) = if d <= here {
-                    (d, u, v)
-                } else {
-                    (here, at(i, j).0, at(i, j).1)
-                };
-                if d < best.0 {
-                    *best = (d, u, v);
+        // not. The descent from it stops across the fold from `p`, the
+        // fold's width away, with the surface under `p` never tried: a
+        // cup that folds at its lip had a point on its own wall found a
+        // fiftieth off. So if what the first round finds is not `p`
+        // itself, to within `SAME_PLACE`, a second round starts from
+        // every sample that `p` is within a cell and a half of, nearest
+        // or not. It was tried once without the grid being kept, and
+        // made the booleans three times as slow; with it kept, a sample
+        // costs a subtraction.
+        let reach_at = |i: usize, j: usize| {
+            let (ii, jj) = (i as isize, j as isize);
+            [(ii - 1, jj), (ii + 1, jj), (ii, jj - 1), (ii, jj + 1)]
+                .into_iter()
+                .filter(|&(a, b)| a >= 0 && b >= 0 && a <= nu as isize && b <= nv as isize)
+                .map(|(a, b)| {
+                    places[a as usize * (nv + 1) + b as usize].distance(places[i * (nv + 1) + j])
+                })
+                .fold(0.0, f64::max)
+        };
+        for second in [false, true] {
+            if second && (!wide || best.0 <= SAME_PLACE) {
+                break;
+            }
+            for i in 0..=nu {
+                for j in 0..=nv {
+                    let (ii, jj) = (i as isize, j as isize);
+                    let here = d_at(ii, jj);
+                    let lowest = here <= d_at(ii - 1, jj)
+                        && here <= d_at(ii + 1, jj)
+                        && here <= d_at(ii, jj - 1)
+                        && here <= d_at(ii, jj + 1);
+                    if lowest == second || (second && here > 1.5 * reach_at(i, j)) {
+                        continue;
+                    }
+                    let (u, v) = at(i, j);
+                    let (u, v) = self.refine(p, u, v);
+                    let d = self.point(u, v).distance(p);
+                    let (d, u, v) = if d <= here {
+                        (d, u, v)
+                    } else {
+                        (here, at(i, j).0, at(i, j).1)
+                    };
+                    if d < best.0 {
+                        *best = (d, u, v);
+                    }
                 }
             }
         }
@@ -909,6 +1018,7 @@ impl NurbsSurface {
     pub fn transformed(&self, t: &Transform3) -> Self {
         Self {
             points: self.points.iter().map(|&p| t.apply_point(p)).collect(),
+            samples: std::sync::OnceLock::new(),
             ..self.clone()
         }
     }

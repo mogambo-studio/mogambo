@@ -62,7 +62,7 @@ figure has been measured.
 Held to its edges, the drawing failed on a folded cup with a hole
 drilled across it: an edge was drawn 0.0000077 from itself, where the
 edge is 0.00000003 from the surface. Two faults in finding a point on a
-spline surface, one now mended.
+spline surface, both now mended.
 
 Going on from a place nearby stopped at the edge of the patch it began
 in. The descent is held within one patch, between knot lines, and where
@@ -77,22 +77,25 @@ nearer than the samples beside it. Where the surface folds there is a
 place on each side of the fold that nothing nearby is nearer than, and
 the one such sample may be on the wrong side.
 
-That one is found and not mended. Beginning as well from every sample
-the point is close to finds the place, and was put in; the fuzz of
-bodies then said what it cost. In a build without optimisation, which
-continuous integration also tests, a spline body against a rod went
-from 39 seconds to 132, past the two minutes a pair is given: the
-booleans ask for the distance from a spline surface of a great many
-points that are near it and not on it, and each paid for the second
-round. Limiting the round to points close to the surface saved
-nothing, since those are the points. It was taken out again. The test
-that shows the fault is kept and not run
-(`the_nearest_point_of_a_surface_to_a_point_of_its_edge_is_that_point`).
-The mend is to keep the grid of each patch between searches, which
-makes every search cheaper and the second round affordable; that is
-the cache this record allows for, and it comes first when the mesher
-is brought to the drawing, since the mesher is what still searches the
-whole surface for each point.
+That one was found and, for a day, not mended. Beginning as well from
+every sample the point is close to finds the place, and was put in;
+the fuzz of bodies then said what it cost. In a build without
+optimisation, which continuous integration also tests, a spline body
+against a rod went from 39 seconds to 132, past the two minutes a pair
+is given, and it was taken out again.
+
+It is back, and costs nothing there now, for two reasons. The grid of
+samples each patch's search starts from was worked out afresh for
+every point searched for, 625 points of the surface for a cubic patch;
+it is now worked out once and kept with the surface, as something
+derived that is not part of what the surface is. That alone took the
+pair from 39 seconds to 20. And the booleans, when they look for where
+two faces cross, ask a great many times which side of a spline surface
+a point is on, a point that is near it and not on it; those asks take
+the first round only, since every place they lead to is put on both
+surfaces after. With the second round back the pair takes 39 seconds,
+as it did before it was ever added. The test of a point of a folded
+cup's own edge runs again and passes.
 
 One thing was gained on the way. Nearly all of that pair's time was
 the booleans' tracing of where two faces cross, which searched the

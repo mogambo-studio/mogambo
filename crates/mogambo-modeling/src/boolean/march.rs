@@ -586,7 +586,24 @@ fn seed_in(
         let v = va + (vb - va) * j as f64 / 2.0;
         (u, v)
     };
-    let d = |(u, v): (f64, f64)| signed_distance(a.point(u, v), b);
+    // Only which side of `b` each point is on is wanted, many times, and
+    // every seed is put on both surfaces after: the first round of the
+    // search for a nearest place does.
+    let d = |(u, v): (f64, f64)| {
+        let p = a.point(u, v);
+        match b {
+            Surface::Nurbs(n) => {
+                let (u, v) = n.closest_parameters_rough(p);
+                let r = p - n.point(u, v);
+                if r.dot(n.normal(u, v)) < 0.0 {
+                    -r.norm()
+                } else {
+                    r.norm()
+                }
+            }
+            _ => signed_distance(p, b),
+        }
+    };
     let mut pairs = Vec::with_capacity(12);
     for i in 0..3 {
         for j in 0..3 {

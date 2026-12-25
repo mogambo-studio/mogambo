@@ -62,7 +62,7 @@ figure has been measured.
 Held to its edges, the drawing failed on a folded cup with a hole
 drilled across it: an edge was drawn 0.0000077 from itself, where the
 edge is 0.00000003 from the surface. Two faults in finding a point on a
-spline surface, both now mended.
+spline surface, one now mended.
 
 Going on from a place nearby stopped at the edge of the patch it began
 in. The descent is held within one patch, between knot lines, and where
@@ -71,22 +71,34 @@ was taken as found for being within the resolution. It is now taken up
 in the next patch from where it stopped.
 
 And the search of the whole surface, used where there is nothing to go
-on from, missed a point that was on the surface by a fiftieth of a
-millimetre. It began its descent from each sample of a grid that was
+on from, misses a point that is on the surface by a fiftieth of a
+millimetre. It begins its descent from each sample of a grid that is
 nearer than the samples beside it. Where the surface folds there is a
 place on each side of the fold that nothing nearby is nearer than, and
-the one such sample may be on the wrong side. Where that first round
-does not come to the point itself, within a tenth of the resolution, a
-second begins from every sample the point is within a cell and a half
-of.
+the one such sample may be on the wrong side.
 
-The second round was at first run every time, and the fuzz of bodies
-said what that cost: a spline body against a block went from 82
-seconds to more than the two minutes a pair is given. Nearly all of
-both was the booleans' tracing of where two faces cross, which searched
-the whole of a spline surface twice at every step of every point it
+That one is found and not mended. Beginning as well from every sample
+the point is close to finds the place, and was put in; the fuzz of
+bodies then said what it cost. In a build without optimisation, which
+continuous integration also tests, a spline body against a rod went
+from 39 seconds to 132, past the two minutes a pair is given: the
+booleans ask for the distance from a spline surface of a great many
+points that are near it and not on it, and each paid for the second
+round. Limiting the round to points close to the surface saved
+nothing, since those are the points. It was taken out again. The test
+that shows the fault is kept and not run
+(`the_nearest_point_of_a_surface_to_a_point_of_its_edge_is_that_point`).
+The mend is to keep the grid of each patch between searches, which
+makes every search cheaper and the second round affordable; that is
+the cache this record allows for, and it comes first when the mesher
+is brought to the drawing, since the mesher is what still searches the
+whole surface for each point.
+
+One thing was gained on the way. Nearly all of that pair's time was
+the booleans' tracing of where two faces cross, which searched the
+whole of a spline surface twice at every step of every point it
 placed. It now searches once, for the first step, and goes on from the
-place last found: 7 seconds.
+place last found: with optimisation, 82 seconds became 7.
 
 Two goldens moved, `offset` and `turned`, by less than a part in ten
 million million.

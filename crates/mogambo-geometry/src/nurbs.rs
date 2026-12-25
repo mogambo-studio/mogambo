@@ -111,11 +111,6 @@ fn span_before(degree: usize, knots: &[f64], i: usize, t: f64) -> Option<usize> 
     None
 }
 
-/// Two points this close are one place: a tenth of the model's
-/// resolution, in millimetres. A search that has come this near the
-/// point it was given has found it.
-const SAME_PLACE: f64 = 1e-6;
-
 /// The highest degree handled. Every common use is degree 3 or below.
 pub const MAX_DEGREE: usize = 8;
 
@@ -691,7 +686,6 @@ impl NurbsSurface {
             .map(|&v| basis(dq, &self.knots_v, iv, v, 0))
             .collect();
         let mut ds = vec![0.0; (nu + 1) * (nv + 1)];
-        let mut places = vec![Point3::from_array([0.0; 3]); (nu + 1) * (nv + 1)];
         let mut row = [(Vec3::ZERO, 0.0); MAX_DEGREE + 1];
         for (i, &u) in us.iter().enumerate() {
             let bu = basis(dp, &self.knots_u, iu, u, 0);
@@ -711,9 +705,7 @@ impl NurbsSurface {
                     w += r.1 * bj;
                 }
                 let s = a * (1.0 / w);
-                let place = Point3::from_array([s.x, s.y, s.z]);
-                places[i * (nv + 1) + j] = place;
-                ds[i * (nv + 1) + j] = place.distance(p);
+                ds[i * (nv + 1) + j] = Point3::from_array([s.x, s.y, s.z]).distance(p);
             }
         }
         let d_at = |i: isize, j: isize| {
@@ -728,55 +720,34 @@ impl NurbsSurface {
         // folds back beside itself: there is then a place on each side
         // of the fold that nothing nearby is nearer than, and the one
         // sample nearer than its neighbours may be on the side `p` is
-        // not. The descent from it stops across the fold from `p`, the
-        // fold's width away, with the surface under `p` never tried: a
-        // cup that folds at its lip had a point on its own wall found a
-        // fiftieth off. So if what the first round finds is not `p`
-        // itself, to within `SAME_PLACE`, a second round starts from
-        // every sample that `p` is within a cell and a half of, nearest
-        // or not. A point that is on the surface, as nearly every point
-        // asked about is, is found in the first round and costs no more
-        // than it did.
-        for second in [false, true] {
-            if second && best.0 <= SAME_PLACE {
-                break;
-            }
-            for i in 0..=nu {
-                for j in 0..=nv {
-                    let (ii, jj) = (i as isize, j as isize);
-                    let here = d_at(ii, jj);
-                    let lowest = here <= d_at(ii - 1, jj)
-                        && here <= d_at(ii + 1, jj)
-                        && here <= d_at(ii, jj - 1)
-                        && here <= d_at(ii, jj + 1);
-                    if second {
-                        let reach = [(ii - 1, jj), (ii + 1, jj), (ii, jj - 1), (ii, jj + 1)]
-                            .into_iter()
-                            .filter(|&(a, b)| {
-                                a >= 0 && b >= 0 && a <= nu as isize && b <= nv as isize
-                            })
-                            .map(|(a, b)| {
-                                places[a as usize * (nv + 1) + b as usize]
-                                    .distance(places[i * (nv + 1) + j])
-                            })
-                            .fold(0.0, f64::max);
-                        if lowest || here > 1.5 * reach {
-                            continue;
-                        }
-                    } else if !lowest {
-                        continue;
-                    }
-                    let (u, v) = at(i, j);
-                    let (u, v) = self.refine(p, u, v);
-                    let d = self.point(u, v).distance(p);
-                    let (d, u, v) = if d <= here {
-                        (d, u, v)
-                    } else {
-                        (here, at(i, j).0, at(i, j).1)
-                    };
-                    if d < best.0 {
-                        *best = (d, u, v);
-                    }
+        // not. A cup that folds at its lip has a point on its own wall
+        // found a fiftieth off for it. Starting as well from every
+        // sample `p` is close to finds it, and was tried: it made the
+        // tracing of where two faces cross three times as slow, and was
+        // taken out again until the grid is kept between searches
+        // (record 0025). Where there is a place to go on from,
+        // `parameters_from` does not have the fault.
+        for i in 0..=nu {
+            for j in 0..=nv {
+                let (ii, jj) = (i as isize, j as isize);
+                let here = d_at(ii, jj);
+                if here > d_at(ii - 1, jj)
+                    || here > d_at(ii + 1, jj)
+                    || here > d_at(ii, jj - 1)
+                    || here > d_at(ii, jj + 1)
+                {
+                    continue;
+                }
+                let (u, v) = at(i, j);
+                let (u, v) = self.refine(p, u, v);
+                let d = self.point(u, v).distance(p);
+                let (d, u, v) = if d <= here {
+                    (d, u, v)
+                } else {
+                    (here, at(i, j).0, at(i, j).1)
+                };
+                if d < best.0 {
+                    *best = (d, u, v);
                 }
             }
         }

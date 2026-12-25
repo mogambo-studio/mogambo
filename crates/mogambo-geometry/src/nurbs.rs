@@ -666,6 +666,7 @@ impl NurbsSurface {
             .map(|&v| basis(dq, &self.knots_v, iv, v, 0))
             .collect();
         let mut ds = vec![0.0; (nu + 1) * (nv + 1)];
+        let mut places = vec![Point3::from_array([0.0; 3]); (nu + 1) * (nv + 1)];
         let mut row = [(Vec3::ZERO, 0.0); MAX_DEGREE + 1];
         for (i, &u) in us.iter().enumerate() {
             let bu = basis(dp, &self.knots_u, iu, u, 0);
@@ -685,7 +686,9 @@ impl NurbsSurface {
                     w += r.1 * bj;
                 }
                 let s = a * (1.0 / w);
-                ds[i * (nv + 1) + j] = Point3::from_array([s.x, s.y, s.z]).distance(p);
+                let place = Point3::from_array([s.x, s.y, s.z]);
+                places[i * (nv + 1) + j] = place;
+                ds[i * (nv + 1) + j] = place.distance(p);
             }
         }
         let d_at = |i: isize, j: isize| {
@@ -699,11 +702,30 @@ impl NurbsSurface {
             for j in 0..=nv {
                 let (ii, jj) = (i as isize, j as isize);
                 let here = d_at(ii, jj);
-                if here > d_at(ii - 1, jj)
-                    || here > d_at(ii + 1, jj)
-                    || here > d_at(ii, jj - 1)
-                    || here > d_at(ii, jj + 1)
-                {
+                let lowest = here <= d_at(ii - 1, jj)
+                    && here <= d_at(ii + 1, jj)
+                    && here <= d_at(ii, jj - 1)
+                    && here <= d_at(ii, jj + 1);
+                // A sample nearer than its neighbours is where the
+                // descent starts; and so is any sample that `p` is
+                // within a cell and a half of, nearest or not. Where a
+                // surface folds back beside itself there is a place on
+                // each side of the fold that nothing nearby is nearer
+                // than, and the one sample nearer than its neighbours
+                // may be on the side `p` is not: the descent from it
+                // stops across the fold from `p`, the fold's width away,
+                // with the surface under `p` never tried. A cup that
+                // folds at its lip had a point on its own wall found a
+                // fiftieth off for that.
+                let reach = [(ii - 1, jj), (ii + 1, jj), (ii, jj - 1), (ii, jj + 1)]
+                    .into_iter()
+                    .filter(|&(a, b)| a >= 0 && b >= 0 && a <= nu as isize && b <= nv as isize)
+                    .map(|(a, b)| {
+                        places[a as usize * (nv + 1) + b as usize]
+                            .distance(places[i * (nv + 1) + j])
+                    })
+                    .fold(0.0, f64::max);
+                if !lowest && here > 1.5 * reach {
                     continue;
                 }
                 let (u, v) = at(i, j);
@@ -721,8 +743,9 @@ impl NurbsSurface {
         }
     }
 
-    /// Newton's method on the distance to `p`, from `(u, v)`, within the
-    /// patch of knot spans holding it.
+    /// Newton's method on the distance to `p`, from `(u, v)`: within the
+    /// patch of knot spans holding it, and on into the next where it
+    /// comes to the patch's edge.
     fn refine(&self, p: Point3, u: f64, v: f64) -> (f64, f64) {
         // On a knot line the point borders two spans: try both.
         let spans = |degree: usize, knots: &[f64], t: f64| {
@@ -732,13 +755,27 @@ impl NurbsSurface {
             out
         };
         let mut best = (self.point(u, v).distance(p), u, v);
-        for &iu in &spans(self.degree_u, &self.knots_u, u) {
-            for &iv in &spans(self.degree_v, &self.knots_v, v) {
-                let (a, b) = self.refine_in(p, u, v, iu, iv);
-                let d = self.point(a, b).distance(p);
-                if d < best.0 {
-                    best = (d, a, b);
+        // Within a patch the descent stops at the patch's edge when the
+        // point lies beyond it, in the next. It is taken up there, from
+        // where it stopped: over a knot line the surface is one surface,
+        // and the place found is still the one gone on to from `(u, v)`,
+        // not another the surface has as near. A few patches at most:
+        // from close by, as every use here is, one is the rule.
+        for _ in 0..8 {
+            let (from_u, from_v) = (best.1, best.2);
+            let mut nearer = false;
+            for &iu in &spans(self.degree_u, &self.knots_u, from_u) {
+                for &iv in &spans(self.degree_v, &self.knots_v, from_v) {
+                    let (a, b) = self.refine_in(p, from_u, from_v, iu, iv);
+                    let d = self.point(a, b).distance(p);
+                    if d < best.0 {
+                        best = (d, a, b);
+                        nearer = true;
+                    }
                 }
+            }
+            if !nearer {
+                break;
             }
         }
         (best.1, best.2)

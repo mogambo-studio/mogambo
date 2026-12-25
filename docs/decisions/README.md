@@ -34,6 +34,7 @@ each point in time stays readable.
 | [0022](0022-file-kinds-and-extensions.md) | File kinds and their extensions: `mog` and three letters | Accepted |
 | [0023](0023-what-a-direct-edit-takes-for-granted.md) | What a push, a deletion and a blend take for granted about a body, each checked, exact or defined | Accepted |
 | [0024](0024-work-is-bounded.md) | Every operation ends: each loop and each function that calls itself has a bound, listed and checked | Accepted |
+| [0025](0025-an-edge-on-its-face.md) | Where an edge runs in a face's own parameters is worked out in one place, the drawing of the face, and not stored | Accepted |
 
 ## Open questions
 
